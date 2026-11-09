@@ -41,6 +41,15 @@ Facts the numbers carry:
 
 One file per page in `/work/dev/stb/visual-verification-bar/ovi/`, each with the Studio Presentation link (drafts perspective where a draft exists), a pass or fail verdict, minutes spent, defects and taste changes as separate lists. Ovi fills them before reading the agent's findings. Then, per agent finding, the "Ovi" column becomes agree, false alarm or taste; Ovi's items the agent did not report become misses. The metrics the ticket asks for (agreement, misses, false alarms, time and tokens per page) are computed from that.
 
-## 5. Verdict
+## 5. Decisions taken from the agent side (Ovi, 2026-11-09)
+
+- The final setup keeps both models, Opus 5.5 and Sonnet 5.5, as the Verifier.
+- The loop runs the Verifier at most twice: run 1 judges freely, the Chief merges and deduplicates both lists, the Builder fixes, run 2 re-checks only the Builder-owned items from run 1 plus the deterministic layer. It is not asked "what else is wrong", so the loop cannot become a nit-picking contest. Matches #8 (two failed verifications are the Chief's, the third goes to Ovi).
+- Every finding has an owner, never "nobody": Builder (we fix it), client (only they can supply or confirm it), or Ovi (taste and design decisions, into the daily batch check). Client-owned items become a blocker (#6: a client-visible to-do assigned to the client) and never reach run 2.
+- Two gates with different criteria: "ready for Client Review" and "ready for launch". A fact the client must confirm passes the first gate and fails the second.
+- No notes in content. "(Setebaid to confirm …)" and similar markers leave the copy; the Builder writes the best-known value and adds each unconfirmed fact as a "facts to confirm" subtask on the page's card, assigned to the client, at hand-back. The launch gate is "no open facts to confirm on the card", a Basecamp check by the Chief, not a page scan.
+- Cost is not the priority; the one easy win (batched reads) is in.
+
+## 6. Verdict
 
 Not yet. Written after Ovi's session.
