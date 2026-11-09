@@ -4,7 +4,7 @@ Prototype ticket: [#12](https://github.com/ovsw/ai-business-os/issues/12). Built
 
 **Question.** How close is a verifier agent's visual verdict to Ovi's, on real pages, and what does one page cost in time and tokens? The decision it unblocks: how much checking leaves Ovi's hands in Phase 2.
 
-**State.** The agent side ran on 2026-11-09 (ten pages, two models). Ovi's side is pending: he judges the same ten pages the usual way, and the comparison columns are filled in that session. The verdict of this prototype is written here only after that.
+**State.** Resolved 2026-11-09. The agent side ran on ten pages with two models; Ovi reviewed the findings and accepted the verifier's work as his own verdict for all ten pages, without a blind round of his own (section 4).
 
 ## 1. What was built
 
@@ -37,9 +37,9 @@ Facts the numbers carry:
 - The deterministic layer alone flagged, on every page, one axe `color-contrast` violation on the same eyebrow style (green `#1a7f52` on beige `#f1e7ce` at 14 px, ratio 4.06) and a React hydration attribute mismatch in draft mode; the models repeated both as findings.
 - Noted during the build, not a page defect: Next 16's dev server answers 403 for `/_next` resources when the page is opened through `http://127.0.0.1:3000` instead of `localhost` (blocked cross-origin dev resource); the capture uses `localhost`. The site's `page:shots` script uses `127.0.0.1`, which means its screenshots may show pages whose client JavaScript did not load (unchecked whether that changes the pixels on STB).
 
-## 4. Ovi's side (pending)
+## 4. Ovi's side (2026-11-09)
 
-One file per page in `/work/dev/stb/visual-verification-bar/ovi/`, each with the Studio Presentation link (drafts perspective where a draft exists), a pass or fail verdict, minutes spent, defects and taste changes as separate lists. Ovi fills them before reading the agent's findings. Then, per agent finding, the "Ovi" column becomes agree, false alarm or taste; Ovi's items the agent did not report become misses. The metrics the ticket asks for (agreement, misses, false alarms, time and tokens per page) are computed from that.
+Ovi read the findings of both models for `/about/alumni` in chat and then stated for all ten pages: "with all the findings, I agree with the work of the verifier agents" (Ovi, 2026-11-09). He did not judge the pages blind in Studio Presentation first, so the per-finding counts the ticket asked for (agreement, misses, false alarms) were not measured; the blank per-page verdict files stay in `/work/dev/stb/visual-verification-bar/ovi/` on forge, unused except `/about/alumni`. What the comparison did produce is the loop shape in section 5, decided from the findings as they stand.
 
 ## 5. Decisions taken from the agent side (Ovi, 2026-11-09)
 
@@ -52,4 +52,4 @@ One file per page in `/work/dev/stb/visual-verification-bar/ovi/`, each with the
 
 ## 6. Verdict
 
-Not yet. Written after Ovi's session.
+The question was how close the agent's verdict is to Ovi's and what it costs. Answer, 2026-11-09: close enough that Ovi accepted the verifier's findings on ten real pages as his own, with the caveat that he reviewed the agent's lists rather than judging blind. Cost and time per page (Opus 5.5 about $1.14 and 105 s, Sonnet 5.5 about $0.40 and 41 s, capture 18 s) are acceptable on the subscription. The decision it unblocks, how much checking leaves Ovi's hands in Phase 2: the Verifier (both models) judges every page; what reaches Ovi is the merged list's taste items and the daily batch check, with the two-run cap, owner per finding, two gates and clean-content rule of section 5.
