@@ -1,0 +1,46 @@
+# Visual verification bar: agent verdicts against Ovi's on real pages
+
+Prototype ticket: [#12](https://github.com/ovsw/ai-business-os/issues/12). Built on the research note [visual-verification-sota.md](https://github.com/ovsw/ai-business-os/blob/research/visual-verification-sota/docs/research/visual-verification-sota.md) (#4). Written 2026-11-09. This branch (`prototype/visual-verification-bar`) is never merged, like the research branches.
+
+**Question.** How close is a verifier agent's visual verdict to Ovi's, on real pages, and what does one page cost in time and tokens? The decision it unblocks: how much checking leaves Ovi's hands in Phase 2.
+
+**State.** The agent side ran on 2026-11-09 (ten pages, two models). Ovi's side is pending: he judges the same ten pages the usual way, and the comparison columns are filled in that session. The verdict of this prototype is written here only after that.
+
+## 1. What was built
+
+Throwaway code on branch [`prototype/visual-verification-bar` of ovsw/setebaidservices.org-2026](https://github.com/ovsw/setebaidservices.org-2026/tree/prototype/visual-verification-bar/prototypes/visual-verification-bar), folder `prototypes/visual-verification-bar/`:
+
+- `capture.mjs`: renders a page through the frontend's draft mode on the dev server (the draft wins, else the published page, as the site's `page:shots` does), removes reveal animations, scrolls for lazy images, then writes per-section screenshots and viewport-sized tiles at 1440 and 390 px, the deterministic report (overflow culprit, clipped text, broken, distorted or upscaled images, placeholder copy, heading structure, empty links, the site's section-order rules, hydration and console errors, failed requests, axe-core `wcag2a,wcag2aa`), the aria snapshot of `main` and the page text. 14 to 23 s per page, median 18 s, Chrome headless on forge.
+- `judge.mjs`: the Verifier as a headless Claude Code worker, `claude -p --output-format json --json-schema … --allowedTools Read`, run in the page's evidence folder with a ten-question rubric (one per defect class), the STB section rules (`docs/agents/pages.md`, Sections part) and the page's plan document from Basecamp. Structured output: pass or fail, findings with section, viewport, class, severity, confidence, evidence file and source; taste suggestions kept apart from findings. The run's turns, tokens and `total_cost_usd` come from the JSON result.
+- `run-all.mjs` and `report.mjs`: the ten pages, two models, and the comparison table with an empty "Ovi" column per finding.
+
+Evidence (screenshots, deterministic reports, verdicts, page plans) is outside git in `/work/dev/stb/visual-verification-bar/` on forge. The full table is [report.md](visual-verification-bar/report.md) in this folder; the evidence for two pages is in [evidence/](visual-verification-bar/) (JPEG copies of the section screenshots, the deterministic report and both verdicts).
+
+## 2. Pages
+
+Ten STB pages, chosen 2026-11-09 from the card table "MVP Website Pages Workflow": two drafts waiting for Ovi's check in Internal Review (`/about/alumni`, `/parents/guide`), one draft whose card is in Client Review (`/donate/impact`), four published pages in Client Review (`/get-involved`, `/donate/memorial`, `/donate/camperships`, `/camps/family-camp`) and three Accepted pages (`/volunteer/positions`, `/dates-and-prices`, `/parents/medical-care`). CAC was not used: STB has the newest pages and Ovi's most recent visual rounds on record.
+
+## 3. Results of the agent side (2026-11-09)
+
+| Model | Pages | Verdict | Findings | Cost per page | Time per page | Turns per page |
+| --- | --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | 10 | 10 fail | 95 (0 blocker, 21 major, 74 minor) | $1.14 (range $0.90 to $1.38) | 105 s (88 to 126) | 33 to 45 |
+| Sonnet 5.5 | 10 | 10 fail | 54 (0 blocker, 19 major, 35 minor) | $0.40 (range $0.33 to $0.48) | 41 s (29 to 55) | 17 to 28 |
+
+Plus the capture, about 18 s per page, no tokens. Whole run for ten pages, both models in parallel per page: 22 minutes wall clock, $15.44.
+
+Facts the numbers carry:
+
+- Every page failed on both models, Accepted pages included. The verdict rule in the prompt ("fail when one finding has confidence ≥ 0.6 and severity major or blocker") is too easy to trip, or the models over-report; which one is what Ovi's side tells.
+- Cost is about ten times the research estimate ($0.11 per page for a multi-turn Opus worker). The reason is in the usage: the worker reads 20 to 35 image files one per turn, and each turn re-reads the whole context from cache (0.8 to 1.2 million cache-read tokens per page on Opus). The Claude Code system prompt and tools alone are about 42k tokens of cache per run (measured with a one-word prompt on Haiku: $0.009).
+- Sonnet reads fewer files (17 to 28 turns against 33 to 45) and reports about half the findings; whether it misses more is for the comparison.
+- The deterministic layer alone flagged, on every page, one axe `color-contrast` violation on the same eyebrow style (green `#1a7f52` on beige `#f1e7ce` at 14 px, ratio 4.06) and a React hydration attribute mismatch in draft mode; the models repeated both as findings.
+- Noted during the build, not a page defect: Next 16's dev server answers 403 for `/_next` resources when the page is opened through `http://127.0.0.1:3000` instead of `localhost` (blocked cross-origin dev resource); the capture uses `localhost`. The site's `page:shots` script uses `127.0.0.1`, which means its screenshots may show pages whose client JavaScript did not load (unchecked whether that changes the pixels on STB).
+
+## 4. Ovi's side (pending)
+
+One file per page in `/work/dev/stb/visual-verification-bar/ovi/`, each with the Studio Presentation link (drafts perspective where a draft exists), a pass or fail verdict, minutes spent, defects and taste changes as separate lists. Ovi fills them before reading the agent's findings. Then, per agent finding, the "Ovi" column becomes agree, false alarm or taste; Ovi's items the agent did not report become misses. The metrics the ticket asks for (agreement, misses, false alarms, time and tokens per page) are computed from that.
+
+## 5. Verdict
+
+Not yet. Written after Ovi's session.

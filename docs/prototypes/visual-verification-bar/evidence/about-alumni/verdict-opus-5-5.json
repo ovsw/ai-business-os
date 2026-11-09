@@ -1,0 +1,209 @@
+{
+  "page": "about/alumni",
+  "documentId": "drafts.page-about-alumni",
+  "label": "opus-5-5",
+  "model": "claude-opus-5-5",
+  "judgedAt": "2026-11-09T09:26:10.828Z",
+  "run": {
+    "wallMs": 126397,
+    "durationMs": 122958,
+    "durationApiMs": 119722,
+    "costUsd": 1.3830774000000001,
+    "numTurns": 45,
+    "usage": {
+      "input_tokens": 24,
+      "cache_creation_input_tokens": 119911,
+      "cache_read_input_tokens": 982767,
+      "output_tokens": 11357,
+      "output_tokens_details": {
+        "thinking_tokens": 5116
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 119911,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-5": {
+        "inputTokens": 24,
+        "outputTokens": 11357,
+        "cacheReadInputTokens": 982767,
+        "cacheCreationInputTokens": 119911,
+        "webSearchRequests": 0,
+        "costUSD": 1.3830774000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 5116,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 119911,
+        "canonicalModel": "claude-opus-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "isError": false,
+    "stopReason": "tool_use",
+    "sessionId": "f508bd11-8fd2-4e13-8f70-aedcd87712bf"
+  },
+  "verdict": {
+    "page": "/about/alumni (drafts.page-about-alumni)",
+    "verdict": "fail",
+    "confidenceInVerdict": 0.55,
+    "findings": [
+      {
+        "section": 1,
+        "sectionType": "innerHero",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "major",
+        "confidence": 0.6,
+        "description": "The hero's main button 'Stay in touch' opens a blank email (mailto:info@setebaidservices.org). The plan says it should jump to the Stay in touch section on this page, which lists the details to send. A blank email skips that guidance, and on a computer with no mail app the button does nothing.",
+        "evidence": "desktop/aria.yml (link 'Stay in touch' /url mailto:) vs ref/page-plan.md §6 Hero and §8 Buttons",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.55,
+        "description": "Internal review notes show as visitor-facing copy in six places: two hero stat labels, the 'Today camp runs…' line, the reunion bullet, card 01 'Come back as staff' and Liz's story, all with '(Setebaid to confirm …)'. They read as placeholders and must not ship. They may be intended for client review on a draft.",
+        "evidence": "desktop/sections/01-innerHero.png, 02-storyFeature.png, 03-stackedFeatureRows.png, 04-featureCards.png, 05-storyFeature.png; text.txt",
+        "source": "screenshot"
+      },
+      {
+        "section": 5,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "contrast-or-color",
+        "severity": "minor",
+        "confidence": 0.9,
+        "description": "axe flags the 'From camper to counselor' eyebrow: green #1a7f52 on beige #f1e7ce at 14px gives a contrast of 4.06:1. WCAG AA needs 4.5:1.",
+        "evidence": "axe:color-contrast (#story-feature-liz … .text-eyebrow)",
+        "source": "deterministic"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "console-or-hydration",
+        "severity": "minor",
+        "confidence": 0.6,
+        "description": "A React hydration mismatch error appears on both viewports: some server-rendered attributes differ from the client and are not patched up. On desktop, Next/Image also warns twice that a 'fill' image sits inside a parent with position 'sticky', which comes from the storyFeature photos.",
+        "evidence": "deterministic.json hydration + consoleErrorsAndWarnings",
+        "source": "deterministic"
+      },
+      {
+        "section": 3,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "minor",
+        "confidence": 0.7,
+        "description": "The reunion bullet says 'Follow Setebaid on Facebook and Instagram', but neither name is a link. The plan lists Facebook and Instagram as links on this page.",
+        "evidence": "desktop/aria.yml (paragraph at line 60, no social links); ref/page-plan.md §8",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 4,
+        "sectionType": "featureCards",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "minor",
+        "confidence": 0.55,
+        "description": "The section intro repeats word for word the closing banner's sentences 'Donors cover most of the cost, so families pay far less than the full cost. Financial help is available.' In the plan this line belongs to card 2 and the closing banner. 'Financial help is available' speaks to parents, not to alumni being asked to give.",
+        "evidence": "desktop/sections/04-featureCards.png, desktop/sections/07-ctaBanner.png, text.txt",
+        "source": "aria-or-text"
+      },
+      {
+        "section": 6,
+        "sectionType": "quoteWall",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "Two quotes are credited as 'Former CIT': quote 1 as its role, quote 3 as its name. Quote 3's role 'Counselor-in-training' then repeats its name. Readers may think both quotes come from the same person.",
+        "evidence": "desktop/sections/06-quoteWall.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 4,
+        "sectionType": "featureCards",
+        "viewport": "desktop",
+        "class": "layout-break",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "Card 02's title wraps to 'Give the next kid a / week', leaving 'week' alone on the second line. That pushes card 02's text and link lower than the cards beside it.",
+        "evidence": "desktop/sections/04-featureCards.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 5,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "image-fit-or-quality",
+        "severity": "minor",
+        "confidence": 0.45,
+        "description": "The crop cuts through the people in Liz's photo. A girl's head sits on the bottom edge and the adult on the left is cut off. The photo does not clearly show Liz or a former camper on staff, which is what the plan asked for.",
+        "evidence": "desktop/sections/05-storyFeature.png, phone/sections/05-storyFeature.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 2,
+        "sectionType": "storyFeature",
+        "viewport": "desktop",
+        "class": "image-fit-or-quality",
+        "severity": "minor",
+        "confidence": 0.4,
+        "description": "On desktop, the left edge of the tall crop cuts through the front-left people in the group photo, and the bottom 40% is empty grass.",
+        "evidence": "desktop/sections/02-storyFeature.png",
+        "source": "screenshot"
+      }
+    ],
+    "tasteSuggestions": [
+      {
+        "section": 1,
+        "suggestion": "Turn the hero stats into plain statements once Setebaid confirms them, or drop the 1977 and 1,600+ stats until then. A stat that hedges reads weaker than no stat.",
+        "confidence": 0.5
+      },
+      {
+        "section": 4,
+        "suggestion": "Card 02 says 'as a guest in Camp Brain'. That is the name of the donation tool, and most visitors won't know it. Say 'online' instead.",
+        "confidence": 0.5
+      },
+      {
+        "section": 3,
+        "suggestion": "On desktop the left column of each row holds only the row title, so the rows feel sparse. When the alumni update form is built, it can take this slot.",
+        "confidence": 0.3
+      },
+      {
+        "section": 4,
+        "suggestion": "The heading 'Four ways to give back' adds little under 'Give the next kid what you got.' and could go.",
+        "confidence": 0.35
+      }
+    ],
+    "whatIChecked": [
+      "sections.json",
+      "deterministic.json (no overflow, clipping, placeholder or empty-link hits; axe contrast and hydration/console entries kept as findings)",
+      "ref/section-rules.md",
+      "ref/page-plan.md",
+      "text.txt",
+      "desktop/aria.yml (link targets; aria entries for headings and links without a name are treated as a snapshot-format artefact, since emptyLinks is empty and the screenshots show labels)",
+      "desktop/sections/01-07 png",
+      "phone/sections/01-07 png",
+      "desktop/tiles/01-07 png (seams and page end fine, no empty colour before footer)",
+      "phone/tiles/01-13 png",
+      "Section-order rules pass: one closing ctaBanner, preceded by quoteWall, no adjacent asks, reunion prompt folded into section 3"
+    ]
+  }
+}

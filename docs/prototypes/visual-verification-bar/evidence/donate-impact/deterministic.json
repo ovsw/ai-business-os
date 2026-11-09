@@ -1,0 +1,168 @@
+{
+  "desktop": {
+    "pageHeight": 11207,
+    "overflowPx": 0,
+    "overflowCulprits": [],
+    "clippedText": [
+      {
+        "el": "p.sr-only \"Families paid 26% of the cost. Donors, grants and sponsors c\"",
+        "scrollW": 555,
+        "clientW": 1,
+        "scrollH": 24,
+        "clientH": 1,
+        "section": "3"
+      }
+    ],
+    "flaggedImages": [],
+    "placeholders": [
+      "e on a campership (Setebaid to confirm) [number] campers came in 2026 (Setebaid to confirm) About 50",
+      "d at camp in 2026 (Setebaid to confirm) [number] primary care and emergency residents [number] nurse",
+      "r] primary care and emergency residents [number] nurse practitioner students [number] medical studen",
+      "ts [number] nurse practitioner students [number] medical students [number] trainees since the progra",
+      "oner students [number] medical students [number] trainees since the program began in the early 1990s",
+      "n 2026 Foundations and grants [Proposed placeholder: the foundations that gave in 2026, in alphabeti",
+      "ist) Individuals and families [Proposed placeholder: names grouped by Setebaid's giving levels, larg",
+      "o confirm the levels and the names) And [number] donors who chose to stay anonymous. Thank you. (Set",
+      ", organizations and companies [Proposed placeholder: the clubs, organizations and companies that gav",
+      "id to confirm) Event sponsors [Proposed placeholder: the sponsors of the 2026 events, with a logo wh"
+    ],
+    "headings": {
+      "h1Count": 1,
+      "skips": []
+    },
+    "emptyLinks": [],
+    "emptyTextLinks": [],
+    "fonts": {
+      "status": "loaded",
+      "families": [
+        "Work Sans",
+        "Merriweather",
+        "Caveat"
+      ]
+    },
+    "sectionRules": {
+      "duplicateAdjacentTypes": [
+        "10:stackedFeatureRows + 11:stackedFeatureRows"
+      ],
+      "adjacentAsks": [],
+      "lastType": "ctaBanner"
+    },
+    "hydration": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+    ],
+    "consoleErrorsAndWarnings": [
+      {
+        "type": "error",
+        "text": "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+      },
+      {
+        "type": "warning",
+        "text": "Image with src \"https://cdn.sanity.io/images/o36mi5w4/production/0838165337879ccacae36e38e52c32dccb02f0e7-5456x3632.jpg?rect=1139,0,3178,3632&w=1400&h=1600&fm=webp&fit=crop\" has \"fill\" and parent element with invalid \"position\". Provided \"sticky\" should be one of absolute,fixed,relative."
+      },
+      {
+        "type": "warning",
+        "text": "Image with src \"https://cdn.sanity.io/images/o36mi5w4/production/f42741774414cc89eb273a6dfc90cf78846b37df-5712x4284.jpg?rect=982,0,3749,4284&w=1400&h=1600&fm=webp&fit=crop\" has \"fill\" and parent element with invalid \"position\". Provided \"sticky\" should be one of absolute,fixed,relative."
+      }
+    ],
+    "failedRequests": [],
+    "badResponses": [],
+    "axeViolations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 2,
+        "targets": [
+          "#story-feature-story > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.gap-7.max-w-\\[38rem\\] > header > .mb-5.text-cedar.text-eyebrow",
+          "#story-feature-training > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.gap-7.max-w-\\[38rem\\] > header > .mb-5.text-cedar.text-eyebrow"
+        ],
+        "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.06 (foreground color: #1a7f52, background color: #f1e7ce, font size: 10.5pt (14px), font weight: normal). Expected contrast rat"
+      }
+    ],
+    "axeIncomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": 13
+      }
+    ]
+  },
+  "phone": {
+    "pageHeight": 17027,
+    "overflowPx": 0,
+    "overflowCulprits": [],
+    "clippedText": [
+      {
+        "el": "p.sr-only \"Families paid 26% of the cost. Donors, grants and sponsors c\"",
+        "scrollW": 555,
+        "clientW": 1,
+        "scrollH": 24,
+        "clientH": 1,
+        "section": "3"
+      }
+    ],
+    "flaggedImages": [],
+    "placeholders": [
+      "e on a campership (Setebaid to confirm) [number] campers came in 2026 (Setebaid to confirm) About 50",
+      "d at camp in 2026 (Setebaid to confirm) [number] primary care and emergency residents [number] nurse",
+      "r] primary care and emergency residents [number] nurse practitioner students [number] medical studen",
+      "ts [number] nurse practitioner students [number] medical students [number] trainees since the progra",
+      "oner students [number] medical students [number] trainees since the program began in the early 1990s",
+      "n 2026 Foundations and grants [Proposed placeholder: the foundations that gave in 2026, in alphabeti",
+      "ist) Individuals and families [Proposed placeholder: names grouped by Setebaid's giving levels, larg",
+      "o confirm the levels and the names) And [number] donors who chose to stay anonymous. Thank you. (Set",
+      ", organizations and companies [Proposed placeholder: the clubs, organizations and companies that gav",
+      "id to confirm) Event sponsors [Proposed placeholder: the sponsors of the 2026 events, with a logo wh"
+    ],
+    "headings": {
+      "h1Count": 1,
+      "skips": []
+    },
+    "emptyLinks": [],
+    "emptyTextLinks": [],
+    "fonts": {
+      "status": "loaded",
+      "families": [
+        "Work Sans",
+        "Merriweather",
+        "Caveat"
+      ]
+    },
+    "sectionRules": {
+      "duplicateAdjacentTypes": [
+        "10:stackedFeatureRows + 11:stackedFeatureRows"
+      ],
+      "adjacentAsks": [],
+      "lastType": "ctaBanner"
+    },
+    "hydration": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+    ],
+    "consoleErrorsAndWarnings": [
+      {
+        "type": "error",
+        "text": "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+      }
+    ],
+    "failedRequests": [],
+    "badResponses": [],
+    "axeViolations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 2,
+        "targets": [
+          "#story-feature-story > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.gap-7.max-w-\\[38rem\\] > header > .mb-5.text-cedar.text-eyebrow",
+          "#story-feature-training > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.gap-7.max-w-\\[38rem\\] > header > .mb-5.text-cedar.text-eyebrow"
+        ],
+        "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.06 (foreground color: #1a7f52, background color: #f1e7ce, font size: 10.5pt (14px), font weight: normal). Expected contrast rat"
+      }
+    ],
+    "axeIncomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": 1
+      }
+    ]
+  }
+}

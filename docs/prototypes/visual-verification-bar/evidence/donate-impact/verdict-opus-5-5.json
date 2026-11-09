@@ -1,0 +1,267 @@
+{
+  "page": "donate/impact",
+  "documentId": "drafts.page-donate-impact",
+  "label": "opus-5-5",
+  "model": "claude-opus-5-5",
+  "judgedAt": "2026-11-09T09:33:41.297Z",
+  "run": {
+    "wallMs": 126359,
+    "durationMs": 122818,
+    "durationApiMs": 119939,
+    "costUsd": 1.3366646,
+    "numTurns": 38,
+    "usage": {
+      "input_tokens": 26,
+      "cache_creation_input_tokens": 106387,
+      "cache_read_input_tokens": 1210923,
+      "output_tokens": 12164,
+      "output_tokens_details": {
+        "thinking_tokens": 5610
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 106387,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-opus-5-5": {
+        "inputTokens": 26,
+        "outputTokens": 12164,
+        "cacheReadInputTokens": 1210923,
+        "cacheCreationInputTokens": 106387,
+        "webSearchRequests": 0,
+        "costUSD": 1.3366646,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 5610,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 106387,
+        "canonicalModel": "claude-opus-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "isError": false,
+    "stopReason": "tool_use",
+    "sessionId": "a9e04c50-994d-465c-a913-7ceae6dab4cb"
+  },
+  "verdict": {
+    "page": "/donate/impact (drafts.page-donate-impact)",
+    "verdict": "fail",
+    "confidenceInVerdict": 0.88,
+    "findings": [
+      {
+        "section": 4,
+        "sectionType": "impactSpotlight",
+        "viewport": "phone",
+        "class": "overflow-or-clipping",
+        "severity": "major",
+        "confidence": 0.85,
+        "description": "In the 'Who paid for camp in 2026' bar, the '26%' label runs straight into 'Donors, grants and sponsors covered 74%', and the donor label spills over the green Families segment. The text collides and is hard to read.",
+        "evidence": "phone/sections/04-impactSpotlight.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 1,
+        "sectionType": "innerHero",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.9,
+        "description": "The hero says 'Over 92% of the cost was covered by donors', but section 4 says 74% was covered by donors and families paid 26%. A donor sees two different numbers for the same fact, which is the doubt the plan names ('a count she cannot trust').",
+        "evidence": "desktop/sections/01-innerHero.png, desktop/sections/04-impactSpotlight.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 11,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.7,
+        "description": "Visible placeholder copy: section 11 is all '[Proposed placeholder: …]' text, sections 2, 4 and 9 show '[N]' and '[number]' as big stats, and '(Setebaid to confirm)' notes run through most sections. Some sections have no real content.",
+        "evidence": "deterministic:placeholders; desktop/sections/11-stackedFeatureRows.png, 02-impactNumbers.png, 09-storyFeature.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 8,
+        "sectionType": "quoteWall",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.8,
+        "description": "The quote wall repeats both Jann K. quotes that section 7, just above, already shows word for word. Jann K. fills two of the six cards, so the story and the wall feel duplicated.",
+        "evidence": "desktop/sections/07-storyFeature.png, desktop/sections/08-quoteWall.png",
+        "source": "aria-or-text"
+      },
+      {
+        "section": 7,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "section-order-rule",
+        "severity": "major",
+        "confidence": 0.75,
+        "description": "Sections 7 and 9 each have a primary 'Donate' button. The plan says 'a proof page with one ask at the end' and 'one Donate button at the end', and the site rule is one ask at a time. The page now asks three times.",
+        "evidence": "desktop/sections/07-storyFeature.png, desktop/sections/09-storyFeature.png, ref/page-plan.md",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 1,
+        "sectionType": "innerHero",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "major",
+        "confidence": 0.65,
+        "description": "The page shows camper counts as fact ('About 50', '50', '48 of 50') in the hero and section 2. The plan says to publish no camper count until Setebaid gives one (C14), and section 4 itself calls these counts examples.",
+        "evidence": "desktop/sections/01-innerHero.png, desktop/sections/02-impactNumbers.png, ref/page-plan.md",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 7,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "contrast-or-color",
+        "severity": "major",
+        "confidence": 0.85,
+        "description": "The eyebrow text in sections 7 and 9 ('The stories behind the numbers', 'Your gift trains the next doctors') fails WCAG AA contrast: 4.06:1, green #1a7f52 on #f1e7ce at 14px.",
+        "evidence": "axe:color-contrast",
+        "source": "deterministic"
+      },
+      {
+        "section": 6,
+        "sectionType": "imageCollageFeature",
+        "viewport": "both",
+        "class": "spacing-or-alignment",
+        "severity": "minor",
+        "confidence": 0.8,
+        "description": "The third line of the heading, ' of their own care.', starts indented about one space to the right of the lines above. A leading space in the heading text is the likely cause.",
+        "evidence": "desktop/sections/06-imageCollageFeature.png, phone/sections/06-imageCollageFeature.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 4,
+        "sectionType": "impactSpotlight",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "minor",
+        "confidence": 0.65,
+        "description": "The same stats repeat three times: campers 'About 50' (hero, sections 2 and 4), '48 of 50' (hero, section 2) and campers on a campership (sections 2 and 4, once as '[N]' and once as '[number]'). Section 4 partly duplicates section 2.",
+        "evidence": "text.txt; desktop/sections/02-impactNumbers.png, 04-impactSpotlight.png",
+        "source": "aria-or-text"
+      },
+      {
+        "section": 12,
+        "sectionType": "ctaBanner",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "minor",
+        "confidence": 0.6,
+        "description": "The closing band has the email and phone as plain text, not links. The plan asks for a 'Call the office' tel: link, a /contact link and the line on monthly giving. The phone number also breaks across two lines ('524-' / '9090' on desktop).",
+        "evidence": "desktop/sections/12-ctaBanner.png, desktop/aria.yml, ref/page-plan.md",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 4,
+        "sectionType": "impactSpotlight",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "Section 4 shows '$3,700' as a stat card. The plan says never to put $3,700 in the hero, the cards or the buttons. It belongs only in the long-form cost section (section 3).",
+        "evidence": "desktop/sections/04-impactSpotlight.png, ref/page-plan.md",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 7,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "The plan asks for two or three story cards (a camper, a family, a staff member), each with 'Read the story' linking to its story page. The page has one storyFeature with 'Read more stories' linking to /stories.",
+        "evidence": "desktop/sections/07-storyFeature.png, ref/page-plan.md",
+        "source": "plan-comparison"
+      },
+      {
+        "section": 9,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "image-fit-or-quality",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "The training photo is a first-aid kit on asphalt. The adult's head is cropped out and the girl's face is cut at the edge. The plan asks for a trainee with a camper, and this photo does not show the training program.",
+        "evidence": "desktop/sections/09-storyFeature.png, phone/sections/09-storyFeature.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "console-or-hydration",
+        "severity": "minor",
+        "confidence": 0.6,
+        "description": "There is a hydration mismatch console error on both viewports. On desktop, two Next Image 'fill' warnings say the parent is position: sticky; these are the storyFeature photos.",
+        "evidence": "deterministic:hydration, deterministic:consoleErrorsAndWarnings",
+        "source": "deterministic"
+      },
+      {
+        "section": 3,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "accessibility",
+        "severity": "minor",
+        "confidence": 0.35,
+        "description": "In the aria snapshot, the h3 row titles in stackedFeatureRows (sections 3, 10, 11) and benefitCards (section 5) have no accessible name. The text links 'See dates and prices', 'Board and governance' and 'Meet our team' have none either. axe link-name did not fire, so this may be a snapshot artifact.",
+        "evidence": "desktop/aria.yml",
+        "source": "aria-or-text"
+      }
+    ],
+    "tasteSuggestions": [
+      {
+        "section": 1,
+        "suggestion": "Drop the stat row from the hero, or limit it to non-numeric facts. The numbers then appear first in section 2 and there is one source of truth.",
+        "confidence": 0.6
+      },
+      {
+        "section": 11,
+        "suggestion": "Sections 10 and 11 use the same stackedFeatureRows look back to back, also used in section 3. Give the thank-you list a different look, such as a simple name list or logo grid, once real names arrive.",
+        "confidence": 0.5
+      },
+      {
+        "section": 8,
+        "suggestion": "Swap the two Jann K. cards for donor or parent thank-you notes once Setebaid sends them, as the plan's 'What donors say' asks.",
+        "confidence": 0.55
+      },
+      {
+        "section": 9,
+        "suggestion": "Drop the stray '(…in 2027)' confirmation note, or change it to 2026 to match the 'Trained at camp in 2026' list.",
+        "confidence": 0.4
+      },
+      {
+        "section": 4,
+        "suggestion": "On phone, add a gap between the '[number]' and 'About 50' stat tiles; the big numerals sit almost touching.",
+        "confidence": 0.4
+      }
+    ],
+    "whatIChecked": [
+      "sections.json",
+      "deterministic.json (clippedText p.sr-only in section 3 is a screen-reader-only label, a false alarm)",
+      "ref/section-rules.md",
+      "ref/page-plan.md",
+      "text.txt",
+      "desktop/aria.yml",
+      "desktop/sections/01–12 (all 12)",
+      "phone/sections/01–12 (all 12)",
+      "desktop/tiles and phone/tiles: could not open; the file names are unknown and only Read was allowed (tried 00/01/tile-00/tile-01). Seams and the end of the page were judged from the section shots: no empty color before the footer."
+    ]
+  }
+}

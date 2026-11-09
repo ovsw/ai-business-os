@@ -1,0 +1,122 @@
+{
+  "desktop": {
+    "pageHeight": 6592,
+    "overflowPx": 0,
+    "overflowCulprits": [],
+    "clippedText": [],
+    "flaggedImages": [],
+    "placeholders": [],
+    "headings": {
+      "h1Count": 1,
+      "skips": []
+    },
+    "emptyLinks": [],
+    "emptyTextLinks": [],
+    "fonts": {
+      "status": "loaded",
+      "families": [
+        "Work Sans",
+        "Merriweather",
+        "Caveat"
+      ]
+    },
+    "sectionRules": {
+      "duplicateAdjacentTypes": [],
+      "adjacentAsks": [],
+      "lastType": "ctaBanner"
+    },
+    "hydration": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+    ],
+    "consoleErrorsAndWarnings": [
+      {
+        "type": "error",
+        "text": "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+      },
+      {
+        "type": "warning",
+        "text": "Image with src \"https://cdn.sanity.io/images/o36mi5w4/production/75afbfe4855c7b63077e7f858eaf41be541d2152-5712x4284.jpg?rect=982,0,3749,4284&w=1400&h=1600&fm=webp&fit=crop\" has \"fill\" and parent element with invalid \"position\". Provided \"sticky\" should be one of absolute,fixed,relative."
+      },
+      {
+        "type": "warning",
+        "text": "Image with src \"https://cdn.sanity.io/images/o36mi5w4/production/23d0f9947c346fa51b374c6a8fa0b5d92957ad28-5712x4284.jpg?rect=982,0,3749,4284&w=1400&h=1600&fm=webp&fit=crop\" has \"fill\" and parent element with invalid \"position\". Provided \"sticky\" should be one of absolute,fixed,relative."
+      }
+    ],
+    "failedRequests": [],
+    "badResponses": [],
+    "axeViolations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 1,
+        "targets": [
+          "#story-feature-liz > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.max-w-\\[38rem\\].gap-7 > header > .text-cedar.mb-5.text-eyebrow"
+        ],
+        "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.06 (foreground color: #1a7f52, background color: #f1e7ce, font size: 10.5pt (14px), font weight: normal). Expected contrast rat"
+      }
+    ],
+    "axeIncomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": 27
+      }
+    ]
+  },
+  "phone": {
+    "pageHeight": 10808,
+    "overflowPx": 0,
+    "overflowCulprits": [],
+    "clippedText": [],
+    "flaggedImages": [],
+    "placeholders": [],
+    "headings": {
+      "h1Count": 1,
+      "skips": []
+    },
+    "emptyLinks": [],
+    "emptyTextLinks": [],
+    "fonts": {
+      "status": "loaded",
+      "families": [
+        "Work Sans",
+        "Merriweather",
+        "Caveat"
+      ]
+    },
+    "sectionRules": {
+      "duplicateAdjacentTypes": [],
+      "adjacentAsks": [],
+      "lastType": "ctaBanner"
+    },
+    "hydration": [
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+    ],
+    "consoleErrorsAndWarnings": [
+      {
+        "type": "error",
+        "text": "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. This won't be patched up. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` wh"
+      }
+    ],
+    "failedRequests": [],
+    "badResponses": [],
+    "axeViolations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 1,
+        "targets": [
+          "#story-feature-liz > .story-feature-module__pI45iG__grid > .story-feature-module__pI45iG__copy.max-w-\\[38rem\\].gap-7 > header > .text-cedar.mb-5.text-eyebrow"
+        ],
+        "summary": "Fix any of the following:\n  Element has insufficient color contrast of 4.06 (foreground color: #1a7f52, background color: #f1e7ce, font size: 10.5pt (14px), font weight: normal). Expected contrast rat"
+      }
+    ],
+    "axeIncomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": 16
+      }
+    ]
+  }
+}

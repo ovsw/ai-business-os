@@ -1,0 +1,212 @@
+{
+  "page": "donate/impact",
+  "documentId": "drafts.page-donate-impact",
+  "label": "sonnet-5-5",
+  "model": "claude-sonnet-5-5",
+  "judgedAt": "2026-11-09T09:32:23.062Z",
+  "run": {
+    "wallMs": 48123,
+    "durationMs": 44578,
+    "durationApiMs": 42448,
+    "costUsd": 0.4805285000000001,
+    "numTurns": 25,
+    "usage": {
+      "input_tokens": 12,
+      "cache_creation_input_tokens": 91930,
+      "cache_read_input_tokens": 427345,
+      "output_tokens": 7005,
+      "output_tokens_details": {
+        "thinking_tokens": 500
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 91930,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 12,
+        "outputTokens": 7005,
+        "cacheReadInputTokens": 427345,
+        "cacheCreationInputTokens": 91930,
+        "webSearchRequests": 0,
+        "costUSD": 0.4805285000000001,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 500,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 91930,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "isError": false,
+    "stopReason": "tool_use",
+    "sessionId": "39bbca48-8284-4070-90fa-83cfe82b1329"
+  },
+  "verdict": {
+    "page": "/donate/impact",
+    "verdict": "fail",
+    "confidenceInVerdict": 0.8,
+    "findings": [
+      {
+        "section": 4,
+        "sectionType": "impactSpotlight",
+        "viewport": "phone",
+        "class": "layout-break",
+        "severity": "major",
+        "confidence": 0.85,
+        "description": "In the 'Who paid for camp in 2026' bar, the '26%' label and 'Donors, grants and sponsors covered 74%' collide and overlap on the narrow bar.",
+        "evidence": "phone/sections/04-impactSpotlight.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 2,
+        "sectionType": "impactNumbers",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.9,
+        "description": "Placeholder values '[N]' show as large numbers (campers on a campership, doctors and nurses trained). Inline '(Setebaid to confirm)' notes and an editor-facing intro ('Setebaid to confirm every value before the page goes live') appear in public copy.",
+        "evidence": "desktop/sections/02-impactNumbers.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 4,
+        "sectionType": "impactSpotlight",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.85,
+        "description": "'[number]' placeholder shown as a big figure, plus 'counts below are examples until Setebaid sends the real ones' and '(Setebaid to confirm)' labels in visitor-facing text.",
+        "evidence": "desktop/sections/04-impactSpotlight.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 9,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.9,
+        "description": "Four '[number]' placeholders in the trainee list, and a '(Setebaid to confirm the program runs this way in 2027)' note in the body copy.",
+        "evidence": "desktop/sections/09-storyFeature.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 11,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.92,
+        "description": "The whole donor list is '[Proposed placeholder: ...]' text and 'And [number] donors who chose to stay anonymous'. No real content in the section.",
+        "evidence": "desktop/sections/11-stackedFeatureRows.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 1,
+        "sectionType": "innerHero",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.8,
+        "description": "The hero says 'Over 92%' of the cost was covered by donors. Section 4 says 74%, and section 3 says families pay 26%. The numbers contradict each other. Hero stat labels also carry '(Setebaid to confirm)'.",
+        "evidence": "desktop/sections/01-innerHero.png vs desktop/sections/04-impactSpotlight.png",
+        "source": "aria-or-text"
+      },
+      {
+        "section": 11,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "section-order-rule",
+        "severity": "minor",
+        "confidence": 0.6,
+        "description": "Sections 10 and 11 are both stackedFeatureRows with the same look, back to back. The deterministic check flags it. The thank-you list reads as a repeat of the nonprofit block.",
+        "evidence": "deterministic.json sectionRules.duplicateAdjacentTypes",
+        "source": "deterministic"
+      },
+      {
+        "section": 7,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "minor",
+        "confidence": 0.7,
+        "description": "Jann K.'s quote appears in the story pull quote (section 7) and again in the quote wall (section 8), so the same words repeat on the next screen. The second quote ('camp staff was accepting...') is also in the section 7 body and appears twice in the wall.",
+        "evidence": "desktop/sections/07-storyFeature.png, desktop/sections/08-quoteWall.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 7,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "contrast-or-color",
+        "severity": "minor",
+        "confidence": 0.75,
+        "description": "Axe reports serious color-contrast failure (4.06:1, needs 4.5) on the green eyebrows of both storyFeature sections (#1a7f52 on #f1e7ce).",
+        "evidence": "axe:color-contrast",
+        "source": "deterministic"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "console-or-hydration",
+        "severity": "minor",
+        "confidence": 0.6,
+        "description": "A hydration mismatch error is logged on both viewports. On desktop, next/image warns that sticky parents are invalid for fill images (story sections).",
+        "evidence": "deterministic.json hydration, consoleErrorsAndWarnings",
+        "source": "deterministic"
+      },
+      {
+        "section": 6,
+        "sectionType": "imageCollageFeature",
+        "viewport": "both",
+        "class": "typography-or-legibility",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "The heading's third line ('of their own care.') starts with a visible leading space, so it is indented against the lines above.",
+        "evidence": "desktop/sections/06-imageCollageFeature.png",
+        "source": "screenshot"
+      }
+    ],
+    "tasteSuggestions": [
+      {
+        "section": 12,
+        "suggestion": "The closing copy folds the phone number into the paragraph, so it breaks across lines ('524-' / '9090'). A non-breaking number or its own line reads better.",
+        "confidence": 0.5
+      },
+      {
+        "section": 1,
+        "suggestion": "The hero stat row repeats the numbers in section 2 (50 campers, 48 of 50). Consider a shorter hero.",
+        "confidence": 0.4
+      },
+      {
+        "section": 6,
+        "suggestion": "On phone the photo collage lands after the 'How kids learn at camp' link and the small photo overlaps the edge. Put the photo earlier.",
+        "confidence": 0.3
+      }
+    ],
+    "whatIChecked": [
+      "sections.json",
+      "deterministic.json",
+      "ref/page-plan.md",
+      "ref/section-rules.md",
+      "text.txt",
+      "desktop/sections/01-12 (all)",
+      "phone/sections/01,02,04,06,12",
+      "Discarded clippedText sr-only entry in section 3: visually hidden text, not a defect. The 'didin 2026' heading is a text-extraction artifact; the screenshot renders it correctly."
+    ]
+  }
+}

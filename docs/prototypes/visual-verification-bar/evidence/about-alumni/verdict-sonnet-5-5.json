@@ -1,0 +1,146 @@
+{
+  "page": "about/alumni",
+  "documentId": "drafts.page-about-alumni",
+  "label": "sonnet-5-5",
+  "model": "claude-sonnet-5-5",
+  "judgedAt": "2026-11-09T09:27:22.252Z",
+  "run": {
+    "wallMs": 31589,
+    "durationMs": 27536,
+    "durationApiMs": 24815,
+    "costUsd": 0.4162786,
+    "numTurns": 22,
+    "usage": {
+      "input_tokens": 8,
+      "cache_creation_input_tokens": 89758,
+      "cache_read_input_tokens": 208306,
+      "output_tokens": 3640,
+      "output_tokens_details": {
+        "thinking_tokens": 576
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 89758,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "modelUsage": {
+      "claude-sonnet-5-5": {
+        "inputTokens": 8,
+        "outputTokens": 3640,
+        "cacheReadInputTokens": 208306,
+        "cacheCreationInputTokens": 89758,
+        "webSearchRequests": 0,
+        "costUSD": 0.4162786,
+        "contextWindow": 1000000,
+        "maxOutputTokens": 128000,
+        "thinkingTokens": 576,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 89758,
+        "canonicalModel": "claude-sonnet-5-5",
+        "provider": "firstParty",
+        "costBasis": "list"
+      }
+    },
+    "isError": false,
+    "stopReason": "tool_use",
+    "sessionId": "876bcf9f-22ef-4926-959c-4cda095cffbd"
+  },
+  "verdict": {
+    "page": "/about/alumni",
+    "verdict": "fail",
+    "findings": [
+      {
+        "section": 5,
+        "sectionType": "storyFeature",
+        "viewport": "both",
+        "class": "contrast-or-color",
+        "severity": "major",
+        "confidence": 0.85,
+        "description": "The eyebrow 'FROM CAMPER TO COUNSELOR' is green #1a7f52 on beige #f1e7ce, ratio 4.06 (needs 4.5) at 14px normal weight. Axe reports it as serious.",
+        "evidence": "axe:color-contrast (deterministic.json), desktop/sections/05-storyFeature.png",
+        "source": "deterministic"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "copy-or-placeholder",
+        "severity": "major",
+        "confidence": 0.8,
+        "description": "Internal draft notes '(Setebaid to confirm …)' are visible to visitors in the hero stats, in the camp-sites paragraph, in the stay-in-touch list, in the 'Come back as staff' card and in Liz's story. The deterministic placeholder check missed them.",
+        "evidence": "text.txt; desktop/sections/01-innerHero.png, 02-storyFeature.png, 03-stackedFeatureRows.png, 04-featureCards.png, 05-storyFeature.png; phone/sections/01-innerHero.png",
+        "source": "aria-or-text"
+      },
+      {
+        "section": 0,
+        "sectionType": "page",
+        "viewport": "both",
+        "class": "console-or-hydration",
+        "severity": "minor",
+        "confidence": 0.5,
+        "description": "A hydration mismatch error is logged on both viewports. Desktop also logs next/image warnings: 'fill' image inside a parent with position sticky (storyFeature photos).",
+        "evidence": "deterministic.json hydration and consoleErrorsAndWarnings",
+        "source": "deterministic"
+      },
+      {
+        "section": 1,
+        "sectionType": "innerHero",
+        "viewport": "desktop",
+        "class": "typography-or-legibility",
+        "severity": "minor",
+        "confidence": 0.4,
+        "description": "The hero paragraph and stat captions sit over the campers' bodies and faces. The overlay is darkened but busy, so the thin small-grey stat captions read weakly.",
+        "evidence": "desktop/sections/01-innerHero.png",
+        "source": "screenshot"
+      },
+      {
+        "section": 3,
+        "sectionType": "stackedFeatureRows",
+        "viewport": "both",
+        "class": "plan-mismatch",
+        "severity": "minor",
+        "confidence": 0.4,
+        "description": "The plan's main action is a 'Stay in touch' form. The page uses an email-the-office fallback, which the plan allows until Ovi decides. The hero 'Stay in touch' button must anchor to this section. Reunions are folded into this section, as the rules allow.",
+        "evidence": "ref/page-plan.md; desktop/sections/03-stackedFeatureRows.png",
+        "source": "plan-comparison"
+      }
+    ],
+    "tasteSuggestions": [
+      {
+        "section": 6,
+        "suggestion": "The quote cards have uneven heights, leaving a gap below the shorter two on desktop. Equalising them or using a tighter section bottom would look neater.",
+        "confidence": 0.3
+      },
+      {
+        "section": 4,
+        "suggestion": "The 'Four ways to give back' subheading repeats the section's idea under the h2. Consider dropping it.",
+        "confidence": 0.3
+      },
+      {
+        "section": 3,
+        "suggestion": "The check-mark list in the stay-in-touch section mixes instructions, the privacy line and event copy under one 'Send us your update' row. Separate rows or a plain paragraph would scan better.",
+        "confidence": 0.3
+      }
+    ],
+    "whatIChecked": [
+      "sections.json",
+      "deterministic.json",
+      "ref/section-rules.md",
+      "ref/page-plan.md",
+      "text.txt",
+      "desktop/sections/01-07 png",
+      "phone/sections/01-07 png",
+      "Discarded: no deterministic entries were false alarms. The two sticky-image warnings are reported as minor. Tiles, aria.yml and the phone tiles were not opened; the per-section screenshots were enough."
+    ],
+    "confidenceInVerdict": 0.75
+  }
+}
