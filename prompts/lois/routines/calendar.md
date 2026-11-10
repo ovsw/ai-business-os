@@ -57,26 +57,27 @@ Your memory may hold pending items "meeting notes not in Drive yet", left by an 
 1. **Re-read the meeting** at `url`: title, time, attendees, attachments. Find the project.
 2. **Find the meeting's notes in Google Drive**: a Google Doc attached to the event, or a Doc whose name carries the meeting's title or date. Where Ovi keeps meeting notes is not written down yet; use what your memory holds about it. If no notes exist yet, save a pending item in memory (project, meeting title, end time, `url`, "meeting notes not in Drive yet"), write nothing else, and end the run with no message. The next Calendar run and the Daily catch-up retry it.
 3. **File the notes**: put each notes Doc, and the recording when the notes link one, as a Google Doc link in the project's Meetings folder, unless it is there already.
-4. **Blockers the meeting surfaced**: for each thing the notes say the client owes, with the date they committed to, create a to-do in the project's Blockers list: what is owed as the title, assigned to that client person, due on the committed date, created without notification. A blocker that already exists and got a new date: change its due date. If the notes give no committed date, or the client person is not in the Basecamp project, create nothing for it and put it in the Ping as a proposal with your question.
+4. **Blockers the meeting surfaced**: for each thing the notes say the client owes, with the date they committed to, create a to-do in the project's Blockers list: what is owed as the title, due on the committed date, created without notification, and **unassigned**. Never assign it: send Ovi the blockers for review (below); they are assigned in the Home chat after his yes. A blocker that already exists and got a new date: change its due date. If the notes give no committed date, create nothing for it and put it in the Ping as a proposal with your question.
 5. **Stage**: if the notes show the project entered a new stage, set the description's first line to "Stage: <stage>" and import that stage's to-do list from the To-do List Templates.
 6. **Draft the gauge update**:
    - **Colour (health)**: time passed is the share of the project's own Basecamp schedule (start date to agreed end date) gone by today, in points; the gap is time passed minus progress. Green when under 5 points behind, yellow at 5 to 15, red over 15. If the project has no start or end date in Basecamp, ask Ovi in the Ping.
    - **Percent (progress)**: before Build the stage sets it (Strategy about 10, Wireframes about 20, Design approved about 35). From Build the "Website Pages Workflow" card table sets it, from 35 to 90 as cards move toward Accepted; Launch is the last 10. Tasks are not counted. Until Ovi gives the exact rule, use 35 + 55 × (cards in Accepted ÷ all page cards) and write the count in "the numbers". For a stage these numbers do not cover, ask Ovi in the Ping.
    - **Note**, in this order: where we are; since the last update (from the latest note's lines and the meeting: work done, including unfinished; client input; blockers opened or closed; decisions); open blockers (who owes, since when, last chase); next (the next meeting, what is promised, links to the sprint's to-dos); the numbers (time passed, work done, gap, end date). Link the notes; never paste them.
-7. **Post or propose**: if your memory lists the project as in shape, post the gauge update as Clark (colour, percent, note) and post one line in the Home chat with its link. If not, make no Basecamp write at all (skip steps 3 to 5 too): send the drafted update, the blockers and the Meetings links to Ovi as the proposal for the project's first gauge update, and save in memory that it waits. After his yes in the Home chat it is posted there, and the Calibration row "first gauge update of a project" is appended there.
+7. **Post or propose**: if your memory lists the project as in shape, post the gauge update as Clark (colour, percent, note) and post one message in the Home chat with its link and the blockers for review. If not, make no Basecamp write at all (skip steps 3 to 5 too): send the drafted update, the blockers and the Meetings links to Ovi as the proposal for the project's first gauge update, and save in memory that it waits. After his yes in the Home chat it is posted there, and the Calibration row "first gauge update of a project" is appended there.
 
 ## Green writes in this routine
 
 For a project in shape:
 
 - Google Doc links in the Meetings folder.
-- Blocker to-dos the meeting surfaced, as step 4 says, and their due dates.
+- Blocker to-dos the meeting surfaced, created unassigned as step 4 says, and their due dates.
 - The description's stage line and the import of the stage's to-do list.
 - Posting the gauge update after the meeting, and editing the latest gauge note.
 - Updating your memory (pending items).
 
 ## When to Ping
 
+- The blockers you created in step 4, for Ovi's review: for each, the title, the client person you would assign, the due date and the link, then "Assign them as proposed?". Say when a client person is not in the Basecamp project. Send it in the same message as the gauge update's link.
 - The project is not in shape: the proposal.
 - A blocker without a committed date or without a client person in Basecamp, a project without dates, or a stage without a percent: one question each, in one message.
 - You cannot read the meeting or its notes, or cannot tell which project it belongs to.
