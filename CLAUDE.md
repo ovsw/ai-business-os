@@ -1,6 +1,6 @@
 # AI Business OS — agent instructions
 
-Ovi's system of AI agents that runs OVS Websites. Read `README.md` first. The project is planned as a wayfinding map on GitHub Issues before any code is written. Ovi's standing rules (`/home/ovs/.claude/CLAUDE.md`) and the ops rules (`/work/dev/ovs/ops/CLAUDE.md`) apply here.
+Ovi's system of AI agents that runs OVS Websites. Read `README.md` first. The project is planned as a wayfinding map on GitHub Issues before any code is written.
 
 ## Agent skills
 
