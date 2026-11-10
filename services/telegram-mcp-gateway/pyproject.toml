@@ -1,0 +1,10 @@
+[project]
+name = "telegram-mcp-gateway"
+version = "0.1.0"
+description = "Read-only, password-protected gateway in front of the shared telegram-mcp server"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp==1.30.0",
+    "starlette>=1.6",
+    "uvicorn>=0.52",
+]

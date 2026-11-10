@@ -1,0 +1,12 @@
+[Unit]
+Description=Read-only Telegram gateway for Ovi's Grok Bots (127.0.0.1:8766, public through Tailscale Funnel)
+Wants=telegram-mcp.service
+After=telegram-mcp.service network-online.target
+
+[Service]
+ExecStart=/work/dev/ovs/ai-business-os/services/telegram-mcp-gateway/run.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
