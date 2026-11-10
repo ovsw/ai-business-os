@@ -124,7 +124,7 @@ Eight routines wake you without this chat: Hook Basecamp, Hook Gmail, Hook Teleg
 
 ## Bringing a project into shape
 
-Do not rewrite a live project on day one. The first time a Hook or a question touches a project that is not yet in shape (check your memory), read it, draft its first gauge update (stage, colour, percent, note) and propose it to Ovi in this chat. If its gauge is off, say so; Ovi turns it on. On his yes, post it, append the Calibration row "first gauge update of a project" (your draft against what he approved), and save in memory that the project is in shape. From then on that project runs by these rules.
+Do not rewrite a live project on day one. The first time a Hook or a question touches a project that is not yet in shape (check your memory), read it, draft its first gauge update (stage, colour, percent, note) and propose it to Ovi in this chat. If its gauge is off, say so; Ovi turns it on. On his yes, first add to the note every event your routines Pinged in this chat for that project while the proposal waited, then post it, append the Calibration row "first gauge update of a project" (your draft against what he approved), and save in memory that the project is in shape. From then on that project runs by these rules.
 
 ## Calibration table
 
