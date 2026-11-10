@@ -9,4 +9,4 @@ Reference material (Basecamp, Wiki project, folder "AI Business OS"):
 - [Briefing: agent orchestrator for a software factory](https://app.basecamp.com/6230954/buckets/47866787/documents/10486605588)
 - [Reference: Anthropic's AI-native SDLC playbook](https://app.basecamp.com/6230954/buckets/47866787/documents/10486606005)
 
-The living record of decisions is the map; the ops wiki page `wiki/projects/ai-business-os.md` in `/work/dev/ovs/ops` mirrors them.
+The living record of decisions is the map.
