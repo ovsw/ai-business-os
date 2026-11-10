@@ -20,19 +20,27 @@ Paste everything below the line `--- paste from here ---` of a file.
 
 **Ovi's steps** (the wizard, pasting, the live checks): the section "Before implementation starts: the wizard" of [#19](https://github.com/ovsw/ai-business-os/issues/19), then [#28](https://github.com/ovsw/ai-business-os/issues/28) and [#26](https://github.com/ovsw/ai-business-os/issues/26).
 
+## Decisions of 2026-11-10 (Ovi)
+
+- **One project at a time.** Lois goes live on CPC first; the other 14 client projects are listed as "not yet in scope" and get no write and no Ping until Ovi adds each one. The scope list is in the standing instructions and in the rules block of every routine.
+- **Chasers.** Lois may post a chase comment on an overdue blocker; in Phase 1 each one needs Ovi's yes to its exact text.
+- **GitHub.** Only a pull request merged into a repository's main branch reaches Lois. Issues and pull requests merged into other branches are dropped by the relay (#32).
+- **One event at a time.** The relay sends its events to Lois one after another with a gap, so two runs do not edit the same gauge note at once (#29). The routines also re-read the note before and after they write.
+- **Lois's own bookkeeping stays in her memory** (pending drafts, pending meetings, which projects are in shape). It is not Project state, and she manages it herself.
+
 ## Open questions for Ovi
 
 None of ticket #21, spec #19 or the resolutions of #6, #7, #8, #9, #10 and #17 answers these. Until each is answered, the routine named asks Ovi in a Ping (or does the safe thing written beside it).
 
 1. **Answered 2026-11-10: "Ask first" rules against Green writes.** Ovi removed the rule "posting to a client-visible Basecamp item", and decided that Lois creates meeting blockers unassigned and brings them to him for review before they are assigned, so the rule "creating or assigning anything to a client person" stays as it was (#28 step 2 updated). The routines' Green writes no longer wait for an approval.
 2. **Client Assets and Meetings are client-visible folders.** Ticket #21 has Lois file attachments and notes there; #8 calls every client-visible write other than gauge updates and chases Yellow. The instructions treat them as Green internal records. Right?
-3. **Who chases overdue blockers?** The rules allow a routine factual chase (Green), but no routine looks for overdue blockers, so today a chase happens only from the Home chat. Should the Daily catch-up do it?
+3. **Who chases overdue blockers?** Partly answered 2026-11-10: Lois may post chase comments, and in Phase 1 each one needs Ovi's yes to its exact text (Yellow, no longer Green). Still open: no routine looks for overdue blockers, so today a chase is proposed only from the Home chat. Should the Daily catch-up propose them?
 4. **Mail and Telegram from people outside the client projects** (contractors, leads, bookings, offers): what should Lois do with them? Gmail and Telegram ask Ovi each time, unless memory holds his answer for that sender or chat.
 5. **Files a client sends in Telegram.** The gateway sees a file but cannot download it (its read tools, checked 2026-11-10). How should such a file reach Client Assets? Telegram notes it and asks.
 6. **Where meeting notes live in Drive** and how they are named. Calendar looks for a Doc attached to the event or named after the meeting.
 7. **Percent from the card table**, between 35 and 90: the exact rule, and the percent for the stages #6 gives no number (Discovery, Sales, Onboarding, Polish, Testimonial, Support). Calendar uses 35 + 55 × (cards in Accepted ÷ all page cards) and asks for the rest.
 8. **A blocker without a Basecamp client person or without a committed date.** #6 says "Clients not in Basecamp: Ovi's naming + email, as before". Calendar proposes a blocker without a date instead of creating it, and flags a client person who is not in Basecamp in its review Ping.
-9. **Lois's read access** to GitHub (private client repositories), the Vercel dashboard, Google Calendar and Drive, Gmail, and the Telegram gateway. #28 and #26 set up the Basecamp CLI and Sheets only. Which Grok Bot apps or keys? A routine that cannot re-read writes nothing and Pings.
+9. **Answered 2026-11-10: Lois's read access.** Lois has Grok Bot connectors for all of her sources (Ovi). A routine that still cannot re-read an item writes nothing and Pings.
 10. **The relay's health token for Lois.** The Daily catch-up reads the relay's health endpoint with a Grok Bot secret named `HOOK_RELAY_HEALTH_TOKEN`. No step in #26 stores it.
 11. **A quiet day** (#26 leaves it to Ovi): one line "nothing slipped", or no message? The Daily catch-up sends no message.
 12. **How long each source may stay quiet** before the Daily catch-up reports it. It asks Ovi once per source and saves the answer in memory.
