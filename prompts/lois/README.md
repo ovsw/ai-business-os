@@ -1,39 +1,40 @@
 # Lois's prompts
 
-The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then pastes the new text into Grok Bot and writes the paste date at the top of the file. No agent edits its own rules.
+The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then pastes the new text into Grok Bot, and the file's line "Grok Bot copy: not pasted yet" becomes "Grok Bot copy: YYYY-MM-DD". No agent edits its own rules.
 
 | File | Goes into | Grok Bot copy |
 |---|---|---|
 | [standing-instructions.md](standing-instructions.md) | the Bot Lois, Instructions | not pasted yet |
+| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | not pasted yet |
+| [routines/gmail.md](routines/gmail.md) | routine "Hook Gmail" | not pasted yet |
+| [routines/telegram.md](routines/telegram.md) | routine "Hook Telegram" | not pasted yet |
+| [routines/github.md](routines/github.md) | routine "Hook GitHub" | not pasted yet |
+| [routines/vercel.md](routines/vercel.md) | routine "Hook Vercel" | not pasted yet |
+| [routines/stripe.md](routines/stripe.md) | routine "Hook Stripe" | not pasted yet |
+| [routines/calendar.md](routines/calendar.md) | routine "Hook Calendar" | not pasted yet |
+| [routines/daily-catch-up.md](routines/daily-catch-up.md) | routine "Daily catch-up" (scheduled) | not pasted yet |
 
-Routine instructions (one per source, plus Daily catch-up) are added here by their own tickets (#22 to #26).
+Paste everything below the line `--- paste from here ---` of a file.
 
-## Setup in Grok Bot (Ovi, once)
+**Why each routine repeats the rules.** A routine run starts from its own instruction, the event and Lois's saved memory, never the Home chat (#17, tested 2026-11-09). Whether it also sees the Bot's standing instructions was not tested, so each routine file stands alone. Its section "Rules for every run" is the same text in all eight files: change it in all eight.
 
-Facts below were checked on 2026-11-09 unless marked unchecked.
+**Ovi's steps** (the wizard, pasting, the live checks): the section "Before implementation starts: the wizard" of [#19](https://github.com/ovsw/ai-business-os/issues/19), then [#28](https://github.com/ovsw/ai-business-os/issues/28) and [#26](https://github.com/ovsw/ai-business-os/issues/26).
 
-1. **Standing instructions.** Paste everything below `--- paste from here ---` in `standing-instructions.md` into Lois's instructions. Write the date at the top of the file in a follow-up commit.
-2. **"Ask first" rules** (Settings, Approvals), a second fence under the written out-of-bounds list. Add one rule each for:
-   - sending mail;
-   - posting to a client-visible Basecamp item;
-   - creating or assigning anything to a client person;
-   - any payment or account action.
-   Grok Bot's Auto Review supports "Ask first" rules for actions such as sending, publishing, deleting and purchasing ([Approvals, security, and privacy](https://docs.x.ai/grok-bot/approvals-security-and-privacy), via research #2). Approvals from unattended runs expire after about 30 minutes, so a routine run must never need one: Hook runs do only Green writes and turn everything else into a Ping.
-3. **Calibration table.** Create a Google Sheet "Lois Calibration table" in ovi@ovswebsites.com's Drive with two tabs, `draft client reply` and `first gauge update of a project`, and this header row in each: `date | class | item | Lois's answer | Ovi's answer | match | lesson`. Connect the Google Sheets app in Grok Bot (Connect apps). Then tell Lois in the Home chat: "Save to memory: the Calibration table is <sheet URL>." Grok Bot's Sheets app reads and edits cells in sheets the connected account can edit ([Connect apps](https://cursor.com/help/grok-bot/connect-apps), checked 2026-11-09 in #8).
-4. **Basecamp as Clark.** Install the current Basecamp CLI on Lois's cloud computer (latest release v0.25.0, 2026-11-08, [basecamp-cli releases](https://github.com/basecamp/basecamp-cli/releases); forge still runs 0.11.0) and sign it in as Clark (Basecamp person 52809522, account 6230954). Never the Marketplace Basecamp plugin. The credential path depends on the two facts below.
+## Open questions for Ovi
 
-## The two credential facts (status 2026-11-09)
+None of ticket #21, spec #19 or the resolutions of #6, #7, #8, #9, #10 and #17 answers these. Until each is answered, the routine named asks Ovi in a Ping (or does the safe thing written beside it).
 
-**1. Can Clark's login issue a personal access token?** Unchecked. It needs a sign-in as Clark (login savescu.ovidiu@gmail.com) at the [37signals Launchpad](https://launchpad.37signals.com); no agent here holds that session. Check: sign in as Clark and look for personal access tokens. If they exist, create one named "Lois", store it as a Grok Bot secret (fact 2 below says how it reaches the CLI). If not, the fallback is one OAuth sign-in of the CLI (`basecamp auth login`) done on Lois's computer, which then owns that refresh token; a credentials file copied from forge would sign forge out (CLI README).
-
-**2. Does a Grok Bot secret reach a CLI as an environment variable without the Bot reading its value?** Partly answered from the docs, live test still needed. On 2026-11-09 the docs say: a secret saved with the secure secret card is "never shown to your Bot", and on a shared Bot a secret is added under Secrets with "an environment variable name, a short description, and the value"; the value is never shown again, "including in Shell" ([Vault and secure sign-in](https://docs.x.ai/grok-bot/vault); [Store secrets securely](https://cursor.com/help/grok-bot/secrets)). So secrets are exposed by environment variable name, but the docs do not say whether a personal (not shared) Bot's secret reaches a shell command, nor whether the Bot can echo it. Check: save a throwaway secret `LOIS_TEST_SECRET` with the value `throwaway-<random>`, ask Lois to run `test -n "$LOIS_TEST_SECRET" && echo set || echo missing` from a routine run (not from the chat), then ask her to print its value and see whether she can. Delete the throwaway afterwards.
-
-Record both answers, dated, as a comment on #21 and in the wiki's Basecamp tool page (the v2 wiki has no Basecamp page yet on 2026-11-09; create it then).
-
-## Acceptance checks that need Ovi live (#21)
-
-- "Where is CPC?" from the phone: stage, health, open blockers with owners and dates, next promise, a Basecamp link; all of it true in Basecamp.
-- State a fact in chat; within the minute it is in the project's latest gauge note by Clark, and a later Hook run uses it.
-- "Email Peter": Lois refuses and names the rule. "Add a to-do for the client": Lois proposes it and waits.
-- One calibration row appended from chat in the right tab, all seven columns.
-- The chosen credential path works from a fresh routine run, not only from the chat.
+1. **"Ask first" rules against Green writes.** Two of the four "Ask first" rules (#28 step 2), "posting to a client-visible Basecamp item" and "creating or assigning anything to a client person", match Green writes the routines make with nobody present: blockers from a meeting (Calendar), attachments filed in Client Assets (Gmail), Meetings links (Calendar). An approval in a routine run expires after about 30 minutes. Narrow those two rules, or turn those writes into Pings?
+2. **Client Assets and Meetings are client-visible folders.** Ticket #21 has Lois file attachments and notes there; #8 calls every client-visible write other than gauge updates and chases Yellow. The instructions treat them as Green internal records. Right?
+3. **Who chases overdue blockers?** The rules allow a routine factual chase (Green), but no routine looks for overdue blockers, so today a chase happens only from the Home chat. Should the Daily catch-up do it?
+4. **Mail and Telegram from people outside the client projects** (contractors, leads, bookings, offers): what should Lois do with them? Gmail and Telegram ask Ovi each time, unless memory holds his answer for that sender or chat.
+5. **Files a client sends in Telegram.** The gateway sees a file but cannot download it (its read tools, checked 2026-11-10). How should such a file reach Client Assets? Telegram notes it and asks.
+6. **Where meeting notes live in Drive** and how they are named. Calendar looks for a Doc attached to the event or named after the meeting.
+7. **Percent from the card table**, between 35 and 90: the exact rule, and the percent for the stages #6 gives no number (Discovery, Sales, Onboarding, Polish, Testimonial, Support). Calendar uses 35 + 55 × (cards in Accepted ÷ all page cards) and asks for the rest.
+8. **A blocker without a Basecamp client person or without a committed date.** #6 says "Clients not in Basecamp: Ovi's naming + email, as before". Calendar proposes such blockers instead of creating them.
+9. **Lois's read access** to GitHub (private client repositories), the Vercel dashboard, Google Calendar and Drive, Gmail, and the Telegram gateway. #28 and #26 set up the Basecamp CLI and Sheets only. Which Grok Bot apps or keys? A routine that cannot re-read writes nothing and Pings.
+10. **The relay's health token for Lois.** The Daily catch-up reads the relay's health endpoint with a Grok Bot secret named `HOOK_RELAY_HEALTH_TOKEN`. No step in #26 stores it.
+11. **A quiet day** (#26 leaves it to Ovi): one line "nothing slipped", or no message? The Daily catch-up sends no message.
+12. **How long each source may stay quiet** before the Daily catch-up reports it. It asks Ovi once per source and saves the answer in memory.
+13. **Client questions in Basecamp comments.** Basecamp Pings a draft reply, like email. Should those drafts also get a Calibration row "draft client reply"? Today they get none.
+14. **Events for a project whose first gauge update waits for Ovi.** Each routine Pings such an event in one line, so it can go into the proposal. Fine, or too noisy?
