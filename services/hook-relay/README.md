@@ -1,0 +1,59 @@
+# Hook relay
+
+Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint. Real sources come later, one module each.
+
+Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path of the Tailscale Funnel on forge, which strips the path prefix, so the app serves from `/`.
+
+## What it does
+
+- **`POST /generic/<segment>`** takes a JSON event that already has the nine fields of the outbound contract and forwards it to the routine `TEST`. A wrong segment answers 404; a body that is not JSON, lacks a field, or has an `occurred_at` that is not an ISO 8601 UTC time answers 400; both are logged as dropped with the reason, and nothing is forwarded. Extra fields are dropped before the forward.
+- **Forwarding** (`src/hook_relay/forward.py`), the one path every source uses: drops an `event_id` seen in the last 24 hours (also across restarts), sends `POST <routine URL>` with `Authorization: Bearer <routine key>` and exactly the nine fields `source`, `kind`, `occurred_at`, `project_hint`, `title`, `summary`, `url`, `actor`, `event_id`. On a failure it retries with growing delay for one hour, counted from the first send (time waiting in the queue does not count), then puts the event on the lost list. An unexpected error while sending also puts the event on the lost list. A lost event is not marked as seen, so a later copy of it gets a fresh try.
+- **One at a time:** every forward, and every retry, leaves through one queue in the order received, with `forward_gap_seconds` between two forwards. Each forward starts a Lois run that edits a gauge note, and two runs at once can erase each other's line (Ovi, 2026-11-10). Events waiting in the queue or for a retry are lost on a restart; the Daily catch-up covers that gap. Seen event ids, the lost list and the last times survive a restart.
+- **Log** (stderr, so journald): one line per step, `received`, `dropped … reason=…`, `retry …`, `lost …`, or `forwarded … runUuid=…`. Never a payload, a title, a summary, a key or a request path (uvicorn's access log is off because paths carry secret segments).
+- **`GET /health`** with `Authorization: Bearer <HOOK_RELAY_HEALTH_TOKEN>` returns JSON: per source its routine, whether it is configured, `last_received` and `last_forwarded`; `waiting`, the events not yet forwarded or lost; and `lost`, the lost list. Without the right token it answers 401. Lois's Daily catch-up reads it.
+- **Not configured:** a source whose routine URL or key, or its own secret, is missing still starts; its events are dropped with the reason `not configured` and health shows `configured: false`.
+
+## Secrets
+
+In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
+
+| Name | What |
+| --- | --- |
+| `HOOK_RELAY_HEALTH_TOKEN` | Bearer token for `GET /health`. Empty means health always answers 401. |
+| `HOOK_RELAY_GENERIC_SEGMENT` | The unguessable path segment of `POST /generic/<segment>`. Empty means every request answers 404. |
+| `HOOK_RELAY_TEST_ROUTINE_URL` | Webhook URL of Lois's routine `TEST`. |
+| `HOOK_RELAY_TEST_ROUTINE_KEY` | Its bearer key. |
+
+Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
+
+## Settings
+
+In `~/.config/ovs/hook-relay.toml` (outside git: later sources name clients there). All optional; see `config.example.toml`. A timing that is not a finite number above 0 (the gap may be 0) stops the relay from starting.
+
+| Setting (`[relay]`) | Default | What |
+| --- | --- | --- |
+| `public_base_url` | empty | Public address under the Funnel path, for parts that print or register a URL. |
+| `state_dir` | `~/.local/state/hook-relay` | Holds `relay.sqlite`: seen ids, lost list, last times. Folder `0700`, file `0600`. |
+| `forward_gap_seconds` | 120 | Wait after a forward before the next one. |
+| `retry_first_delay_seconds` | 60 | First retry delay; doubles each time. |
+| `retry_max_delay_seconds` | 900 | Longest retry delay. |
+| `retry_window_seconds` | 3600 | After this long, a failing event goes on the lost list. |
+| `dedupe_window_seconds` | 86400 | How long an `event_id` counts as seen. |
+
+Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767).
+
+## Adding a source
+
+One module in `src/hook_relay/sources/`, added to `SOURCES` in `sources/__init__.py`. It defines `NAME`, `ROUTINE`, `configured(settings)` and `routes(relay)`; its routes verify the source, build the nine-field event and call `relay.forwarder.submit(NAME, event)`. Its settings go in its own table of the TOML file (`settings.sources["<name>"]`), its public URL from `settings.public_url(path)`. See `sources/generic.py`.
+
+## Run and check
+
+```sh
+cd services/hook-relay && uv sync
+.venv/bin/python -I check.py      # every acceptance check, in-process: no network, no keys, no running service
+./run.sh                          # the service itself, with the keys from secrets.env
+```
+
+`check.py` starts the app and a fake Lois endpoint on free local ports, with made-up secrets and settings in a temporary folder, prints one line per check and exits 0 when all pass.
+
+`hook-relay.service` is the systemd user unit. It is not installed or enabled yet; that happens with Ovi in #28 (symlink into `~/.config/systemd/user/`, then `systemctl --user enable --now hook-relay`).

@@ -1,0 +1,11 @@
+[Unit]
+Description=Hook relay: channel events to Lois's routines, one at a time (127.0.0.1:8767, public through Tailscale Funnel)
+After=network-online.target
+
+[Service]
+ExecStart=/work/dev/ovs/ai-business-os/services/hook-relay/run.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
