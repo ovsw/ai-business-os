@@ -83,7 +83,9 @@ async def main():
             r = await s.call_tool("get_folder", {"folder_id": other})
             check(f"get_folder {other} (not allowed) is refused", r.isError)
             outside = await chat_outside(allowed)
-            for chat in (outside, str(outside), "ovsw_clark_bot", "me", None):
+            # The allowed id spelled in Arabic-Indic digits, or with a doubled minus, is not a number.
+            odd = (str(inside).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")), "--" + str(abs(inside)))
+            for chat in (outside, str(outside), *odd, "ovsw_clark_bot", "me", None):
                 args = {"limit": 1} | ({"chat_id": chat} if chat is not None else {})
                 r = await s.call_tool("get_history", args)
                 check(f"get_history chat={chat!r} is refused", r.isError)

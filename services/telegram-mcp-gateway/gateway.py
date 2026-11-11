@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import os
+import re
 
 import uvicorn
 from mcp import ClientSession, types
@@ -81,7 +82,8 @@ def chat_id_of(arguments: dict) -> int | None:
     value = arguments.get("chat_id")
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    if isinstance(value, str) and value.lstrip("-").isdigit():
+    # ASCII digits only: str.isdigit() would also pass other scripts' digits and "--5".
+    if isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value):
         return int(value)
     return None
 
@@ -113,9 +115,13 @@ async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
         if name == "get_folder" and arguments.get("folder_id") not in FOLDER_IDS:
             log.warning("refused tool=get_folder folder=%s", arguments.get("folder_id"))
             raise ValueError(f"Only these folders are allowed: {folder_list}.")
-        if name in CHAT_TOOLS and chat_id_of(arguments) not in await allowed_chat_ids(session):
-            log.warning("refused tool=%s chat=%s", name, arguments.get("chat_id"))
-            raise ValueError("This chat is not in an allowed folder. Use get_folder to see the allowed chats.")
+        if name in CHAT_TOOLS:
+            chat_id = chat_id_of(arguments)
+            if chat_id not in await allowed_chat_ids(session):
+                log.warning("refused tool=%s chat=%r", name, arguments.get("chat_id"))
+                raise ValueError("This chat is not in an allowed folder. Use get_folder to see the allowed chats.")
+            # Forward the id that was checked, not the caller's spelling of it.
+            arguments = arguments | {"chat_id": chat_id}
         log.info("call tool=%s chat=%s", name, arguments.get("chat_id", "-"))
         result = await session.call_tool(name, arguments)
     if name == "get_folder" and not result.isError:
