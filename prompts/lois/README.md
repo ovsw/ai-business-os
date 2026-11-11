@@ -1,11 +1,11 @@
 # Lois's prompts
 
-The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then pastes the new text into Grok Bot (the standing instructions into the Home chat, for Lois to save to her permanent memory word for word; each routine file into its routine), and the file's line "Grok Bot copy: not pasted yet" becomes "Grok Bot copy: YYYY-MM-DD". No agent edits its own rules.
+The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then gives the text to Lois in the Home chat (Ovi cannot edit a routine himself): the standing instructions, for her to save word for word as her rules file on her computer, with its location in her memory; each routine file, for her to put into its routine word for word. A later change goes to her as edits (find and replace), not as a fresh file. The file's line "Grok Bot copy: not pasted yet" becomes "Grok Bot copy: YYYY-MM-DD". No agent edits its own rules.
 
 | File | Goes into | Grok Bot copy |
 |---|---|---|
-| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois to her permanent memory word for word | not pasted yet |
-| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | not pasted yet |
+| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois word for word as her rules file | 2026-11-11 |
+| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | 2026-11-11 |
 | [routines/gmail.md](routines/gmail.md) | routine "Hook Gmail" | not pasted yet |
 | [routines/telegram.md](routines/telegram.md) | routine "Hook Telegram" | not pasted yet |
 | [routines/github.md](routines/github.md) | routine "Hook GitHub" | not pasted yet |
@@ -16,13 +16,13 @@ The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of t
 
 Paste everything below the line `--- paste from here ---` of a file.
 
-**Why each routine repeats the rules.** A routine run starts from its own instruction, the event and Lois's saved memory, never the Home chat (#17, tested 2026-11-09). Whether it also sees the Bot's standing instructions was not tested, so each routine file stands alone. Its section "Rules for every run" is the same text in all eight files: change it in all eight.
+**One rules file, short routines (Ovi, 2026-11-11).** A routine run starts from its own instruction, the event and Lois's saved memory, never the Home chat (#17, tested 2026-11-09), and it can read files on her computer (Lois, 2026-11-11). So the rules live in one place: the standing instructions, saved as her rules file, with the section "Rules for every routine run". Every routine starts by reading that file and holds only what is particular to it. A rule changes in one file, not in nine. If a run cannot read the file, it writes nothing and Pings Ovi.
 
 **Ovi's steps** (the wizard, pasting, the live checks): the section "Before implementation starts: the wizard" of [#19](https://github.com/ovsw/ai-business-os/issues/19), then [#28](https://github.com/ovsw/ai-business-os/issues/28) and [#26](https://github.com/ovsw/ai-business-os/issues/26).
 
 ## Decisions of 2026-11-10 (Ovi)
 
-- **One project at a time.** Lois goes live on CPC first; the other 14 client projects are listed as "not yet in scope" and get no write and no Ping until Ovi adds each one. The scope list is in the standing instructions and in the rules block of every routine.
+- **One project at a time.** Lois goes live on CPC first; the other 14 client projects are listed as "not yet in scope" and get no write and no Ping until Ovi adds each one. The scope list is in the standing instructions.
 - **Chasers.** Lois may post a chase comment on an overdue blocker; in Phase 1 each one needs Ovi's yes to its exact text.
 - **GitHub.** Only a pull request merged into a repository's main branch reaches Lois. Issues and pull requests merged into other branches are dropped by the relay (#32).
 - **One event at a time.** The relay sends its events to Lois one after another with a gap, so two runs do not edit the same gauge note at once (#29). The routines also re-read the note before and after they write.
