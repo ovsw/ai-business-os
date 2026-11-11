@@ -5,7 +5,7 @@ Systemd user services of the AI Business OS. These files are the source: the liv
 | Folder | Service | Live paths (symlinks) |
 | --- | --- | --- |
 | `telegram-mcp-gateway/` | Read-only, token-protected Telegram gateway for Ovi's Grok Bots, `127.0.0.1:8766`, public at `https://forge.skate-themis.ts.net/telegram/mcp` through Tailscale Funnel. It reads through the shared Telegram MCP server on `127.0.0.1:8765`, which stays in the ops repository (`/work/dev/ovs/ops/services/telegram-mcp/`). Moved here from the ops repository on 2026-11-10. | `~/.config/systemd/user/telegram-mcp-gateway.service` |
-| `hook-relay/` | Hook relay: takes channel events, filters them and forwards them to Lois's routines in Grok Bot one at a time, `127.0.0.1:8767`, later public under a path of the Tailscale Funnel. Has a token-protected `/health`. Built in #29; not installed yet (#28). | `~/.config/systemd/user/hook-relay.service` (once installed) |
+| `hook-relay/` | Hook relay: takes channel events, filters them and forwards them to Lois's routines in Grok Bot one at a time, `127.0.0.1:8767`, later public under a path of the Tailscale Funnel. Has a token-protected `/health`. Built in #29, Basecamp source in #30; not installed yet (#28). | `~/.config/systemd/user/hook-relay.service` (once installed) |
 
 Keys never go here: they stay in `~/.config/ovs/secrets.env`.
 
