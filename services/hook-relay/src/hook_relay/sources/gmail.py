@@ -40,6 +40,9 @@ MAX_PUSH_BYTES = 64 * 1024  # a Pub/Sub push envelope is well under 1 KB
 # A sync that fails on a passing error is tried again after these waits, without a new push
 # (Pub/Sub took the 200 and will not send that notification again).
 RETRY_DELAYS = (60.0, 300.0, 900.0)
+# A failed watch renewal is tried again this soon, not a full renewal interval later: with a
+# 6-day interval one failure would otherwise let the 7-day watch lapse for days.
+RENEW_RETRY_SECONDS = 60.0
 
 log = logging.getLogger("hook-relay")
 
@@ -263,16 +266,18 @@ async def renew_loop(relay) -> None:
     every = renew_seconds(relay.settings)
     while True:
         try:
-            await renew(relay)
+            ok = await renew(relay)
         except Exception:
             log.exception("watch renewal failed source=%s", NAME)
-        await asyncio.sleep(every)
+            ok = False
+        await asyncio.sleep(every if ok else min(RENEW_RETRY_SECONDS, every))
 
 
-async def renew(relay) -> None:
+async def renew(relay) -> bool:
+    """Renew users.watch for the topic. False when it failed and should be tried again soon."""
     topic = relay.settings.secret("HOOK_RELAY_GMAIL_TOPIC")
     if not topic:
-        return
+        return True  # nothing to renew
     try:
         answer = await call_gws(
             relay.settings,
@@ -284,13 +289,14 @@ async def renew(relay) -> None:
     except GwsError as e:
         relay.state.put("gmail:watch_error", f"{now_iso()} {e}")
         log.warning("watch renewal failed source=%s reason=%s", NAME, e)
-        return
+        return False
     expires = datetime.fromtimestamp(int(answer["expiration"]) / 1000, UTC)
     relay.state.put("gmail:watch_expires", expires.isoformat(timespec="seconds").replace("+00:00", "Z"))
     relay.state.put("gmail:watch_error", "")
     if relay.state.get("gmail:history_id") is None and answer.get("historyId"):
         relay.state.put("gmail:history_id", str(int(answer["historyId"])))
     log.info("watch renewed source=%s expires=%s", NAME, relay.state.get("gmail:watch_expires"))
+    return True
 
 
 def health(relay) -> dict:

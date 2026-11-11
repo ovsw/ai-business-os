@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -589,7 +589,9 @@ SOURCE_SECRETS = (
     ("calendar description", "Fixture agenda Okapi-6127"),
 )
 WHEN = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
-WATCH_EXPIRES = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
+# Gmail's health compares the expiry with the real clock, so the fake watch always ends a week from now.
+WATCH_EXPIRES = datetime.now(UTC).replace(microsecond=0) + timedelta(days=7)
+WATCH_EXPIRES_ISO = WATCH_EXPIRES.isoformat().replace("+00:00", "Z")
 
 
 class FakeGmail:
@@ -601,6 +603,7 @@ class FakeGmail:
         self.last = 100
         self.fail_get: dict[str, str] = {}  # message id -> error code, once
         self.fail_history = ""  # error code of the next history list, once
+        self.fail_watch = 0  # watch calls left to fail
 
     def add(self, mid, thread, labels, sender, subject=GMAIL_SUBJECT) -> int:
         self.last += 1
@@ -618,6 +621,9 @@ class FakeGmail:
     async def call(self, settings, args, params, body=None):
         command = " ".join(args)
         self.calls.append((command, params, body))
+        if command == "gmail users watch" and self.fail_watch > 0:
+            self.fail_watch -= 1
+            raise gmail.GwsError("503")
         if command == "gmail users watch":
             return {"historyId": "100", "expiration": str(int(WATCH_EXPIRES.timestamp() * 1000))}
         if command == "gmail users history list" and self.fail_history:
@@ -651,8 +657,9 @@ def bodies(lois, source) -> list[dict]:
 
 
 async def gmail_checks(tmp: Path, lois, lois_url: str):
-    real, real_delays = gmail.call_gws, gmail.RETRY_DELAYS
+    real, real_delays, real_renew_retry = gmail.call_gws, gmail.RETRY_DELAYS, gmail.RENEW_RETRY_SECONDS
     gmail.RETRY_DELAYS = (0.4,)
+    gmail.RENEW_RETRY_SECONDS = 0.2
     folder = tmp / "gmail"
     folder.mkdir()
     lois.got.clear()
@@ -672,7 +679,7 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
                   len(watch) == 1 and watch[0][2].get("topicName") == GMAIL_TOPIC, str(watch))
             g = (await health(http)).json()["sources"].get("gmail", {})
             check("gmail: health shows the watch expiry",
-                  g.get("watch_expires") == "2026-11-17T12:00:00Z" and g.get("configured") is True, json.dumps(g))
+                  g.get("watch_expires") == WATCH_EXPIRES_ISO and g.get("configured") is True, json.dumps(g))
 
             async def send(history_id):
                 return await http.post(f"/gmail/{GMAIL_SEGMENT}", json=push(history_id))
@@ -768,6 +775,19 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             check("gmail: with no topic, health says watch not configured",
                   g.get("watch") == "watch not configured", json.dumps(g))
 
+        # A failed renewal is tried again soon, not a full interval (here one hour) later.
+        folder = tmp / "gmail-renew-retry"
+        folder.mkdir()
+        fake = FakeGmail()
+        fake.fail_watch = 1
+        gmail.call_gws = fake.call
+        async with relay(folder, lois_url, extra_env=env, tables={"gmail": {"watch_renew_seconds": 3600}}) as http:
+            await until(lambda: len([c for c in fake.calls if c[0] == "gmail users watch"]) >= 2)
+            await asyncio.sleep(0.1)
+            g = (await health(http)).json()["sources"].get("gmail", {})
+        check("gmail: a failed renewal is retried soon and then stores the expiry",
+              g.get("watch") == "active" and g.get("watch_expires") == WATCH_EXPIRES_ISO, json.dumps(g))
+
         # A stored expiry in the past shows as expired, not active (health read directly: no renewal runs).
         from types import SimpleNamespace
 
@@ -779,7 +799,7 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
         st.close()
         check("gmail: a watch past its expiry shows as expired", g.get("watch") == "expired", json.dumps(g))
     finally:
-        gmail.call_gws, gmail.RETRY_DELAYS = real, real_delays
+        gmail.call_gws, gmail.RETRY_DELAYS, gmail.RENEW_RETRY_SECONDS = real, real_delays, real_renew_retry
 
     # Interval settings that cannot work stop the start.
     for table, key, value in (("gmail", "watch_renew_seconds", '"daily"'), ("gmail", "watch_renew_seconds", "0"),
