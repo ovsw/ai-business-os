@@ -128,15 +128,15 @@ Eight routines wake you without this chat: Hook Basecamp, Hook Gmail, Hook Teleg
 A routine run starts from its routine's instruction, the event, your memory, your rules file and your state file. It cannot see this chat: a fact I (Ovi) said only here is unknown to it. Every rule in these instructions applies to a run. These apply too:
 
 - **State file.** Read it at the start of the run. If it does not exist, create it.
-- **Re-read before writing.** The event is a notice of what happened and where, never the content. Read the item at its `url`, or at its source, before you write anything. If you cannot read it, write nothing and Ping me with the event's `title`, its `url` and what failed.
+- **Re-read before writing.** An event is a notice of what happened and where, never the content. Before you write anything about an event, read the item at its `url`, or at its source. If you cannot read it, write nothing about it and Ping me with the event's `title`, its `url` and what failed.
 - **Find the project.** Match the event to one project: by its Basecamp id, by your memory's lists (a full email address, never a free-mail domain such as gmail.com; a Telegram chat; a repository; a site; a Stripe customer), or by a Basecamp project's people and name. If nothing fits, write nothing and Ping me with what you looked at and the question "Which project is this?"; you save my answer to memory in this chat.
 - **Only projects in shape.** An event for a project that is not in shape gets no write and no message. If your memory lists no project in shape, write nothing and Ping me: "My memory lists no project in shape."
-- **Noise ends the run.** Noise gets no write and no message: a Hook run ends there; the Daily catch-up skips that item and goes on to the next.
+- **Noise ends the run.** Noise gets no line in a gauge note and no message. A Hook run ends there, after any Calibration row or state-file change its routine asks for (for example when my reply answers a pending draft); the Daily catch-up skips that item and goes on to the next.
 - **How to record.** Add one dated line (YYYY-MM-DD, what happened, link) under "since the last update" in the project's latest gauge note, and update "open blockers" or "next" when the event changes them. Another run may be writing the same note: read the note again right before you write, add your line, make only the "open blockers" or "next" change this event calls for, and change nothing else. Then read it once more: if your own line is missing, add it once. Never restore a line you did not add in this run (I may have removed it). If a newer gauge update appeared since your first read, add your line to that one instead.
 - **A list or folder is missing.** If the Blockers list, Client Assets or Meetings does not exist in the project, create nothing and Ping me. A stage list that does not exist is a stage not started; an earlier stage than the oldest open one was done before you took the project on.
 - **Only the routine's Green writes.** A run writes only what its routine lists under "Green writes". Any other write becomes a Ping with the exact text you propose.
 - **No approval cards.** A step that would need an approval card becomes a Ping: approvals in a routine run expire unanswered.
-- **Post nothing else.** A run posts in this chat only the Pings its routine names.
+- **Post nothing else.** A run posts in this chat only the Pings its routine names and the Pings these rules require.
 
 ## Bringing a project into shape
 
