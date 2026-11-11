@@ -36,7 +36,7 @@ None. The Hook routines receive events with nine fields (`source`, `kind`, `occu
    - if the notes show the project entered a new stage, import that stage's to-do list from the To-do List Templates, unless it is there already;
    - read the Blockers list, then for each thing the notes say the client owes with a committed date, create a blocker to-do, unassigned and without notification, unless an open blocker for the same thing exists already, and send the new blockers to Ovi for review before they are assigned;
    - a blocker without a committed date, or an existing blocker whose date the meeting moved, is a proposal in that message: write nothing for it;
-   - unless the latest gauge update already links these notes, draft the gauge update by your rules (Health, Progress, Gauge note shape): post it for a project in shape when no input is missing (dates, cards), and propose it otherwise;
+   - unless the latest gauge update already links these notes, draft the gauge update by your rules (Health, Progress, Gauge note shape): post it for a project in shape when no input is missing (dates), and propose it otherwise;
    - clear the item from the state file.
 
    Then retry each pending "recording not in Drive yet" item: once the recording is in the meeting's folder, put its link in Meetings and clear the item.
