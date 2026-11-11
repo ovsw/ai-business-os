@@ -7,6 +7,11 @@ the settings' list [github] repositories, as kind pull_request_merged. Everythin
 dropped: pull requests merged into another branch (a sub-issue run merges dozens into an
 integration branch), closed unmerged ones, issues, pushes, checks, comments, other repositories.
 Events go to the routine GITHUB.
+
+The event_id is "github-<owner/repo>#<number>-merged", built from the signed body: a pull request
+is merged once, so a second webhook on the same repository, GitHub's "Redeliver", or a replayed
+body under a new X-GitHub-Delivery header (the header is not signed) all count as the same event.
+The delivery id only names dropped deliveries in the log.
 """
 
 import hashlib
@@ -31,7 +36,7 @@ def signature_ok(secret: str, body: bytes, header: str) -> bool:
     return hmac.compare_digest(header.strip().encode(), expected.encode())
 
 
-def event_from(kind: str, delivery: str, payload: dict, repositories: set[str]) -> tuple[dict | None, str]:
+def event_from(kind: str, payload: dict, repositories: set[str]) -> tuple[dict | None, str]:
     """The outbound event for one delivery, or None and the reason it is dropped."""
     if kind != "pull_request":
         return None, f"event {kind or '-'}"
@@ -45,19 +50,19 @@ def event_from(kind: str, delivery: str, payload: dict, repositories: set[str]) 
     full_name = repo.get("full_name")
     if not isinstance(full_name, str) or full_name.lower() not in repositories:
         return None, "repository not listed"
-    if not delivery:
-        return None, "missing delivery id"
     number = pr.get("number")
+    if not isinstance(number, int) or isinstance(number, bool):
+        return None, "missing pull request number"
     return {
         "source": NAME,
         "kind": "pull_request_merged",
         "occurred_at": signed.from_iso(pr.get("merged_at")) or signed.now(),
         "project_hint": full_name,
         "title": signed.text(pr.get("title")),
-        "summary": f"#{number} merged into {base}" if number is not None else f"merged into {base}",
+        "summary": f"#{number} merged into {base}",
         "url": signed.text(pr.get("html_url")),
         "actor": signed.text(signed.obj(payload, "sender").get("login")),
-        "event_id": f"github-{delivery}",
+        "event_id": f"github-{full_name.lower()}#{number}-merged",
     }, ""
 
 
@@ -79,7 +84,7 @@ def routes(relay) -> list[Route]:
         if payload is None:
             return signed.answer(relay, NAME, None, "invalid body")
         kind = request.headers.get("x-github-event", "").strip()
-        event, reason = event_from(kind, delivery, payload, repositories)
-        return signed.answer(relay, NAME, event, reason, f"github-{delivery}" if delivery else None)
+        event, reason = event_from(kind, payload, repositories)
+        return signed.answer(relay, NAME, event, reason, f"github-delivery-{delivery}" if delivery else None)
 
     return [Route("/github", receive, methods=["POST"])]

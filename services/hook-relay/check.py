@@ -707,13 +707,14 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
 
         # GitHub
         r = await post_github(http, "pull_request", pr_payload(), "d-merged")
-        await until(lambda: count("github-d-merged") == 1)
+        merge_id = "github-example-org/site-one#7-merged"
+        await until(lambda: count(merge_id) == 1)
         await settle()
-        got = forwarded("github-d-merged") or {}
+        got = forwarded(merge_id) or {}
         body = got.get("body", {})
         check("github: merge into the default branch of a listed repository forwards once",
-              r.status_code == 200 and r.json() == {"status": "queued"} and count("github-d-merged") == 1,
-              f"{r.status_code} {r.text} count={count('github-d-merged')}")
+              r.status_code == 200 and r.json() == {"status": "queued"} and count(merge_id) == 1,
+              f"{r.status_code} {r.text} count={count(merge_id)}")
         check("github: forward has the contract fields and values",
               sorted(body) == sorted(FIELDS) and body.get("source") == "github" and body.get("kind") == "pull_request_merged"
               and body.get("project_hint") == REPO and body.get("title") == PR_TITLE
@@ -721,6 +722,11 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
               and body.get("occurred_at") == "2026-11-10T12:00:00Z" and got.get("auth") == f"Bearer {ROUTINE_KEY}",
               json.dumps(body))
         check("github: forward carries no payload text", PAYLOAD_TEXT not in json.dumps(body))
+        r = await post_github(http, "pull_request", pr_payload(), "d-merged-new-header")
+        await settle()
+        check("github: the same merge under a new delivery id (second webhook, replay) forwards once",
+              r.json() == {"status": "dropped", "reason": "duplicate"} and count(merge_id) == 1,
+              f"{r.text} count={count(merge_id)}")
 
         cases = [
             ("merged into another branch", "pull_request", pr_payload(base="integration/issue-19"), "d-other-branch"),
@@ -741,7 +747,7 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
                   r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before,
                   f"{r.status_code} {r.text}")
         check("github: a filtered delivery is logged as dropped with the reason",
-              log_has("dropped source=github", "event_id=github-d-other-branch", "reason=merged into a branch"))
+              log_has("dropped source=github", "event_id=github-delivery-d-other-branch", "reason=merged into a branch"))
 
         # Vercel
         r = await post_vercel(http, vercel_payload())
@@ -843,7 +849,7 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
 
         # Redeliveries with the same id, per source.
         redeliveries = [
-            ("github", "github-d-merged", lambda: post_github(http, "pull_request", pr_payload(), "d-merged")),
+            ("github", "github-example-org/site-one#7-merged", lambda: post_github(http, "pull_request", pr_payload(), "d-merged")),
             ("vercel", "vercel-dpl_fixture1-deployment.succeeded", lambda: post_vercel(http, vercel_payload())),
             ("stripe", "stripe-evt_fixture_0", lambda: post_stripe(http, stripe_payload("invoice.paid", "evt_fixture_0"))),
         ]
