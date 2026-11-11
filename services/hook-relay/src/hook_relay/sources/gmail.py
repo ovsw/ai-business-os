@@ -17,6 +17,7 @@ which runs the gws CLI; the checks replace it with canned answers.
 import asyncio
 import base64
 import binascii
+import contextlib
 import hmac
 import json
 import logging
@@ -32,6 +33,7 @@ from ..forward import now_iso
 NAME = "gmail"
 ROUTINE = "GMAIL"
 DEFAULT_RENEW_SECONDS = 86400.0
+MAX_RENEW_SECONDS = 6 * 86400.0  # Google ends a watch after 7 days
 
 log = logging.getLogger("hook-relay")
 
@@ -61,8 +63,13 @@ async def call_gws(settings, args: list[str], params: dict, body: dict | None = 
         raise GwsError(f"cannot run gws: {type(e).__name__}") from None
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout=60)
-    except TimeoutError:
-        proc.kill()
+    except (TimeoutError, asyncio.CancelledError) as e:
+        # Never leave gws running: kill it and reap it, also when the relay stops mid-call.
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+        await asyncio.shield(proc.wait())
+        if isinstance(e, asyncio.CancelledError):
+            raise
         raise GwsError("timeout") from None
     if proc.returncode != 0:
         raise GwsError(error_code(out) or error_code(err) or f"exit {proc.returncode}")
@@ -146,8 +153,11 @@ async def sync(relay, note: dict) -> None:
         try:
             answer = await call_gws(settings, ["gmail", "users", "history", "list"], params)
         except GwsError as e:
-            if str(e) == "404":  # the cursor is too old for Google: start again from this push
+            if str(e) == "404":
+                # The cursor is too old for Google (the relay was off for about a week): start again
+                # from this push, and keep the gap on the health endpoint for the Daily catch-up.
                 state.put("gmail:history_id", str(note["historyId"]))
+                state.put("gmail:history_gap", f"history before {now_iso()} skipped (cursor {cursor} expired)")
                 log.warning("cursor too old source=%s reset to historyId=%d", NAME, note["historyId"])
             else:
                 log.warning("history list failed source=%s reason=%s", NAME, e)
@@ -168,9 +178,14 @@ async def sync(relay, note: dict) -> None:
                 ["gmail", "users", "messages", "get"],
                 {"userId": "me", "id": mid, "format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
             )
-        except GwsError as e:  # deleted since, most often
-            log.info("dropped source=%s event_id=gmail-%s reason=message not readable (%s)", NAME, mid, e)
-            continue
+        except GwsError as e:
+            if str(e) == "404":  # deleted since: it will never be readable
+                log.info("dropped source=%s event_id=gmail-%s reason=message deleted", NAME, mid)
+                continue
+            # Anything else may pass: keep the cursor, so the next push reads these messages again.
+            # Messages already submitted are not sent twice (forwarding drops seen event ids).
+            log.warning("message get failed source=%s event_id=gmail-%s reason=%s; cursor kept", NAME, mid, e)
+            return
         consider(relay, message)
     state.put("gmail:history_id", str(max(newest, note["historyId"])))
 
@@ -245,7 +260,7 @@ def tasks(relay) -> list:
 
 async def renew_loop(relay) -> None:
     every = float(options(relay.settings).get("watch_renew_seconds", DEFAULT_RENEW_SECONDS))
-    every = max(every, 0.05)  # never a busy loop
+    every = min(max(every, 0.05), MAX_RENEW_SECONDS)  # never a busy loop, never past the watch's 7 days
     while True:
         try:
             await renew(relay)
@@ -279,9 +294,10 @@ async def renew(relay) -> None:
 
 
 def health(relay) -> dict:
+    gap = {"history_gap": relay.state.get("gmail:history_gap")}
     if not relay.settings.secret("HOOK_RELAY_GMAIL_TOPIC"):
-        return {"watch": "watch not configured", "watch_expires": None}
+        return {"watch": "watch not configured", "watch_expires": None, **gap}
     expires = relay.state.get("gmail:watch_expires")
     error = relay.state.get("gmail:watch_error") or None
     return {"watch": "renewal failed" if error else ("active" if expires else "not renewed yet"),
-            "watch_expires": expires, "watch_error": error}
+            "watch_expires": expires, "watch_error": error, **gap}

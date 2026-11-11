@@ -590,6 +590,8 @@ class FakeGmail:
         self.calls: list[tuple[str, dict, dict | None]] = []
         self.history: list[tuple[int, dict]] = []
         self.last = 100
+        self.fail_get: dict[str, str] = {}  # message id -> error code, once
+        self.fail_history = ""  # error code of the next history list, once
 
     def add(self, mid, thread, labels, sender, subject=GMAIL_SUBJECT) -> int:
         self.last += 1
@@ -609,6 +611,11 @@ class FakeGmail:
         self.calls.append((command, params, body))
         if command == "gmail users watch":
             return {"historyId": "100", "expiration": str(int(WATCH_EXPIRES.timestamp() * 1000))}
+        if command == "gmail users history list" and self.fail_history:
+            code, self.fail_history = self.fail_history, ""
+            raise gmail.GwsError(code)
+        if command == "gmail users messages get" and params["id"] in self.fail_get:
+            raise gmail.GwsError(self.fail_get.pop(params["id"]))
         if command == "gmail users history list":
             start = int(params["startHistoryId"])
             records = [{"id": str(h), "messages": [{"id": m["id"], "threadId": m["threadId"]}],
@@ -704,6 +711,26 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             await asyncio.sleep(0.3)
             check("gmail: the same push delivered twice forwards once", lois.ids().count("gmail-m5") == 1,
                   str(lois.ids().count("gmail-m5")))
+
+            # A passing read failure keeps the cursor; the next push reads the message.
+            fake.fail_get["m6"] = "429"
+            hid = fake.add("m6", "t6", ["INBOX", "CATEGORY_PERSONAL"], "Third Client <y@gamma.example>")
+            await send(hid)
+            await until(lambda: log_has("message get failed", "event_id=gmail-m6"))
+            await asyncio.sleep(0.2)
+            check("gmail: a passing read failure forwards nothing yet", "gmail-m6" not in lois.ids())
+            await send(hid)
+            await until(lambda: "gmail-m6" in lois.ids())
+            await asyncio.sleep(0.2)
+            check("gmail: the next push reads it and forwards it once", lois.ids().count("gmail-m6") == 1,
+                  str(lois.ids().count("gmail-m6")))
+
+            # An expired cursor: start again from the push, and health shows the gap.
+            fake.fail_history = "404"
+            await send(fake.add("m7", "t7", ["INBOX", "CATEGORY_PROMOTIONS"], "Shop <deals@shop.example>"))
+            await until(lambda: log_has("cursor too old source=gmail"))
+            g = (await health(http)).json()["sources"].get("gmail", {})
+            check("gmail: an expired cursor shows the gap on health", bool(g.get("history_gap")), json.dumps(g))
 
             r = await http.post("/gmail/not-the-segment", json=push(hid))
             check("gmail: a wrong segment answers 404", r.status_code == 404, str(r.status_code))

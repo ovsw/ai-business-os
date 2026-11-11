@@ -65,7 +65,7 @@ The Basecamp source counts as configured with `HOOK_RELAY_BASECAMP_SECRET`, at l
 | Setting (`[gmail]`) | Default | What |
 | --- | --- | --- |
 | `gws_path` | `gws` | The gws binary. Give an absolute path: `run.sh` passes only `PATH=/usr/bin:/bin`. The native binary under `@googleworkspace/cli/bin/gws` needs no node. |
-| `watch_renew_seconds` | 86400 | How often `users.watch` is renewed while the topic is set. |
+| `watch_renew_seconds` | 86400 | How often `users.watch` is renewed while the topic is set; at most 6 days (a watch ends after 7). |
 
 | Setting (`[telegram]`) | Default | What |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `
 Both kinds tell Lois something: `message_received` (a client wrote) and `ovi_replied` (Ovi answered, so Lois can record his real reply in the Calibration table).
 
 - **`POST /gmail/<segment>`** takes the push of the Pub/Sub subscription of Ovi's Gmail watch: a JSON envelope whose `message.data` is Base64URL JSON with `emailAddress` and `historyId`. A wrong segment answers 404, a body that is not such a push 400; a valid push answers 200 at once and is read afterwards, one push at a time.
-- **Reading:** the history since the stored `historyId` (only added messages), then each new message with metadata only: labels, thread id, From, Subject, Date. Every Google call goes through `call_gws()`, which runs gws with `--params` and `--json`. A push at or below the cursor reads nothing. With no cursor yet, the push sets it and forwards nothing (old mail never floods Lois); the watch renewal also sets it. If Google says the cursor is too old (404), it restarts from the push.
+- **Reading:** the history since the stored `historyId` (only added messages), then each new message with metadata only: labels, thread id, From, Subject, Date. Every Google call goes through `call_gws()`, which runs gws with `--params` and `--json`. A push at or below the cursor reads nothing. With no cursor yet, the push sets it and forwards nothing (old mail never floods Lois); the watch renewal also sets it. If Google says the cursor is too old (404), it restarts from the push and health shows `history_gap` for the Daily catch-up. A message deleted since (404) is skipped; any other read failure keeps the cursor, so the next push reads those messages again.
 - **Filter:** labels `INBOX` and `CATEGORY_PERSONAL` without `SENT` is `message_received`, and its thread is remembered with the sender's domain. `SENT` in a remembered thread is `ovi_replied`. Everything else is dropped, with its labels as the reason in the log (Promotions, Updates, Social and Forums never reach Lois; nor does a sent message in a thread no client started).
 - **Event:** `source` gmail, `title` the subject, `summary` "From <sender name>", `url` the Gmail link to the thread, `actor` the sender, `project_hint` the sender's domain (for `ovi_replied`, the client's domain remembered with the thread, since the sender is Ovi), `occurred_at` Gmail's received time, `event_id` `gmail-<message id>`.
 - **Stored:** the cursor, the account's address (for the link), remembered thread ids with a domain, the watch expiry. Never a body or a snippet.
