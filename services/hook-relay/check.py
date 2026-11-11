@@ -26,6 +26,7 @@ from starlette.routing import Route
 from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
+from hook_relay.sources import basecamp
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -37,6 +38,25 @@ TITLE = "Fixture title Pelican-2741"
 SUMMARY = "Fixture summary Quokka-7713"
 PAYLOAD_TEXT = "Fixture payload Marmot-5590"
 GAP = 0.3
+# Basecamp fixtures: made-up ids and names.
+BC_SECRET = "bcs-fixture-0f4e9a17c3"
+BC_PROJECT = "11111111"
+BC_PROJECT_TWO = "22222222"
+BC_UNLISTED = "33333333"
+CLARK_ID = 99999999
+BC_ROUTINE_PATH = "routine-fixture-bc-7e21d0"
+BC_TITLE = "Fixture todo Narwhal-4418"
+BASECAMP_TOML = f"""
+[basecamp]
+clark_person_id = {CLARK_ID}
+dropped_endings = ["_subscribers_changed", "_copied"]
+[[basecamp.projects]]
+id = {BC_PROJECT}
+name = "Fixture Client One"
+[[basecamp.projects]]
+id = {BC_PROJECT_TWO}
+name = "Fixture Client Two"
+"""
 
 results = []
 
@@ -106,7 +126,7 @@ async def serve(app):
 
 
 @contextlib.asynccontextmanager
-async def relay(folder: Path, lois_url: str, routine=True, **timings):
+async def relay(folder: Path, lois_url: str, routine=True, extra_toml="", extra_env=None, **timings):
     """Start the relay with made-up secrets and a settings file in `folder`."""
     settings = {
         "state_dir": str(folder / "state"),
@@ -117,7 +137,7 @@ async def relay(folder: Path, lois_url: str, routine=True, **timings):
         "retry_window_seconds": 10,
     } | timings
     lines = ["[relay]"] + [f"{k} = {json.dumps(v)}" for k, v in settings.items()]
-    (folder / "hook-relay.toml").write_text("\n".join(lines) + "\n")
+    (folder / "hook-relay.toml").write_text("\n".join(lines) + "\n" + extra_toml)
     env = {
         "HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"),
         "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
@@ -126,9 +146,43 @@ async def relay(folder: Path, lois_url: str, routine=True, **timings):
     if routine:
         env["HOOK_RELAY_TEST_ROUTINE_URL"] = f"{lois_url}/hooks/{ROUTINE_PATH}"
         env["HOOK_RELAY_TEST_ROUTINE_KEY"] = ROUTINE_KEY
+    env |= extra_env or {}
     async with serve(create_app(Settings.load(env))) as url:
         async with httpx.AsyncClient(base_url=url) as http:
             yield http
+
+
+def basecamp_env(lois_url: str) -> dict:
+    return {
+        "HOOK_RELAY_BASECAMP_SECRET": BC_SECRET,
+        "HOOK_RELAY_BASECAMP_ROUTINE_URL": f"{lois_url}/hooks/{BC_ROUTINE_PATH}",
+        "HOOK_RELAY_BASECAMP_ROUTINE_KEY": ROUTINE_KEY,
+    }
+
+
+def delivery(delivery_id: int, kind="todo_completed", creator_id=12345, bucket=BC_PROJECT) -> dict:
+    """Shaped after the payload on Basecamp's webhooks page (bc3-api, sections/webhooks.md)."""
+    return {
+        "id": delivery_id,
+        "kind": kind,
+        "details": {},
+        "created_at": "2026-11-10T09:15:42.367-05:00",
+        "recording": {
+            "id": 70000001,
+            "status": "active",
+            "created_at": "2026-11-09T10:00:00.000-05:00",
+            "updated_at": "2026-11-10T09:15:42.367-05:00",
+            "title": BC_TITLE,
+            "type": "Todo",
+            "url": f"https://3.basecampapi.com/1000001/buckets/{bucket}/todos/70000001.json",
+            "app_url": f"https://3.basecamp.com/1000001/buckets/{bucket}/todos/70000001",
+            "content": PAYLOAD_TEXT,
+            "parent": {"id": 70000000, "title": "Fixture list", "type": "Todolist"},
+            "bucket": {"id": int(bucket), "name": "Fixture Client One", "type": "Project"},
+            "creator": {"id": creator_id, "name": "Pat Fixture"},
+        },
+        "creator": {"id": creator_id, "name": "Pat Fixture", "email_address": "pat@example.test"},
+    }
 
 
 def event(event_id: str, **extra) -> dict:
@@ -332,6 +386,9 @@ async def run_checks(tmp: Path):
             g = (await health(http)).json()["sources"]["generic"]
             check("health reports the source as not configured", g.get("configured") is False, json.dumps(g))
 
+        # 8. Basecamp source.
+        await basecamp_checks(tmp, lois, lois_url)
+
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
         bad = tmp / f"bad-{name}.toml"
@@ -348,6 +405,8 @@ async def run_checks(tmp: Path):
     leaks = [name for name, value in (
         ("routine key", ROUTINE_KEY), ("routine URL", ROUTINE_PATH), ("health token", HEALTH_TOKEN),
         ("path segment", SEGMENT), ("title", TITLE), ("summary", SUMMARY), ("payload text", PAYLOAD_TEXT),
+        ("Basecamp secret", BC_SECRET), ("Basecamp segment", basecamp.segment(BC_SECRET, BC_PROJECT)),
+        ("Basecamp routine URL", BC_ROUTINE_PATH), ("Basecamp title", BC_TITLE), ("creator name", "Pat Fixture"),
     ) if value in text]
     check("log holds no payload text and no key", not leaks and len(LOG.lines) > 10, ", ".join(leaks) or f"{len(LOG.lines)} lines")
 
@@ -358,6 +417,10 @@ async def run_checks(tmp: Path):
               "check.py", "/health", "/generic/"]
     missing = [n for n in needed if n not in readme]
     check("README names the settings, secrets and the check", not missing, ", ".join(missing))
+    needed = ["/basecamp/<project_id>/<segment>", "HOOK_RELAY_BASECAMP_SECRET", "HOOK_RELAY_BASECAMP_ROUTINE_URL",
+              "HOOK_RELAY_BASECAMP_ROUTINE_KEY", "projects", "clark_person_id", "dropped_endings", "basecamp-urls.sh"]
+    missing = [n for n in needed if n not in readme]
+    check("README describes the Basecamp route, settings and secret", not missing, ", ".join(missing))
     services = HERE.parent / "README.md"
     check("services/README.md has the relay's row", services.is_file() and "| `hook-relay/` |" in services.read_text())
 
@@ -368,6 +431,123 @@ async def run_checks(tmp: Path):
     else:
         outside = [f for f in changed if not (f.startswith("services/hook-relay/") or f == "services/README.md")]
         check("only relay files changed", not outside, ", ".join(outside))
+
+
+async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
+    folder = tmp / "basecamp"
+    folder.mkdir()
+    lois.got.clear()
+    path = basecamp.path(BC_SECRET, BC_PROJECT)
+    async with relay(folder, lois_url, extra_toml=BASECAMP_TOML, extra_env=basecamp_env(lois_url)) as http:
+        g = (await health(http)).json()["sources"].get("basecamp", {})
+        check("health shows Basecamp configured with routine BASECAMP",
+              g.get("configured") is True and g.get("routine") == "BASECAMP", json.dumps(g))
+
+        # Forwarded once, with the nine fields.
+        r = await http.post(path, json=delivery(5001))
+        await until(lambda: "basecamp-5001" in lois.ids())
+        await asyncio.sleep(0.2)
+        check("Basecamp todo_completed answers 200 queued", r.status_code == 200 and r.json() == {"status": "queued"},
+              r.text)
+        got = [x for x in lois.got if x["body"].get("event_id") == "basecamp-5001"]
+        expected = {
+            "source": "basecamp",
+            "kind": "todo_completed",
+            "occurred_at": "2026-11-10T14:15:42Z",
+            "project_hint": BC_PROJECT,
+            "title": BC_TITLE,
+            "summary": "Pat Fixture: todo_completed on Todo",
+            "url": f"https://3.basecamp.com/1000001/buckets/{BC_PROJECT}/todos/70000001",
+            "actor": "Pat Fixture",
+            "event_id": "basecamp-5001",
+        }
+        body = got[0]["body"] if got else {}
+        check("Basecamp delivery is forwarded once", len(got) == 1, f"got {len(got)}")
+        check("Basecamp forward carries the nine fields as mapped", body == expected, json.dumps(body))
+        check("Basecamp forward goes to its routine with its key",
+              bool(got) and got[0]["auth"] == f"Bearer {ROUTINE_KEY}")
+
+        # Loop guard.
+        before = lois.attempts
+        r = await http.post(path, json=delivery(5002, creator_id=CLARK_ID))
+        check("delivery by Clark answers 200 dropped", r.status_code == 200 and r.json().get("status") == "dropped",
+              r.text)
+        check("delivery by Clark is logged as loop guard",
+              log_has("dropped source=basecamp", "event_id=basecamp-5002", "reason=loop guard"))
+
+        # Dropped kinds.
+        for i, kind in ((5003, "message_subscribers_changed"), (5004, "todo_copied")):
+            r = await http.post(path, json=delivery(i, kind=kind))
+            check(f"{kind} answers 200 dropped", r.status_code == 200 and r.json().get("status") == "dropped", r.text)
+
+        # Basecamp's retries: the same delivery three times.
+        rs = [await http.post(path, json=delivery(5005)) for _ in range(3)]
+        await until(lambda: "basecamp-5005" in lois.ids())
+        await asyncio.sleep(0.2)
+        check("same delivery sent three times answers 200 each time", all(x.status_code == 200 for x in rs))
+        check("same delivery sent three times is forwarded once", lois.ids().count("basecamp-5005") == 1,
+              str(lois.ids().count("basecamp-5005")))
+
+        # Path and project checks.
+        r = await http.post(f"/basecamp/{BC_PROJECT}/{'0' * 32}", json=delivery(5006))
+        check("Basecamp wrong segment answers 404", r.status_code == 404, str(r.status_code))
+        r = await http.post(f"/basecamp/{BC_PROJECT}/{basecamp.segment(BC_SECRET, BC_PROJECT_TWO)}",
+                            json=delivery(5007))
+        check("another project's segment answers 404", r.status_code == 404, str(r.status_code))
+        r = await http.post(path, json=delivery(5008, bucket=BC_PROJECT_TWO))
+        check("right segment with another project's bucket.id answers 200 dropped",
+              r.status_code == 200 and r.json().get("reason") == "other project", r.text)
+        r = await http.post(basecamp.path(BC_SECRET, BC_UNLISTED), json=delivery(5009, bucket=BC_UNLISTED))
+        check("project not in the list answers 200 dropped",
+              r.status_code == 200 and r.json().get("reason") == "project not listed", r.text)
+        r = await http.post(path, content=b"{not json", headers={"content-type": "application/json"})
+        check("right segment with a body that is not JSON answers 200 dropped",
+              r.status_code == 200 and r.json().get("status") == "dropped", r.text)
+        await asyncio.sleep(0.2)
+        sent = lois.attempts - before - 1  # minus the one forward of basecamp-5005
+        check("dropped Basecamp deliveries forward nothing", sent == 0, f"{sent} extra sent")
+
+        # The URL command.
+        lines = basecamp.urls(create_settings(folder, lois_url))
+        check("URL command prints one line per listed project", len(lines) == 2
+              and lines[0].startswith(f"{BC_PROJECT}\tFixture Client One\t")
+              and lines[1].startswith(f"{BC_PROJECT_TWO}\tFixture Client Two\t"), "\n".join(lines))
+        accepted = []
+        for n, line in enumerate(lines):
+            pid, _, url = line.split("\t")
+            prefix = "https://relay.example.test/hooks"
+            r = await http.post(url.removeprefix(prefix), json=delivery(5100 + n, bucket=pid))
+            accepted.append(url.startswith(prefix + "/basecamp/") and r.json() == {"status": "queued"})
+        check("each printed URL is accepted by the route", accepted == [True, True], str(accepted))
+
+    # Lois down: Basecamp still gets 200.
+    folder = tmp / "basecamp-down"
+    folder.mkdir()
+    env = basecamp_env("http://127.0.0.1:9")  # nothing listens on the discard port
+    async with relay(folder, lois_url, extra_toml=BASECAMP_TOML, extra_env=env, retry_window_seconds=0.3) as http:
+        r = await http.post(path, json=delivery(5200))
+        check("with Lois down the route still answers 200", r.status_code == 200 and r.json() == {"status": "queued"},
+              r.text)
+        await until(lambda: log_has("lost source=basecamp", "event_id=basecamp-5200"))
+        check("with Lois down the event ends on the lost list",
+              any(x["event_id"] == "basecamp-5200" for x in (await health(http)).json()["lost"]))
+
+    # Without Clark's id the source is not configured and forwards nothing.
+    folder = tmp / "basecamp-noclark"
+    folder.mkdir()
+    before = lois.attempts
+    toml = BASECAMP_TOML.replace(f"clark_person_id = {CLARK_ID}\n", "")
+    async with relay(folder, lois_url, extra_toml=toml, extra_env=basecamp_env(lois_url)) as http:
+        g = (await health(http)).json()["sources"]["basecamp"]
+        r = await http.post(path, json=delivery(5300))
+        await asyncio.sleep(0.2)
+        check("without Clark's id Basecamp is not configured and drops with 200",
+              g["configured"] is False and r.status_code == 200 and r.json().get("reason") == "not configured"
+              and lois.attempts == before, r.text)
+
+
+def create_settings(folder: Path, lois_url: str) -> Settings:
+    return Settings.load({"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml")} | basecamp_env(lois_url))
 
 
 def changed_files() -> list[str] | None:
