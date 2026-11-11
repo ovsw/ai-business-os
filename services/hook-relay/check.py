@@ -8,6 +8,8 @@ secrets and settings in a temporary folder. Prints one line per check; exits 0 w
 import asyncio
 import base64
 import contextlib
+import hashlib
+import hmac
 import json
 import logging
 import shutil
@@ -28,6 +30,7 @@ from starlette.routing import Route
 from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
+from hook_relay.sources import stripe as stripe_source
 from hook_relay.sources import basecamp, gmail, telegram
 
 HERE = Path(__file__).resolve().parent
@@ -398,6 +401,9 @@ async def run_checks(tmp: Path):
         # 11-12. The Gmail and Telegram sources, with canned Google and gateway answers.
         await gmail_checks(tmp, lois, lois_url)
         await telegram_checks(tmp, lois, lois_url)
+
+        # 9. The signed sources: GitHub, Vercel, Stripe.
+        await signed_source_checks(tmp, lois, lois_url)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -867,6 +873,351 @@ def records_checks():
     check("README describes both sources, their settings and secret names", not missing, ", ".join(missing))
     missing = [n for n in secrets if f'{n}="$(get {n})"' not in run_sh]
     check("run.sh passes the Gmail and Telegram secrets", not missing, ", ".join(missing))
+
+
+# --- Signed sources (GitHub, Vercel, Stripe) --------------------------------------------------
+# Synthetic payloads shaped after each source's documented payload, signed with made-up keys.
+
+GITHUB_SECRET = "gh-fixture-0b7d3e91aa"
+VERCEL_SECRET = "vc-fixture-4c2a9e10f3"
+VERCEL_SECRET_2 = "vc2-fixture-8e61d0b2c7"
+STRIPE_SECRET = "whsec_fixture_71c9a4e2d0"
+REPO = "Example-Org/Site-One"  # listed in lower case: the match ignores case
+OTHER_REPO = "example-org/not-listed"
+PROJECT = "prj_FixtureSiteOne0001"
+PR_TITLE = "Fixture pull request Ibex-3318"
+CUSTOMER = "Fixture Customer Ibis-6042"
+INVOICE_NUMBER = "FIX-4471-0001"
+MISSING = object()
+
+
+def github_sign(body: bytes, secret=GITHUB_SECRET) -> str:
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def vercel_sign(body: bytes, secret=VERCEL_SECRET) -> str:
+    return hmac.new(secret.encode(), body, hashlib.sha1).hexdigest()
+
+
+def stripe_sign(body: bytes, secret=STRIPE_SECRET, at=None) -> str:
+    t = str(int(time.time() if at is None else at))
+    return f"t={t},v1=" + hmac.new(secret.encode(), t.encode() + b"." + body, hashlib.sha256).hexdigest()
+
+
+def pr_payload(action="closed", merged=True, base="main", default="main", repo=REPO, number=7) -> dict:
+    return {
+        "action": action, "number": number,
+        "pull_request": {
+            "number": number, "title": PR_TITLE, "html_url": f"https://github.com/{repo}/pull/{number}",
+            "state": "closed", "merged": merged, "merged_at": "2026-11-10T12:00:00Z" if merged else None,
+            "base": {"ref": base}, "head": {"ref": "feature/fixture"}, "body": PAYLOAD_TEXT,
+        },
+        "repository": {"full_name": repo, "default_branch": default},
+        "sender": {"login": "fixture-user"},
+    }
+
+
+def other_payload(kind: str) -> dict:
+    repo = {"full_name": REPO, "default_branch": "main"}
+    sender = {"login": "fixture-user"}
+    issue = {"number": 3, "title": PR_TITLE, "html_url": f"https://github.com/{REPO}/issues/3", "body": PAYLOAD_TEXT}
+    return {
+        "issues-opened": {"action": "opened", "issue": issue, "repository": repo, "sender": sender},
+        "issues-closed": {"action": "closed", "issue": issue, "repository": repo, "sender": sender},
+        "push": {"ref": "refs/heads/main", "commits": [{"message": PAYLOAD_TEXT}], "repository": repo, "sender": sender},
+        "issue_comment": {"action": "created", "issue": issue, "comment": {"body": PAYLOAD_TEXT},
+                          "repository": repo, "sender": sender},
+    }[kind]
+
+
+def vercel_payload(kind="deployment.succeeded", target="production", project=PROJECT, deployment="dpl_fixture1") -> dict:
+    return {
+        "id": f"evt_{deployment}_{kind}", "type": kind, "createdAt": 1762776000000, "region": "iad1",
+        "payload": {
+            "team": {"id": "team_fixture"}, "user": {"id": "user_fixture"},
+            "deployment": {"id": deployment, "name": "fixture-site-one", "url": f"fixture-site-one-{deployment}.vercel.app",
+                           "meta": {"githubCommitMessage": PAYLOAD_TEXT}},
+            "links": {"deployment": f"https://vercel.com/fixture-team/fixture-site-one/{deployment}",
+                      "project": "https://vercel.com/fixture-team/fixture-site-one"},
+            "target": target, "project": {"id": project}, "plan": "pro", "regions": ["iad1"],
+        },
+    }
+
+
+def stripe_payload(kind: str, event_id: str) -> dict:
+    return {
+        "id": event_id, "object": "event", "type": kind, "created": 1762776000, "livemode": False,
+        "data": {"object": {
+            "id": "in_fixture", "object": "invoice", "customer": "cus_fixture", "customer_name": CUSTOMER,
+            "number": INVOICE_NUMBER, "amount_due": 125000, "amount_paid": 125000 if kind == "invoice.paid" else 0,
+            "currency": "usd", "hosted_invoice_url": "https://invoice.stripe.com/i/fixture", "description": PAYLOAD_TEXT,
+        }},
+    }
+
+
+async def post_signed(http, path: str, payload: dict, sign, header: str, signature=None, extra=None):
+    """POST the payload as raw JSON. signature: None signs it right, MISSING leaves the header out."""
+    body = json.dumps(payload).encode()
+    headers = {"content-type": "application/json"} | (extra or {})
+    if signature is not MISSING:
+        headers[header] = sign(body) if signature is None else signature
+    return await http.post(path, content=body, headers=headers)
+
+
+async def post_github(http, kind, payload, delivery, signature=None):
+    extra = {"X-GitHub-Event": kind, "X-GitHub-Delivery": delivery}
+    return await post_signed(http, "/github", payload, github_sign, "X-Hub-Signature-256", signature, extra)
+
+
+async def post_vercel(http, payload, signature=None, secret=VERCEL_SECRET):
+    return await post_signed(http, "/vercel", payload, lambda b: vercel_sign(b, secret), "x-vercel-signature", signature)
+
+
+async def post_stripe(http, payload, signature=None, at=None):
+    return await post_signed(http, "/stripe", payload, lambda b: stripe_sign(b, at=at), "Stripe-Signature", signature)
+
+
+@contextlib.asynccontextmanager
+async def signed_relay(folder: Path, lois_url: str, **secrets):
+    """The relay with the three signed sources' routines, lists and the secrets given."""
+    folder.mkdir()
+    (folder / "hook-relay.toml").write_text(
+        "[relay]\n"
+        f"state_dir = {json.dumps(str(folder / 'state'))}\n"
+        "forward_gap_seconds = 0.01\nretry_first_delay_seconds = 0.05\nretry_max_delay_seconds = 0.2\n"
+        "[github]\nrepositories = [\"example-org/site-one\", \"example-org/site-two\"]\n"
+        f"[vercel]\nprojects = [{json.dumps(PROJECT)}, \"prj_FixtureSiteTwo0002\"]\n"
+    )
+    env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN}
+    for routine in ("GITHUB", "VERCEL", "STRIPE"):
+        env[f"HOOK_RELAY_{routine}_ROUTINE_URL"] = f"{lois_url}/hooks/{routine.lower()}-{ROUTINE_PATH}"
+        env[f"HOOK_RELAY_{routine}_ROUTINE_KEY"] = ROUTINE_KEY
+    env |= {f"HOOK_RELAY_{k.upper()}": v for k, v in secrets.items()}
+    async with serve(create_app(Settings.load(env))) as url:
+        async with httpx.AsyncClient(base_url=url) as http:
+            yield http
+
+
+async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
+    lois.got.clear()
+
+    def count(event_id):
+        return lois.ids().count(event_id)
+
+    def forwarded(event_id):
+        return next((g for g in lois.got if g["body"].get("event_id") == event_id), None)
+
+    async def settle():
+        await asyncio.sleep(0.2)
+
+    all_keys = {"github_secret": GITHUB_SECRET, "vercel_secret": VERCEL_SECRET,
+                "vercel_secret_2": VERCEL_SECRET_2, "stripe_secret": STRIPE_SECRET}
+    async with signed_relay(tmp / "signed", lois_url, **all_keys) as http:
+        h = (await health(http)).json()["sources"]
+        check("health lists the three signed sources as configured",
+              all(h.get(n, {}).get("configured") is True for n in ("github", "vercel", "stripe"))
+              and [h[n]["routine"] for n in ("github", "vercel", "stripe")] == ["GITHUB", "VERCEL", "STRIPE"], json.dumps(h))
+
+        # GitHub
+        r = await post_github(http, "pull_request", pr_payload(), "d-merged")
+        merge_id = "github-example-org/site-one#7-merged"
+        await until(lambda: count(merge_id) == 1)
+        await settle()
+        got = forwarded(merge_id) or {}
+        body = got.get("body", {})
+        check("github: merge into the default branch of a listed repository forwards once",
+              r.status_code == 200 and r.json() == {"status": "queued"} and count(merge_id) == 1,
+              f"{r.status_code} {r.text} count={count(merge_id)}")
+        check("github: forward has the contract fields and values",
+              sorted(body) == sorted(FIELDS) and body.get("source") == "github" and body.get("kind") == "pull_request_merged"
+              and body.get("project_hint") == REPO and body.get("title") == PR_TITLE
+              and body.get("url") == f"https://github.com/{REPO}/pull/7" and body.get("actor") == "fixture-user"
+              and body.get("occurred_at") == "2026-11-10T12:00:00Z" and got.get("auth") == f"Bearer {ROUTINE_KEY}",
+              json.dumps(body))
+        check("github: forward carries no payload text", PAYLOAD_TEXT not in json.dumps(body))
+        r = await post_github(http, "pull_request", pr_payload(), "d-merged-new-header")
+        await settle()
+        check("github: the same merge under a new delivery id (second webhook, replay) forwards once",
+              r.json() == {"status": "dropped", "reason": "duplicate"} and count(merge_id) == 1,
+              f"{r.text} count={count(merge_id)}")
+
+        cases = [
+            ("merged into another branch", "pull_request", pr_payload(base="integration/issue-19"), "d-other-branch"),
+            ("closed, unmerged", "pull_request", pr_payload(merged=False), "d-unmerged"),
+            ("opened pull request", "pull_request", pr_payload(action="opened", merged=False), "d-opened"),
+            ("issue opened", "issues", other_payload("issues-opened"), "d-issue-opened"),
+            ("issue closed", "issues", other_payload("issues-closed"), "d-issue-closed"),
+            ("push", "push", other_payload("push"), "d-push"),
+            ("issue comment", "issue_comment", other_payload("issue_comment"), "d-comment"),
+            ("merge on an unlisted repository", "pull_request", pr_payload(repo=OTHER_REPO), "d-unlisted"),
+            ("ping", "ping", {"zen": "Fixture zen", "hook_id": 1}, "d-ping"),
+        ]
+        for label, kind, payload, delivery in cases:
+            before = lois.attempts
+            r = await post_github(http, kind, payload, delivery)
+            await settle()
+            check(f"github: {label} answers 200 and forwards nothing",
+                  r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before,
+                  f"{r.status_code} {r.text}")
+        check("github: a filtered delivery is logged as dropped with the reason",
+              log_has("dropped source=github", "event_id=github-delivery-d-other-branch", "reason=merged into a branch"))
+
+        # Vercel
+        r = await post_vercel(http, vercel_payload())
+        eid = "vercel-dpl_fixture1-deployment.succeeded"
+        await until(lambda: count(eid) == 1)
+        await settle()
+        body = (forwarded(eid) or {}).get("body", {})
+        check("vercel: production deployment.succeeded of a listed project forwards once",
+              r.json() == {"status": "queued"} and count(eid) == 1, f"{r.text} count={count(eid)}")
+        check("vercel: forward has the contract fields and values",
+              sorted(body) == sorted(FIELDS) and body.get("source") == "vercel" and body.get("kind") == "deployment_succeeded"
+              and body.get("project_hint") == "fixture-site-one"
+              and body.get("url") == "https://vercel.com/fixture-team/fixture-site-one/dpl_fixture1"
+              and body.get("occurred_at") == "2025-11-10T12:00:00Z" and PAYLOAD_TEXT not in json.dumps(body),
+              json.dumps(body))
+        before = lois.attempts
+        r = await post_vercel(http, vercel_payload(target=None, deployment="dpl_preview"))
+        await settle()
+        check("vercel: the same with target null (a preview) forwards nothing",
+              r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before, r.text)
+        r = await post_vercel(http, vercel_payload(kind="deployment.error", deployment="dpl_fixture2"))
+        eid = "vercel-dpl_fixture2-deployment.error"
+        await until(lambda: count(eid) == 1)
+        await settle()
+        body = (forwarded(eid) or {}).get("body", {})
+        check("vercel: production deployment.error forwards one deployment_error",
+              count(eid) == 1 and body.get("kind") == "deployment_error", f"count={count(eid)} {json.dumps(body)}")
+        before = lois.attempts
+        r = await post_vercel(http, vercel_payload(project="prj_NotListed0000", deployment="dpl_unlisted"))
+        await settle()
+        check("vercel: an unlisted project forwards nothing",
+              r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before, r.text)
+        before = lois.attempts
+        r = await post_vercel(http, vercel_payload(kind="deployment.created", deployment="dpl_created"))
+        await settle()
+        check("vercel: other events (deployment.created) forward nothing",
+              r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before, r.text)
+        r = await post_vercel(http, vercel_payload(deployment="dpl_team2"), secret=VERCEL_SECRET_2)
+        eid = "vercel-dpl_team2-deployment.succeeded"
+        await until(lambda: count(eid) == 1)
+        check("vercel: a delivery signed with the second key is verified and forwarded",
+              r.status_code == 200 and r.json() == {"status": "queued"} and count(eid) == 1, f"{r.status_code} {r.text}")
+
+        # Stripe
+        for i, kind in enumerate(("invoice.paid", "invoice.sent", "invoice.payment_failed")):
+            r = await post_stripe(http, stripe_payload(kind, f"evt_fixture_{i}"))
+            eid = f"stripe-evt_fixture_{i}"
+            await until(lambda: count(eid) == 1)
+            await settle()
+            body = (forwarded(eid) or {}).get("body", {})
+            check(f"stripe: {kind} forwards once, kind unchanged",
+                  r.json() == {"status": "queued"} and count(eid) == 1 and body.get("kind") == kind,
+                  f"{r.text} count={count(eid)}")
+        body = (forwarded("stripe-evt_fixture_0") or {}).get("body", {})
+        check("stripe: forward has the contract fields and values",
+              sorted(body) == sorted(FIELDS) and body.get("source") == "stripe" and body.get("project_hint") == CUSTOMER
+              and body.get("title") == INVOICE_NUMBER and body.get("summary") == "1,250.00 USD"
+              and body.get("url") == "https://invoice.stripe.com/i/fixture"
+              and body.get("occurred_at") == "2025-11-10T12:00:00Z" and PAYLOAD_TEXT not in json.dumps(body),
+              json.dumps(body))
+        amounts = [stripe_source.amount(500, "ugx"), stripe_source.amount(500, "jpy"), stripe_source.amount(12345, "kwd")]
+        check("stripe: amounts follow Stripe's minor units (UGX in hundredths, JPY whole, KWD thousandths)",
+              amounts == ["5.00 UGX", "500 JPY", "12.345 KWD"], str(amounts))
+        before = lois.attempts
+        r = await post_stripe(http, stripe_payload("customer.updated", "evt_fixture_cust"))
+        await settle()
+        check("stripe: customer.updated forwards nothing",
+              r.status_code == 200 and r.json().get("status") == "dropped" and lois.attempts == before, r.text)
+
+        # Wrong and missing signatures, on each route.
+        before = lois.attempts
+        bad = [
+            ("github", "wrong", lambda: post_github(http, "pull_request", pr_payload(), "d-badsig", signature=github_sign(b"x"))),
+            ("github", "missing", lambda: post_github(http, "pull_request", pr_payload(), "d-nosig", signature=MISSING)),
+            ("github", "signed with another key",
+             lambda: post_github(http, "pull_request", pr_payload(), "d-otherkey", signature=github_sign(
+                 json.dumps(pr_payload()).encode(), "not-the-secret"))),
+            ("vercel", "wrong", lambda: post_vercel(http, vercel_payload(deployment="dpl_bad"), signature=vercel_sign(b"x"))),
+            ("vercel", "missing", lambda: post_vercel(http, vercel_payload(deployment="dpl_none"), signature=MISSING)),
+            ("stripe", "wrong", lambda: post_stripe(http, stripe_payload("invoice.paid", "evt_bad"), signature=stripe_sign(b"x"))),
+            ("stripe", "missing", lambda: post_stripe(http, stripe_payload("invoice.paid", "evt_none"), signature=MISSING)),
+        ]
+        for source, label, send in bad:
+            r = await send()
+            check(f"{source}: {label} signature answers 401", r.status_code == 401, str(r.status_code))
+        r = await post_stripe(http, stripe_payload("invoice.paid", "evt_old"), at=time.time() - 600)
+        check("stripe: a signature older than the tolerance answers 401", r.status_code == 401, str(r.status_code))
+        r = await post_stripe(http, stripe_payload("invoice.paid", "evt_recent"), at=time.time() - 120)
+        eid = "stripe-evt_recent"
+        await until(lambda: count(eid) == 1)
+        check("stripe: a signature within the tolerance is accepted", r.status_code == 200 and count(eid) == 1, r.text)
+        await settle()
+        check("refused signatures forward nothing", lois.attempts == before + 1, f"{lois.attempts - before} sent")
+        check("refused signatures are logged as dropped",
+              all(log_has(f"dropped source={s}", f"reason={why}") for s, why in (
+                  ("github", "wrong signature"), ("github", "missing signature"), ("vercel", "wrong signature"),
+                  ("vercel", "missing signature"), ("stripe", "wrong signature"), ("stripe", "missing signature"),
+                  ("stripe", "signature too old"))))
+
+        # Redeliveries with the same id, per source.
+        redeliveries = [
+            ("github", "github-example-org/site-one#7-merged", lambda: post_github(http, "pull_request", pr_payload(), "d-merged")),
+            ("vercel", "vercel-dpl_fixture1-deployment.succeeded", lambda: post_vercel(http, vercel_payload())),
+            ("stripe", "stripe-evt_fixture_0", lambda: post_stripe(http, stripe_payload("invoice.paid", "evt_fixture_0"))),
+        ]
+        for source, eid, send in redeliveries:
+            r = await send()
+            await settle()
+            check(f"{source}: a redelivery with the same id forwards once",
+                  r.status_code == 200 and r.json() == {"status": "dropped", "reason": "duplicate"} and count(eid) == 1,
+                  f"{r.text} count={count(eid)}")
+
+    # Only the first Vercel key set; then none.
+    async with signed_relay(tmp / "vercel-one-key", lois_url, vercel_secret=VERCEL_SECRET) as http:
+        r = await post_vercel(http, vercel_payload(deployment="dpl_onekey"))
+        eid = "vercel-dpl_onekey-deployment.succeeded"
+        await until(lambda: count(eid) == 1)
+        check("vercel: with only the first key set, a delivery signed with it is verified",
+              r.status_code == 200 and count(eid) == 1, f"{r.status_code} {r.text}")
+        r = await post_vercel(http, vercel_payload(deployment="dpl_onekey2"), secret=VERCEL_SECRET_2)
+        check("vercel: with only the first key set, one signed with the second answers 401", r.status_code == 401)
+    async with signed_relay(tmp / "no-keys", lois_url) as http:
+        before = lois.attempts
+        results_401 = [
+            (await post_github(http, "pull_request", pr_payload(), "d-nokey")).status_code,
+            (await post_vercel(http, vercel_payload(deployment="dpl_nokey"))).status_code,
+            (await post_stripe(http, stripe_payload("invoice.paid", "evt_nokey"))).status_code,
+        ]
+        await settle()
+        h = (await health(http)).json()["sources"]
+        check("without their secrets the three routes answer 401 and forward nothing",
+              results_401 == [401, 401, 401] and lois.attempts == before, str(results_401))
+        check("without their secrets health shows the three as not configured",
+              all(h[n]["configured"] is False for n in ("github", "vercel", "stripe")), json.dumps(h))
+
+    # A repository list that is not a list stops the start.
+    bad = tmp / "bad-list.toml"
+    bad.write_text('[github]\nrepositories = "example-org/site-one"\n')
+    try:
+        create_app(Settings.load({"HOOK_RELAY_CONFIG": str(bad)}))
+        refused = False
+    except ValueError:
+        refused = True
+    check("setting [github] repositories that is not a list is refused", refused)
+
+    # The log holds no signed source's secret, title, invoice number or customer.
+    text = LOG.text()
+    leaks = [v for v in (GITHUB_SECRET, VERCEL_SECRET, VERCEL_SECRET_2, STRIPE_SECRET, PR_TITLE, CUSTOMER, INVOICE_NUMBER)
+             if v in text]
+    check("log holds no signed source's secret or text", not leaks, ", ".join(leaks))
+
+    readme = (HERE / "README.md").read_text()
+    needed = ["POST /github", "POST /vercel", "POST /stripe", "HOOK_RELAY_GITHUB_SECRET", "HOOK_RELAY_VERCEL_SECRET",
+              "HOOK_RELAY_VERCEL_SECRET_2", "HOOK_RELAY_STRIPE_SECRET", "HOOK_RELAY_GITHUB_ROUTINE_URL",
+              "HOOK_RELAY_VERCEL_ROUTINE_URL", "HOOK_RELAY_STRIPE_ROUTINE_URL", "[github] repositories", "[vercel] projects"]
+    missing = [n for n in needed if n not in readme]
+    check("README describes the three routes, their settings and secret names", not missing, ", ".join(missing))
 
 
 def changed_files() -> list[str] | None:

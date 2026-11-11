@@ -34,6 +34,16 @@ name = "Example Client One"
 id = 22222222
 name = "Example Client Two"
 
+[github]
+# Client site repositories (owner/name, any case). Only a pull request merged into the default
+# branch of one of these is forwarded (example names).
+repositories = ["example-org/example-site", "example-org/another-site"]
+
+[vercel]
+# Vercel project ids of launched sites, from both teams. Only their production deployments
+# (succeeded or failed) are forwarded (example ids).
+projects = ["prj_ExampleSiteOne000000000", "prj_ExampleSiteTwo000000000"]
+
 [gmail]
 # The gws binary (absolute: run.sh gives the relay only PATH=/usr/bin:/bin). Example path; the
 # native binary needs no node.
