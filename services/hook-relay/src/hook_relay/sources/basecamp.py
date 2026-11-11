@@ -9,8 +9,12 @@ happens later, from the forwarder's queue.
 
 Dropped, with the reason in the log: a project not in the settings' list, a delivery whose
 recording.bucket.id is another project, a delivery created by Clark (loop guard: Lois writes
-as Clark), and kinds ending in one of the dropped endings. Everything else goes to the routine
-BASECAMP as the nine-field event.
+as Clark) unless it is a card event, and kinds ending in one of the dropped endings. Everything
+else goes to the routine BASECAMP as the nine-field event.
+
+Clark's card events pass: Claude Code's page skills work as Clark and move cards (Client Review
+included), while Lois never touches a card, so a Clark card event is never one of her own
+writes. A card assignment change by Clark is still dropped (Ovi, 2026-11-11).
 
 Settings, table [basecamp] of the settings file:
   projects          list of {id, name}: the client projects that may send
@@ -36,6 +40,9 @@ ROUTINE = "BASECAMP"
 SECRET = "HOOK_RELAY_BASECAMP_SECRET"
 DEFAULT_DROPPED_ENDINGS = ("_subscribers_changed", "_copied")
 DIGITS = re.compile(r"[0-9]+")
+# Clark's deliveries with these kinds pass the loop guard (see the module docstring).
+CLARK_CARD_PREFIX = "kanban_card_"
+CLARK_CARD_DROPPED = ("kanban_card_assignment_changed",)
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,11 @@ def utc_iso(value) -> str | None:
         return None
     return when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
+
+
+def clark_card_event(kind: str) -> bool:
+    """A card event by Clark is Claude Code's page work, never Lois's own write."""
+    return kind.startswith(CLARK_CARD_PREFIX) and kind not in CLARK_CARD_DROPPED
 
 def event(delivery: dict, project_id: str) -> dict:
     """The nine-field outbound event of a checked delivery."""
@@ -158,7 +170,7 @@ def routes(relay) -> list[Route]:
         if not c.clark_person_id:
             relay.forwarder.drop(NAME, "not configured", event_id)
             return ok("dropped", "not configured")
-        if str((delivery.get("creator") or {}).get("id")) == c.clark_person_id:
+        if str((delivery.get("creator") or {}).get("id")) == c.clark_person_id and not clark_card_event(delivery["kind"]):
             relay.forwarder.drop(NAME, "loop guard", event_id)
             return ok("dropped", "loop guard")
         if delivery["kind"].endswith(c.dropped_endings):

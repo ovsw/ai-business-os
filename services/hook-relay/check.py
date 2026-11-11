@@ -493,6 +493,14 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
               r.text)
         check("delivery by Clark is logged as loop guard",
               log_has("dropped source=basecamp", "event_id=basecamp-5002", "reason=loop guard"))
+        r = await http.post(path, json=delivery(5101, kind="kanban_card_assignment_changed", creator_id=CLARK_ID))
+        check("card assignment change by Clark answers 200 dropped as loop guard",
+              r.status_code == 200 and r.json().get("status") == "dropped"
+              and log_has("dropped source=basecamp", "event_id=basecamp-5101", "reason=loop guard"), r.text)
+        r = await http.post(path, json=delivery(5102, kind="kanban_card_moved", creator_id=CLARK_ID))
+        await until(lambda: "basecamp-5102" in lois.ids())
+        check("card event by Clark (Claude Code's page work) is forwarded",
+              r.status_code == 200 and r.json().get("status") == "queued" and "basecamp-5102" in lois.ids(), r.text)
 
         # Dropped kinds.
         for i, kind in ((5003, "message_subscribers_changed"), (5004, "todo_copied")):
@@ -523,7 +531,7 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
         check("right segment with a body that is not JSON answers 200 dropped",
               r.status_code == 200 and r.json().get("status") == "dropped", r.text)
         await asyncio.sleep(0.2)
-        sent = lois.attempts - before - 1  # minus the one forward of basecamp-5005
+        sent = lois.attempts - before - 2  # minus the forwards of basecamp-5102 and basecamp-5005
         check("dropped Basecamp deliveries forward nothing", sent == 0, f"{sent} extra sent")
 
         # The URL command.
