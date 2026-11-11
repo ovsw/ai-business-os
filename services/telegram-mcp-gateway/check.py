@@ -81,14 +81,16 @@ async def main():
 
             other = next(f for f in range(1, 20) if f not in folder_ids)
             r = await s.call_tool("get_folder", {"folder_id": other})
-            check(f"get_folder {other} (not allowed) is refused", r.isError)
+            check(f"get_folder {other} (not allowed) is refused", r.isError and "Only these folders" in r.content[0].text)
             outside = await chat_outside(allowed)
             # The allowed id spelled in Arabic-Indic digits, or with a doubled minus, is not a number.
             odd = (str(inside).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")), "--" + str(abs(inside)))
             for chat in (outside, str(outside), *odd, "ovsw_clark_bot", "me", None):
                 args = {"limit": 1} | ({"chat_id": chat} if chat is not None else {})
                 r = await s.call_tool("get_history", args)
-                check(f"get_history chat={chat!r} is refused", r.isError)
+                # The gateway's own refusal, not an upstream error. A missing chat_id fails its schema check.
+                reason = "Input validation error" if chat is None else "not in an allowed folder"
+                check(f"get_history chat={chat!r} is refused", r.isError and reason in r.content[0].text)
 
             # Chat 1 does not exist, so nothing can be sent even if the block failed.
             for tool, args in (
