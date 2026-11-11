@@ -22,7 +22,8 @@ SECRET = "HOOK_RELAY_STRIPE_SECRET"
 TOLERANCE_SECONDS = 300  # Stripe's libraries' default
 KINDS = ("invoice.paid", "invoice.sent", "invoice.payment_failed")
 # Currencies whose amounts Stripe gives in whole units, or in thousandths (https://docs.stripe.com/currencies).
-ZERO_DECIMAL = set("bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf".split())
+# UGX and ISK are zero-decimal but Stripe still gives them in hundredths ("Special cases"), so they stay at 2.
+ZERO_DECIMAL = set("bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf".split())
 THREE_DECIMAL = set("bhd jod kwd omr tnd".split())
 
 

@@ -28,6 +28,7 @@ from starlette.routing import Route
 from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
+from hook_relay.sources import stripe as stripe_source
 from hook_relay.sources import basecamp
 
 HERE = Path(__file__).resolve().parent
@@ -801,6 +802,9 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
               and body.get("url") == "https://invoice.stripe.com/i/fixture"
               and body.get("occurred_at") == "2025-11-10T12:00:00Z" and PAYLOAD_TEXT not in json.dumps(body),
               json.dumps(body))
+        amounts = [stripe_source.amount(500, "ugx"), stripe_source.amount(500, "jpy"), stripe_source.amount(12345, "kwd")]
+        check("stripe: amounts follow Stripe's minor units (UGX in hundredths, JPY whole, KWD thousandths)",
+              amounts == ["5.00 UGX", "500 JPY", "12.345 KWD"], str(amounts))
         before = lois.attempts
         r = await post_stripe(http, stripe_payload("customer.updated", "evt_fixture_cust"))
         await settle()
