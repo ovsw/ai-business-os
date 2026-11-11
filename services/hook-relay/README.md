@@ -106,7 +106,7 @@ A Gmail or Telegram setting that cannot work (an interval that is not a number a
 | `tick_seconds` | 30 | How often the timer looks for ended meetings. |
 | `renew_seconds` | 86400 | How often the notification channel is renewed (at most 6 days; a channel is asked to live 7). |
 
-A Calendar setting of the wrong kind stops the relay from starting.
+A Calendar setting of the wrong kind stops the relay from starting (`create_app` checks every source's settings first).
 
 Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767), and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` so gws reaches the keyring that holds its key.
 
@@ -132,10 +132,10 @@ Both kinds tell Lois something: `message_received` (a client wrote) and `ovi_rep
 Google's push only says the calendar changed, never that time passed, so the relay keeps its own list of upcoming client meetings and fires one `meeting_ended` a few minutes after each ends.
 
 - **`POST /calendar/<segment>`** takes a channel notification (headers, no body). A wrong segment answers 404; a missing or wrong `X-Goog-Channel-Token` answers 401; neither changes anything. A good one answers 200 at once and syncs.
-- **Sync** (at start and on each notification): the primary calendar's events from now to 14 days ahead. A client meeting has an attendee whose address or domain is in `clients`, or a title containing one of `projects`; all-day and cancelled events never are. Each is stored with only its id, title, end time and link. A stored meeting still ahead that the list no longer has (cancelled, moved past 14 days, no longer a client's) is removed; one that has ended waits for the timer.
+- **Sync** (at start and on each notification): the primary calendar's events from now to 14 days ahead. A client meeting has an attendee whose address or domain is in `clients`, or a title containing one of `projects`; all-day and cancelled events never are. Each is stored with only its id, title, end time and link. A stored meeting still ahead that the list no longer has is read again (`events.get`): kept with its new end if it moved (also earlier, even if that end has passed, so a meeting moved earlier while the relay was down still fires), removed if cancelled or no longer a client's. One that has ended waits for the timer. A failed sync is retried every minute until it works, without waiting for another notification.
 - **Timer:** every `tick_seconds`, a meeting whose end plus `delay_minutes` has passed is read again (`events.get`), so a move or cancel no notification told is seen: moved means it waits for its new end, cancelled means it never fires. Otherwise it forwards once and is removed. After a restart, meetings that ended up to 24 hours back fire once; older ones are dropped. A passing read failure is retried at the next tick.
 - **Event:** `source` calendar, `kind` meeting_ended, `occurred_at` the end time, `title` the event's title, `summary` "Ended HH:MM UTC, <n> attendees", `url` the event's link, `actor` the organiser's name, `project_hint` the matched project name, else the client domain, `event_id` `calendar-<event id>-<end time>`.
-- **Channel renewal:** at start and every `renew_seconds`, a new channel (`events.watch` to `public_base_url` + `/calendar/<segment>`, with the token), then the old one is stopped. Without `public_base_url` nothing is renewed and health says why. Health shows `watch` ("active", "expired", "renewal failed", "not renewed yet", or "not switched on"), `watch_expires`, `upcoming` (client meetings still ahead) and `last_sync`.
+- **Channel renewal:** at start and every `renew_seconds`, a new channel (`events.watch` to `public_base_url` + `/calendar/<segment>`, with the token), then the old one is stopped. A failed renewal is retried every minute instead of waiting a full `renew_seconds`. Without `public_base_url` nothing is renewed and health says why. Health shows `watch` ("active", "expired", "renewal failed", "not renewed yet", or "not switched on"), `watch_expires`, `upcoming` (client meetings still ahead) and `last_sync`.
 - Every Google call goes through `call_google()` and the time through `now()`; `check.py` replaces both (canned answers, a clock it moves).
 
 ## Adding a source

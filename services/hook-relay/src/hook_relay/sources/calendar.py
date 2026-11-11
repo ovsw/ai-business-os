@@ -48,6 +48,9 @@ DEFAULT_RENEW_SECONDS = 86400.0
 MAX_RENEW_SECONDS = 6 * 86400.0  # a channel is asked to live 7 days
 CHANNEL_TTL_SECONDS = 7 * 86400
 MEETING = "calendar:meeting:"  # key prefix of stored meetings
+# After a failed sync or renewal, try again this soon instead of waiting for the next
+# notification or the full renewal interval (Google took the 200; a channel stops at expiry).
+RETRY_SECONDS = 60.0
 
 log = logging.getLogger("hook-relay")
 
@@ -175,14 +178,18 @@ def routes(relay) -> list[Route]:
             relay.forwarder.drop(NAME, "wrong channel token")
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         log.info("notification source=%s state=%s", NAME, request.headers.get("x-goog-resource-state", "-"))
-        relay.spawn(sync(relay))
+        relay.spawn(sync_or_retry(relay))
         return JSONResponse({"status": "accepted"})
 
     return [Route("/calendar/{segment}", receive, methods=["POST"])]
 
 
-async def sync(relay) -> None:
-    """List the next 14 days and bring the stored client meetings in line with them."""
+async def sync(relay) -> bool:
+    """List the next 14 days and bring the stored client meetings in line with them.
+
+    False when Google could not be read; the stored meetings are then left as they were, and
+    the next sync is due (run() retries it).
+    """
     settings, state = relay.settings, relay.state
     async with relay.lock(NAME):
         start = now()
@@ -198,7 +205,7 @@ async def sync(relay) -> None:
                 answer = await call_google(settings, ["calendar", "events", "list"], params)
             except GwsError as e:
                 log.warning("sync failed source=%s reason=%s", NAME, e)
-                return
+                return False
             events += answer.get("items", [])
             page = answer.get("nextPageToken")
             if not page:
@@ -213,12 +220,33 @@ async def sync(relay) -> None:
             else:
                 state.delete(MEETING + str(event["id"]))
         # A stored meeting still ahead that the list no longer has was cancelled, moved past the
-        # window or is no client meeting any more. One that has ended waits for the timer.
+        # window, is no client meeting any more, or moved earlier and has already ended (the list
+        # only has events ending after now). Read it again to know which. One that has ended
+        # waits for the timer, which reads it again anyway.
         for event_id, meeting in stored(state).items():
             if event_id not in seen and datetime.fromisoformat(meeting["end"]) > start:
-                state.delete(MEETING + event_id)
+                await recheck(relay, event_id)
+        state.put("calendar:sync_due", "")
         state.put("calendar:last_sync", now_iso())
         log.info("synced source=%s meetings=%d", NAME, len(stored(state)))
+        return True
+
+
+async def recheck(relay, event_id: str) -> None:
+    """A stored meeting the list no longer has: keep it with its new end, or remove it."""
+    settings, state, key = relay.settings, relay.state, MEETING + event_id
+    try:
+        event = await call_google(settings, ["calendar", "events", "get"], {"calendarId": CALENDAR_ID, "eventId": event_id})
+    except GwsError as e:
+        if str(e) in ("404", "410"):
+            state.delete(key)
+        else:  # passing: keep it; the timer reads it again at its end
+            log.warning("meeting not read source=%s event_id=%s reason=%s", NAME, event_id, e)
+        return
+    if match(settings, event):
+        state.put(key, json.dumps(record(event)))  # moved: earlier (maybe ended) or past the window
+    else:
+        state.delete(key)
 
 
 # --- Timer --------------------------------------------------------------------------------
@@ -285,13 +313,13 @@ async def fire(relay, event_id: str, meeting: dict) -> None:
 # --- Channel renewal ----------------------------------------------------------------------
 
 
-async def renew(relay) -> None:
-    """Open a new notification channel, store its expiry, then stop the old one."""
+async def renew(relay) -> bool:
+    """Open a new notification channel, store its expiry, then stop the old one. False on failure."""
     settings, state = relay.settings, relay.state
     if not settings.public_base_url:
         state.put("calendar:watch_error", f"{now_iso()} public_base_url not set")
         log.warning("channel not renewed source=%s reason=public_base_url not set", NAME)
-        return
+        return False
     body = {
         "id": str(uuid.uuid4()), "type": "web_hook", "token": settings.secret(TOKEN),
         "address": settings.public_url(f"calendar/{settings.secret(SEGMENT)}"),
@@ -302,7 +330,7 @@ async def renew(relay) -> None:
     except GwsError as e:
         state.put("calendar:watch_error", f"{now_iso()} {e}")
         log.warning("channel not renewed source=%s reason=%s", NAME, e)
-        return
+        return False
     old = state.get("calendar:channel")
     expires = datetime.fromtimestamp(int(answer["expiration"]) / 1000, UTC)
     state.put("calendar:channel", json.dumps({"id": body["id"], "resourceId": answer.get("resourceId", "")}))
@@ -314,6 +342,7 @@ async def renew(relay) -> None:
             await call_google(settings, ["calendar", "channels", "stop"], {}, json.loads(old))
         except GwsError as e:  # it ends by itself at its expiry
             log.info("old channel not stopped source=%s reason=%s", NAME, e)
+    return True
 
 
 # --- Background work ----------------------------------------------------------------------
@@ -324,26 +353,42 @@ def tasks(relay) -> list:
 
 
 async def run(relay) -> None:
-    """Sync once at start, then tick; renew the channel at start and every renew_seconds."""
+    """Sync once at start, then tick; renew the channel at start and every renew_seconds.
+
+    A failed sync (at start or after a notification) is tried again every RETRY_SECONDS until
+    it works; a failed renewal too, instead of waiting a full renew_seconds.
+    """
     if not configured(relay.settings):
         return
+    loop = asyncio.get_running_loop()
     every = seconds(relay.settings, NAME, "tick_seconds", DEFAULT_TICK_SECONDS)
     renew_every = seconds(relay.settings, NAME, "renew_seconds", DEFAULT_RENEW_SECONDS, MAX_RENEW_SECONDS)
-    await guarded(sync(relay), "sync")
-    next_renewal = asyncio.get_running_loop().time()
+    await sync_or_retry(relay)
+    next_renewal = next_sync = loop.time()
     while True:
-        if asyncio.get_running_loop().time() >= next_renewal:
-            await guarded(renew(relay), "renewal")
-            next_renewal = asyncio.get_running_loop().time() + renew_every
+        if relay.state.get("calendar:sync_due") and loop.time() >= next_sync:
+            next_sync = loop.time() + RETRY_SECONDS
+            await sync_or_retry(relay)
+        if loop.time() >= next_renewal:
+            ok = await guarded(renew(relay), "renewal")
+            next_renewal = loop.time() + (renew_every if ok else min(RETRY_SECONDS, renew_every))
         await guarded(tick(relay), "tick")
         await asyncio.sleep(every)
 
 
-async def guarded(work, what: str) -> None:
+async def guarded(work, what: str):
+    """Await work; its result, or None when it raised (logged)."""
     try:
-        await work
+        return await work
     except Exception:
         log.exception("%s failed source=%s", what, NAME)
+        return None
+
+
+async def sync_or_retry(relay) -> None:
+    """Sync; on any failure mark the next sync as due, so run() retries it soon."""
+    if not await guarded(sync(relay), "sync"):
+        relay.state.put("calendar:sync_due", "1")
 
 
 def health(relay) -> dict:

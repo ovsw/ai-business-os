@@ -53,6 +53,8 @@ class Relay:
 
 
 def create_app(settings: Settings) -> Starlette:
+    for source in SOURCES:  # a setting of the wrong kind raises ValueError here, before anything starts
+        source.configured(settings)
     relay = Relay(settings)
 
     async def health(request: Request):

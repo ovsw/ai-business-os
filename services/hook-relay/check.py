@@ -935,6 +935,7 @@ class FakeCalendar:
         self.calls: list[tuple[str, dict, dict | None]] = []
         self.events: dict[str, dict] = {}
         self.channels = 0
+        self.fail_next: dict[str, int] = {}  # command -> failures left
 
     def add(self, eid, start, end, attendees=(), title="Weekly call", status="confirmed", all_day=False):
         when_ = ({"start": {"date": "2026-11-12"}, "end": {"date": "2026-11-13"}} if all_day else
@@ -957,6 +958,9 @@ class FakeCalendar:
     async def call(self, settings, args, params, body=None):
         command = " ".join(args)
         self.calls.append((command, params, body))
+        if self.fail_next.get(command, 0) > 0:
+            self.fail_next[command] -= 1
+            raise calendar.GwsError("503")
         if command == "calendar events list":
             lo, hi = datetime.fromisoformat(params["timeMin"]), datetime.fromisoformat(params["timeMax"])
             items = []
@@ -999,15 +1003,16 @@ def cal_ids(lois) -> list[str]:
 
 
 async def calendar_checks(tmp: Path, lois, lois_url: str):
-    real_call, real_now = calendar.call_google, calendar.now
+    real_call, real_now, real_retry = calendar.call_google, calendar.now, calendar.RETRY_SECONDS
     clock = Clock(at("08:00"))  # times below are UTC; the fake's events are written at +02:00
     calendar.now = clock
+    calendar.RETRY_SECONDS = 0.2
     try:
         await calendar_main_checks(tmp, lois, lois_url, clock)
         await calendar_restart_checks(tmp, lois, lois_url, clock)
         await calendar_switch_checks(tmp, lois, lois_url, clock)
     finally:
-        calendar.call_google, calendar.now = real_call, real_now
+        calendar.call_google, calendar.now, calendar.RETRY_SECONDS = real_call, real_now, real_retry
 
 
 async def calendar_main_checks(tmp: Path, lois, lois_url: str, clock: Clock):
@@ -1139,6 +1144,31 @@ async def calendar_restart_checks(tmp: Path, lois, lois_url: str, clock: Clock):
     check("calendar: after a restart across a meeting's end it fires once, not twice",
           cal_ids(lois) == ["calendar-r1-2026-11-12T15:00:00Z"] and g.get("upcoming") == 0, str(cal_ids(lois)))
 
+    # Moved earlier while the relay was down, and already ended at the restart: the list no
+    # longer has it (it ends before now), so it is read again, and fires once at its new end.
+    folder = tmp / "calendar-moved-earlier"
+    folder.mkdir()
+    lois.got.clear()
+    fake.events.clear()
+    fake.add("r2", "18:30", "19:00", ["pat@acme.example"])  # ends 17:00 UTC
+    clock.t = at("14:00")
+    lists = len(fake.calls_of("calendar events list"))
+    async with relay(folder, lois_url, **args):
+        await until(lambda: len(fake.calls_of("calendar events list")) > lists)
+        await asyncio.sleep(0.1)
+    from hook_relay.state import State
+    st = State(folder / "state")
+    stored_first = list(st.items("calendar:meeting:"))
+    st.close()
+    check("calendar: (setup) the meeting is stored before the restart", stored_first == ["calendar:meeting:r2"], str(stored_first))
+    fake.move("r2", "16:30", "17:00")  # now ends 15:00 UTC
+    clock.t = at("16:00")
+    async with relay(folder, lois_url, **args):
+        await until(lambda: "calendar-r2-2026-11-12T15:00:00Z" in cal_ids(lois))
+        await asyncio.sleep(0.2)
+    check("calendar: a meeting moved earlier while the relay was down fires once at its new end",
+          cal_ids(lois) == ["calendar-r2-2026-11-12T15:00:00Z"], str(cal_ids(lois)))
+
 
 async def calendar_switch_checks(tmp: Path, lois, lois_url: str, clock: Clock):
     # Switched off: nothing is called at all.
@@ -1166,6 +1196,33 @@ async def calendar_switch_checks(tmp: Path, lois, lois_url: str, clock: Clock):
     watches, stops = fake.calls_of("calendar events watch"), fake.calls_of("calendar channels stop")
     check("calendar: each renewal opens a new channel and stops the previous one",
           len(watches) >= 2 and stops[0][2] == {"id": watches[0][2]["id"], "resourceId": "res-1"}, str(stops[:1]))
+
+    # A failed sync is tried again without a new notification; a failed renewal soon, not a day later.
+    folder = tmp / "calendar-retry"
+    folder.mkdir()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    fake.add("t1", "18:30", "19:00", ["pat@acme.example"])
+    fake.fail_next = {"calendar events list": 1, "calendar events watch": 1}
+    clock.t = at("14:00")
+    async with relay(folder, lois_url, extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS}) as http:
+        await until(lambda: len(fake.calls_of("calendar events list")) >= 2 and len(fake.calls_of("calendar events watch")) >= 2)
+        await asyncio.sleep(0.1)
+        g = (await health(http)).json()["sources"]["calendar"]
+    check("calendar: a failed sync is retried without a notification",
+          log_has("sync failed source=calendar") and g.get("upcoming") == 1, json.dumps(g))
+    check("calendar: a failed renewal is retried soon and then stores the expiry",
+          g.get("watch") == "active" and g.get("watch_expires") == "2026-11-19T10:00:00Z", json.dumps(g))
+
+    # A bad setting stops create_app itself, not only the service's entry point.
+    bad = tmp / "bad-calendar-app.toml"
+    bad.write_text("[calendar]\ntick_seconds = 0\n")
+    try:
+        create_app(Settings.load({"HOOK_RELAY_CONFIG": str(bad)}))
+        refused = False
+    except ValueError:
+        refused = True
+    check("calendar: create_app refuses a bad Calendar setting", refused)
 
     # Settings that cannot work stop the start.
     for key, value in (("enabled", '"yes"'), ("clients", "[1]"), ("delay_minutes", "-1"), ("tick_seconds", "0"),
