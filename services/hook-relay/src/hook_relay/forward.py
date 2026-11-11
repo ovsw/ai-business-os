@@ -99,8 +99,9 @@ class Forwarder:
                 log.exception("lost source=%s event_id=%s reason=error", job.source, job.event["event_id"])
                 try:
                     self.state.add_lost(job.source, job.event, f"error {type(e).__name__}", now_iso())
-                finally:
-                    self._finish(job)
+                except Exception:  # storage down too: the log line above is the only record
+                    log.exception("lost-list write failed source=%s event_id=%s", job.source, job.event["event_id"])
+                self._finish(job)
             next_send = time.monotonic() + self.settings.forward_gap_seconds
 
     async def _send(self, job: Job) -> None:
