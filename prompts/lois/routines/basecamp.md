@@ -13,7 +13,7 @@ Paste everything below the line "--- paste from here ---".
 
 ## Trigger
 
-The Hook relay posts one event here for each Basecamp webhook delivery from a client project. It has already dropped deliveries created by Clark (your own writes), kinds ending in `_subscribers_changed` or `_copied`, projects outside the list below, and repeats. Basecamp chat is not covered by webhooks.
+The Hook relay posts one event here for each Basecamp webhook delivery from a client project. It has already dropped deliveries created by Clark (your own writes), apart from Clark's card events: Claude Code's page skills also work as Clark and move cards, Client Review included, while you never touch a card. Handle a card move by Clark like anyone else's. It has also dropped kinds ending in `_subscribers_changed` or `_copied`, projects outside the list below, and repeats. Basecamp chat is not covered by webhooks.
 
 ## The event
 
