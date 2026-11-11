@@ -223,30 +223,38 @@ async def sync(relay) -> bool:
         # window, is no client meeting any more, or moved earlier and has already ended (the list
         # only has events ending after now). Read it again to know which. One that has ended
         # waits for the timer, which reads it again anyway.
+        rechecked = True
         for event_id, meeting in stored(state).items():
             if event_id not in seen and datetime.fromisoformat(meeting["end"]) > start:
-                await recheck(relay, event_id)
+                rechecked = await recheck(relay, event_id) and rechecked
+        if not rechecked:  # a meeting could not be read again: keep the sync due, so it is retried
+            return False
         state.put("calendar:sync_due", "")
         state.put("calendar:last_sync", now_iso())
         log.info("synced source=%s meetings=%d", NAME, len(stored(state)))
         return True
 
 
-async def recheck(relay, event_id: str) -> None:
-    """A stored meeting the list no longer has: keep it with its new end, or remove it."""
+async def recheck(relay, event_id: str) -> bool:
+    """A stored meeting the list no longer has: keep it with its new end, or remove it.
+
+    False on a passing read failure: the meeting is kept as it was and the sync must be retried
+    (it may have moved earlier and already ended, which the timer would only see at its old end).
+    """
     settings, state, key = relay.settings, relay.state, MEETING + event_id
     try:
         event = await call_google(settings, ["calendar", "events", "get"], {"calendarId": CALENDAR_ID, "eventId": event_id})
     except GwsError as e:
         if str(e) in ("404", "410"):
             state.delete(key)
-        else:  # passing: keep it; the timer reads it again at its end
-            log.warning("meeting not read source=%s event_id=%s reason=%s", NAME, event_id, e)
-        return
+            return True
+        log.warning("meeting not read source=%s event_id=%s reason=%s", NAME, event_id, e)
+        return False
     if match(settings, event):
         state.put(key, json.dumps(record(event)))  # moved: earlier (maybe ended) or past the window
     else:
         state.delete(key)
+    return True
 
 
 # --- Timer --------------------------------------------------------------------------------

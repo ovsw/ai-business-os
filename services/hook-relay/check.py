@@ -1162,12 +1162,15 @@ async def calendar_restart_checks(tmp: Path, lois, lois_url: str, clock: Clock):
     st.close()
     check("calendar: (setup) the meeting is stored before the restart", stored_first == ["calendar:meeting:r2"], str(stored_first))
     fake.move("r2", "16:30", "17:00")  # now ends 15:00 UTC
+    fake.fail_next["calendar events get"] = 1  # the first read again fails: the sync must be retried
     clock.t = at("16:00")
     async with relay(folder, lois_url, **args):
         await until(lambda: "calendar-r2-2026-11-12T15:00:00Z" in cal_ids(lois))
         await asyncio.sleep(0.2)
     check("calendar: a meeting moved earlier while the relay was down fires once at its new end",
           cal_ids(lois) == ["calendar-r2-2026-11-12T15:00:00Z"], str(cal_ids(lois)))
+    check("calendar: a failed read again keeps the sync due and the retry reads it",
+          log_has("meeting not read source=calendar event_id=r2"), "no failed read logged")
 
 
 async def calendar_switch_checks(tmp: Path, lois, lois_url: str, clock: Clock):
