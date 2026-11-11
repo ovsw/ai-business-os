@@ -795,6 +795,9 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             g = (await health(http)).json()["sources"].get("gmail", {})
         check("gmail: a failed renewal is retried soon and then stores the expiry",
               g.get("watch") == "active" and g.get("watch_expires") == WATCH_EXPIRES_ISO, json.dumps(g))
+        # Google refuses "INCLUDE" with a 400: the filter value must be lower case (seen live, 2026-11-11).
+        check("gmail: the watch asks with labelFilterBehavior \"include\"",
+              '"labelFilterBehavior": "include"' in Path(gmail.__file__).read_text())
 
         # A stored expiry in the past shows as expired, not active (health read directly: no renewal runs).
         from types import SimpleNamespace
