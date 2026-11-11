@@ -7,6 +7,6 @@ A source module defines:
   routes(relay) -> list[Route]   its endpoints; they verify the source and call relay.forwarder.submit
 """
 
-from . import basecamp, generic
+from . import basecamp, generic, github, stripe, vercel
 
-SOURCES = [generic, basecamp]
+SOURCES = [generic, basecamp, github, vercel, stripe]
