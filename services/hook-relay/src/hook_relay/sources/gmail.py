@@ -21,6 +21,8 @@ import contextlib
 import hmac
 import json
 import logging
+import os
+import signal
 from datetime import UTC, datetime
 from email.utils import parseaddr, parsedate_to_datetime
 
@@ -33,6 +35,7 @@ from ..forward import now_iso
 NAME = "gmail"
 ROUTINE = "GMAIL"
 DEFAULT_RENEW_SECONDS = 86400.0
+GWS_TIMEOUT_SECONDS = 60.0
 MAX_RENEW_SECONDS = 6 * 86400.0  # Google ends a watch after 7 days
 
 log = logging.getLogger("hook-relay")
@@ -56,18 +59,20 @@ async def call_gws(settings, args: list[str], params: dict, body: dict | None = 
     if body is not None:
         cmd += ["--json", json.dumps(body)]
     try:
+        # Its own process group, so a kill reaches anything gws started that holds the pipes too.
         proc = await asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True
         )
     except OSError as e:
         raise GwsError(f"cannot run gws: {type(e).__name__}") from None
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=60)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=GWS_TIMEOUT_SECONDS)
     except (TimeoutError, asyncio.CancelledError) as e:
-        # Never leave gws running: kill it and reap it, also when the relay stops mid-call.
+        # Never leave gws running: kill its whole group, also when the relay stops mid-call. With
+        # every writer gone the pipes end at once, so draining them and reaping gws cannot hang.
         with contextlib.suppress(ProcessLookupError):
-            proc.kill()
-        await asyncio.shield(proc.wait())
+            os.killpg(proc.pid, signal.SIGKILL)
+        await asyncio.shield(proc.communicate())
         if isinstance(e, asyncio.CancelledError):
             raise
         raise GwsError("timeout") from None
