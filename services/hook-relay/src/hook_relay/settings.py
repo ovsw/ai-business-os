@@ -71,5 +71,20 @@ class Settings:
         return f"{self.public_base_url}/{path.lstrip('/')}"
 
 
+def seconds(settings: Settings, table: str, key: str, default: float, maximum: float = math.inf) -> float:
+    """A source's interval setting ([table] key), checked: a finite number above 0, at most `maximum`.
+
+    A bad value raises ValueError, which stops the start (the source's configured() calls this).
+    """
+    value = settings.sources.get(table, {}).get(key, default)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if isinstance(value, bool) or not math.isfinite(number) or number <= 0 or number > maximum:
+        raise ValueError(f"[{table}] {key} must be a finite number above 0 and at most {maximum:g}, got {value!r}")
+    return number
+
+
 def from_environ() -> Settings:
     return Settings.load(os.environ)

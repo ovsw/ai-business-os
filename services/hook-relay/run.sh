@@ -12,7 +12,9 @@ get() {
 }
 # Pass only what the relay needs; never other secrets. A missing key is passed empty:
 # that source is then "not configured" and drops its events.
+# XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS (not secrets) let gws reach the keyring that holds its key.
 exec env -i HOME="$HOME" PATH=/usr/bin:/bin \
+  XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
   HOOK_RELAY_CONFIG=/home/ovs/.config/ovs/hook-relay.toml \
   HOOK_RELAY_PORT=8767 \
   HOOK_RELAY_HEALTH_TOKEN="$(get HOOK_RELAY_HEALTH_TOKEN)" \
@@ -32,4 +34,11 @@ exec env -i HOME="$HOME" PATH=/usr/bin:/bin \
   HOOK_RELAY_STRIPE_SECRET="$(get HOOK_RELAY_STRIPE_SECRET)" \
   HOOK_RELAY_STRIPE_ROUTINE_URL="$(get HOOK_RELAY_STRIPE_ROUTINE_URL)" \
   HOOK_RELAY_STRIPE_ROUTINE_KEY="$(get HOOK_RELAY_STRIPE_ROUTINE_KEY)" \
+  HOOK_RELAY_GMAIL_SEGMENT="$(get HOOK_RELAY_GMAIL_SEGMENT)" \
+  HOOK_RELAY_GMAIL_TOPIC="$(get HOOK_RELAY_GMAIL_TOPIC)" \
+  HOOK_RELAY_GMAIL_ROUTINE_URL="$(get HOOK_RELAY_GMAIL_ROUTINE_URL)" \
+  HOOK_RELAY_GMAIL_ROUTINE_KEY="$(get HOOK_RELAY_GMAIL_ROUTINE_KEY)" \
+  HOOK_RELAY_TELEGRAM_ROUTINE_URL="$(get HOOK_RELAY_TELEGRAM_ROUTINE_URL)" \
+  HOOK_RELAY_TELEGRAM_ROUTINE_KEY="$(get HOOK_RELAY_TELEGRAM_ROUTINE_KEY)" \
+  TELEGRAM_GATEWAY_TOKEN="$(get TELEGRAM_GATEWAY_TOKEN)" \
   "$DIR/.venv/bin/python" -I -m hook_relay

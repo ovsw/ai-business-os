@@ -1,5 +1,6 @@
 """The Starlette app: the sources' routes plus GET /health, and the forwarder's lifetime."""
 
+import asyncio
 import contextlib
 import hmac
 import logging
@@ -17,18 +18,37 @@ from .state import State
 
 
 class Relay:
-    """What a source's routes get: the settings and the forwarder."""
+    """What a source's routes and tasks get: the settings, the state and the forwarder."""
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self.state = State(settings.state_dir)
         self.forwarder = Forwarder(settings, self.state, {s.NAME: s.ROUTINE for s in SOURCES})
+        self.tasks: set[asyncio.Task] = set()
+        self.locks: dict[str, asyncio.Lock] = {}
+
+    def spawn(self, coro) -> asyncio.Task:
+        """Run work in the background (a poller, a push handled after its answer); stopped with the relay."""
+        task = asyncio.create_task(coro)
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+        return task
+
+    def lock(self, name: str) -> asyncio.Lock:
+        """One lock per name, so a source can keep one piece of work from running twice at once."""
+        return self.locks.setdefault(name, asyncio.Lock())
+
+    async def stop_tasks(self) -> None:
+        for task in list(self.tasks):
+            task.cancel()
+        await asyncio.gather(*self.tasks, return_exceptions=True)
 
     def health(self) -> dict:
         sources = {}
         for s in SOURCES:
             configured = s.configured(self.settings) and self.settings.routine(s.ROUTINE) is not None
-            sources[s.NAME] = {"routine": s.ROUTINE, "configured": configured, **self.state.times(s.NAME)}
+            extra = s.health(self) if hasattr(s, "health") else {}
+            sources[s.NAME] = {"routine": s.ROUTINE, "configured": configured, **self.state.times(s.NAME), **extra}
         return {"sources": sources, "waiting": self.forwarder.waiting, "lost": self.state.lost()}
 
 
@@ -45,9 +65,13 @@ def create_app(settings: Settings) -> Starlette:
     @contextlib.asynccontextmanager
     async def lifespan(_app):
         await relay.forwarder.start()
+        for source in SOURCES:
+            for task in source.tasks(relay) if hasattr(source, "tasks") else []:
+                relay.spawn(task)
         try:
             yield
         finally:
+            await relay.stop_tasks()
             await relay.forwarder.stop()
             relay.state.close()
 
