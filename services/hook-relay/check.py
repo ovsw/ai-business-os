@@ -544,6 +544,12 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
         check("without Clark's id Basecamp is not configured and drops with 200",
               g["configured"] is False and r.status_code == 200 and r.json().get("reason") == "not configured"
               and lois.attempts == before, r.text)
+        try:
+            basecamp.urls(create_settings(folder, lois_url))
+            refused = False
+        except SystemExit:
+            refused = True
+        check("without Clark's id the URL command prints no URLs", refused)
 
 
 def create_settings(folder: Path, lois_url: str) -> Settings:

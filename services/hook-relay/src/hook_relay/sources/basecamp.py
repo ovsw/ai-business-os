@@ -177,7 +177,10 @@ def urls(settings) -> list[str]:
         raise SystemExit(f"{SECRET} is not set")
     if not settings.public_base_url:
         raise SystemExit("[relay] public_base_url is not set in the settings file")
+    c = config(settings)
+    if not c.clark_person_id:
+        raise SystemExit("[basecamp] clark_person_id is not set: every delivery would be dropped")
     return [
-        f"{pid}\t{name}\t{settings.public_url(path(secret, pid))}" for pid, name in config(settings).projects.items()
+        f"{pid}\t{name}\t{settings.public_url(path(secret, pid))}" for pid, name in c.projects.items()
     ]
 
