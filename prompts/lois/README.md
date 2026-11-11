@@ -1,10 +1,10 @@
 # Lois's prompts
 
-The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then pastes the new text into Grok Bot, and the file's line "Grok Bot copy: not pasted yet" becomes "Grok Bot copy: YYYY-MM-DD". No agent edits its own rules.
+The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of truth for them (spec #19). A change is a pull request Ovi approves; Ovi then pastes the new text into Grok Bot (the standing instructions into the Home chat, for Lois to save to her permanent memory word for word; each routine file into its routine), and the file's line "Grok Bot copy: not pasted yet" becomes "Grok Bot copy: YYYY-MM-DD". No agent edits its own rules.
 
 | File | Goes into | Grok Bot copy |
 |---|---|---|
-| [standing-instructions.md](standing-instructions.md) | the Bot Lois, Instructions | not pasted yet |
+| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois to her permanent memory word for word | not pasted yet |
 | [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | not pasted yet |
 | [routines/gmail.md](routines/gmail.md) | routine "Hook Gmail" | not pasted yet |
 | [routines/telegram.md](routines/telegram.md) | routine "Hook Telegram" | not pasted yet |
