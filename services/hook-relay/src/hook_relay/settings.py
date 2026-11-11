@@ -6,6 +6,7 @@ Secrets (all named HOOK_RELAY_*) come from the environment, which run.sh fills f
 means all defaults.
 """
 
+import math
 import os
 import tomllib
 from collections.abc import Mapping
@@ -50,6 +51,11 @@ class Settings:
             kwargs["public_base_url"] = str(relay["public_base_url"]).rstrip("/")
         if "state_dir" in relay:
             kwargs["state_dir"] = Path(relay["state_dir"]).expanduser()
+        for name, value in kwargs.items():
+            if name.endswith("_seconds"):
+                too_low = value < 0 if name == "forward_gap_seconds" else value <= 0
+                if not math.isfinite(value) or too_low:
+                    raise ValueError(f"{path}: [relay] {name} must be a finite number above 0 (the gap may be 0)")
         return cls(env=dict(env), sources=sources, **kwargs)
 
     def secret(self, name: str) -> str:

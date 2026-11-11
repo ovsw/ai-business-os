@@ -70,14 +70,18 @@ class FakeLois:
         self.attempts = 0
         self.fail_next = 0
         self.always_fail = False
+        self.fail_ids: dict[str, int] = {}  # event_id -> failures left for that event
         self.app = Starlette(routes=[Route("/hooks/{name}", self.receive, methods=["POST"])])
 
     async def receive(self, request: Request):
         self.attempts += 1
+        body = await request.json()
+        if self.fail_ids.get(body.get("event_id"), 0) > 0:
+            self.fail_ids[body["event_id"]] -= 1
+            return JSONResponse({"success": False}, status_code=503)
         if self.always_fail or self.fail_next > 0:
             self.fail_next = max(0, self.fail_next - 1)
             return JSONResponse({"success": False}, status_code=503)
-        body = await request.json()
         self.got.append({"at": time.monotonic(), "auth": request.headers.get("authorization"), "body": body})
         return JSONResponse({"success": True, "runUuid": f"run-{len(self.got)}"})
 
@@ -215,6 +219,9 @@ async def run_checks(tmp: Path):
             check("body missing a field answers 400", r.status_code == 400, str(r.status_code))
             check("body missing a field is logged with the field",
                   log_has("dropped", "reason=invalid body: missing field summary"))
+            r = await http.post(f"/generic/{SEGMENT}", json=event("ev-baddate", occurred_at="not-a-date"))
+            check("occurred_at that is not a UTC time answers 400",
+                  r.status_code == 400 and log_has("dropped", "reason=invalid body: field occurred_at"), r.text)
             await asyncio.sleep(0.2)
             check("dropped requests forward nothing", lois.attempts == before, f"{lois.attempts - before} sent")
 
@@ -290,6 +297,27 @@ async def run_checks(tmp: Path):
             check("a later copy of a lost event is forwarded", r.json() == {"status": "queued"} and lois.ids() == ["ev-lost"],
                   f"{r.text} {lois.ids()}")
 
+        # ... and the lost list survives a restart.
+        async with relay(folder, lois_url, retry_window_seconds=0.5) as http:
+            lost = [x for x in (await health(http)).json().get("lost", []) if x.get("event_id") == "ev-lost"]
+            check("lost list survives a restart", len(lost) == 1, json.dumps(lost))
+        state = folder / "state"
+        check("state folder and file are private to the account",
+              state.stat().st_mode & 0o777 == 0o700 and (state / "relay.sqlite").stat().st_mode & 0o777 == 0o600,
+              f"{oct(state.stat().st_mode & 0o777)} {oct((state / 'relay.sqlite').stat().st_mode & 0o777)}")
+
+        # 6b. Time waiting in the queue does not use up the retry window.
+        folder = tmp / "window"
+        folder.mkdir()
+        lois.got.clear()
+        async with relay(folder, lois_url, forward_gap_seconds=0.3, retry_window_seconds=0.5) as http:
+            lois.fail_ids["ev-w3"] = 1
+            for i in ("ev-w1", "ev-w2", "ev-w3"):
+                await http.post(f"/generic/{SEGMENT}", json=event(i))
+            await until(lambda: "ev-w3" in lois.ids() or log_has("lost source=", "event_id=ev-w3"), timeout=5)
+            check("retry window starts at the first send, not on arrival",
+                  "ev-w3" in lois.ids() and not log_has("lost source=", "event_id=ev-w3"), str(lois.ids()))
+
         # 7. No routine configured for TEST.
         folder = tmp / "unconfigured"
         folder.mkdir()
@@ -303,6 +331,17 @@ async def run_checks(tmp: Path):
             check("nothing is forwarded without a routine", lois.attempts == before)
             g = (await health(http)).json()["sources"]["generic"]
             check("health reports the source as not configured", g.get("configured") is False, json.dumps(g))
+
+    # 7b. Timings that make no forwarding policy stop the start.
+    for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
+        bad = tmp / f"bad-{name}.toml"
+        bad.write_text(f"[relay]\n{name} = {value}\n")
+        try:
+            Settings.load({"HOOK_RELAY_CONFIG": str(bad)})
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"setting {name} = {value} is refused", refused)
 
     # 8. The log holds no payload text and no key.
     text = LOG.text()

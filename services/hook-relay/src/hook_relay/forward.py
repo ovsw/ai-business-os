@@ -13,7 +13,7 @@ The log gets one line per step and never a payload, a title, a summary or a key.
 import asyncio
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx
@@ -35,7 +35,7 @@ class Job:
     source: str
     routine: str
     event: dict
-    first_try: float = field(default_factory=time.monotonic)
+    first_try: float | None = None  # set at the first send: time waiting in the queue does not count
     tries: int = 0
 
 
@@ -95,13 +95,18 @@ class Forwarder:
             await asyncio.sleep(max(0.0, next_send - time.monotonic()))
             try:
                 await self._send(job)
-            except Exception:  # never let one event stop the worker
-                log.exception("error source=%s event_id=%s", job.source, job.event["event_id"])
-                self._finish(job)
+            except Exception as e:  # never let one event stop the worker; the catch-up sees it on the lost list
+                log.exception("lost source=%s event_id=%s reason=error", job.source, job.event["event_id"])
+                try:
+                    self.state.add_lost(job.source, job.event, f"error {type(e).__name__}", now_iso())
+                finally:
+                    self._finish(job)
             next_send = time.monotonic() + self.settings.forward_gap_seconds
 
     async def _send(self, job: Job) -> None:
         job.tries += 1
+        if job.first_try is None:
+            job.first_try = time.monotonic()
         event_id = job.event["event_id"]
         target = self.settings.routine(job.routine)
         if target is None:  # the routine was configured at submit; keep the rule simple

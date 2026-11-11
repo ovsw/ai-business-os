@@ -22,8 +22,13 @@ CREATE TABLE IF NOT EXISTS source_times (
 
 class State:
     def __init__(self, folder: Path):
-        folder.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(folder / "relay.sqlite", isolation_level=None)
+        # Only Ovi's account may read the state: it holds event ids and the lost list's URLs.
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        folder.chmod(0o700)
+        path = folder / "relay.sqlite"
+        path.touch(mode=0o600, exist_ok=True)
+        path.chmod(0o600)
+        self.db = sqlite3.connect(path, isolation_level=None)
         self.db.executescript(SCHEMA)
 
     def close(self) -> None:

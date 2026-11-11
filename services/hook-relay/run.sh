@@ -3,7 +3,13 @@
 # Secrets: HOOK_RELAY_* in ~/.config/ovs/secrets.env. Settings: ~/.config/ovs/hook-relay.toml.
 set -euo pipefail
 DIR=/work/dev/ovs/ai-business-os/services/hook-relay
-get() { grep -E "^$1=" /home/ovs/.config/ovs/secrets.env | tail -n1 | cut -d= -f2- | tr -d "\"'" || true; }
+# Value of a key; only quotes around the whole value are removed, quotes inside it stay.
+get() {
+  local v
+  v=$(grep -E "^$1=" /home/ovs/.config/ovs/secrets.env | tail -n1 | cut -d= -f2-) || true
+  if [[ $v == \"*\" || $v == \'*\' ]]; then v=${v:1:${#v}-2}; fi
+  printf '%s' "$v"
+}
 # Pass only what the relay needs; never other secrets. A missing key is passed empty:
 # that source is then "not configured" and drops its events.
 exec env -i HOME="$HOME" PATH=/usr/bin:/bin \

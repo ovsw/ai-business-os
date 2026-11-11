@@ -7,6 +7,7 @@ routine TEST.
 
 import hmac
 import json
+from datetime import datetime, timedelta
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -32,7 +33,17 @@ def problem(event) -> str | None:
             return f"field {name} is not a string"
     if not event["event_id"]:
         return "empty event_id"
+    if not is_utc_time(event["occurred_at"]):
+        return "field occurred_at is not an ISO 8601 UTC time"
     return None
+
+
+def is_utc_time(value) -> bool:
+    try:
+        when = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return when.utcoffset() == timedelta(0)
 
 
 def routes(relay) -> list[Route]:
