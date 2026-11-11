@@ -129,8 +129,7 @@ class Forwarder:
         if time.monotonic() - job.first_try + delay > s.retry_window_seconds:
             log.warning("lost source=%s event_id=%s tries=%d reason=%s", job.source, event_id, job.tries, failure)
             self.state.add_lost(job.source, job.event, failure, now_iso())
-            # Seen, so a late copy does not reach Lois twice; the catch-up reads the lost list.
-            self.state.mark_seen(event_id, s.dedupe_window_seconds)
+            # Not marked seen: a later copy of the same event gets a fresh try.
             self._finish(job)
             return
         log.warning(

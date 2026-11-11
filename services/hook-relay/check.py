@@ -285,6 +285,10 @@ async def run_checks(tmp: Path):
                   len(lost) == 1 and lost[0]["source"] == "generic", json.dumps(h.get("lost")))
             check("nothing reaches Lois for the lost event", "ev-lost" not in lois.ids())
             check("health shows nothing waiting once it is lost", h.get("waiting") == 0)
+            r = await http.post(f"/generic/{SEGMENT}", json=event("ev-lost"))
+            await until(lambda: "ev-lost" in lois.ids())
+            check("a later copy of a lost event is forwarded", r.json() == {"status": "queued"} and lois.ids() == ["ev-lost"],
+                  f"{r.text} {lois.ids()}")
 
         # 7. No routine configured for TEST.
         folder = tmp / "unconfigured"
