@@ -58,3 +58,20 @@ folders = [11, 12]
 gateway_url = "http://127.0.0.1:8766/mcp"
 # How often the chats are polled.
 poll_seconds = 60
+
+[calendar]
+# Switched off until Ovi turns it on (the gws sign-in needs the Calendar scope first). While off,
+# nothing calls Google: no sync, no timer, no channel.
+enabled = false
+# The gws binary, as for [gmail] (example path).
+gws_path = "/home/example/.local/share/mise/installs/npm-googleworkspace-cli/0.22.5/node_modules/.mise/@googleworkspace+cli@0.22.5/node_modules/@googleworkspace/cli/bin/gws"
+# Client people (full addresses) and client domains: a meeting with one of them is a client meeting (examples).
+clients = ["pat@example-client.test", "another-client.test"]
+# Project names: a meeting whose title contains one is a client meeting (examples).
+projects = ["Example Site Rebuild"]
+# Minutes after a meeting's end before meeting_ended leaves.
+delay_minutes = 5
+# How often the timer looks for ended meetings.
+tick_seconds = 30
+# How often the notification channel is renewed (at most 6 days).
+renew_seconds = 86400

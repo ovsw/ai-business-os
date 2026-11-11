@@ -80,3 +80,13 @@ class State:
             "INSERT INTO values_by_key (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, str(value)),
         )
+
+    def items(self, prefix: str) -> dict[str, str]:
+        """Every stored value whose key starts with `prefix`, by key."""
+        rows = self.db.execute(
+            "SELECT key, value FROM values_by_key WHERE substr(key, 1, ?) = ? ORDER BY key", (len(prefix), prefix)
+        ).fetchall()
+        return dict(rows)
+
+    def delete(self, key: str) -> None:
+        self.db.execute("DELETE FROM values_by_key WHERE key = ?", (key,))

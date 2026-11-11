@@ -1,6 +1,6 @@
 # Hook relay
 
-Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint; the Basecamp source (#30); the Gmail and Telegram sources (#31); and the signed sources GitHub, Vercel and Stripe (#32). Each source is one module.
+Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint; the Basecamp source (#30); the Gmail and Telegram sources (#31); the signed sources GitHub, Vercel and Stripe (#32); and the Calendar source (#33). Each source is one module.
 
 Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path of the Tailscale Funnel on forge, which strips the path prefix, so the app serves from `/`.
 
@@ -40,6 +40,9 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_GMAIL_ROUTINE_KEY` | Its bearer key. |
 | `HOOK_RELAY_TELEGRAM_ROUTINE_URL` | Webhook URL of Lois's routine `TELEGRAM`. |
 | `HOOK_RELAY_TELEGRAM_ROUTINE_KEY` | Its bearer key. |
+| `HOOK_RELAY_CALENDAR_SEGMENT` | The unguessable path segment of `POST /calendar/<segment>`, the address of the notification channel. |
+| `HOOK_RELAY_CALENDAR_CHANNEL_TOKEN` | The channel's token: Google sends it in `X-Goog-Channel-Token` with every notification. |
+| `HOOK_RELAY_CALENDAR_ROUTINE_URL`, `HOOK_RELAY_CALENDAR_ROUTINE_KEY` | Lois's routine `CALENDAR`. |
 | `TELEGRAM_GATEWAY_TOKEN` | Bearer key of the read-only Telegram gateway (the gateway's own key, so no `HOOK_RELAY_` prefix). Empty means the poller does nothing. |
 | `HOOK_RELAY_GITHUB_SECRET` | Secret of the GitHub webhook(s); signs `POST /github`. |
 | `HOOK_RELAY_GITHUB_ROUTINE_URL`, `HOOK_RELAY_GITHUB_ROUTINE_KEY` | Lois's routine `GITHUB`. |
@@ -93,6 +96,18 @@ Ovi fills both lists when the sources go live. A list that is not a list of stri
 
 A Gmail or Telegram setting that cannot work (an interval that is not a number above 0, or past 6 days for the watch; folders that are not whole numbers) stops the relay from starting.
 
+| Setting (`[calendar]`) | Default | What |
+| --- | --- | --- |
+| `enabled` | `false` | Switches the source on. While off nothing calls Google (no sync, no timer, no channel) and notifications answer 404. |
+| `gws_path` | `gws` | The gws binary, as for `[gmail]`. Its sign-in needs the Calendar scope. |
+| `clients` | none | Client people (full addresses) and client domains. |
+| `projects` | none | Project names, matched inside meeting titles (any case). |
+| `delay_minutes` | 5 | Minutes after a meeting's end before `meeting_ended` leaves (0 or more). |
+| `tick_seconds` | 30 | How often the timer looks for ended meetings. |
+| `renew_seconds` | 86400 | How often the notification channel is renewed (at most 6 days; a channel is asked to live 7). |
+
+A Calendar setting of the wrong kind stops the relay from starting.
+
 Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767), and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` so gws reaches the keyring that holds its key.
 
 ## Gmail
@@ -111,6 +126,17 @@ Both kinds tell Lois something: `message_received` (a client wrote) and `ovi_rep
 - **Poller:** every `poll_seconds`, for each folder in `folders`, the chats from the gateway's `get_folder`, then for each chat `get_messages_after` the last message id seen. The first time a chat is seen its newest id is stored and nothing is forwarded, so history never floods Lois. A folder not in the settings is never read. The gateway is the relay's only Telegram access (never the server on 8765); every call goes through `call_gateway()`.
 - **Events:** a message from someone else is `message_received`, a message Ovi sent is `ovi_replied`; service lines (joins, pins) are skipped. `source` telegram, `title` and `project_hint` the chat's name, `summary` "From <sender name>", `url` from `get_message_link` (empty for private chats and basic groups, which have no links), `actor` the sender, `event_id` `telegram-<chat id>-<message id>`. No message text.
 - **Stored:** the last message id per chat and the time of the last poll. Health shows `last_poll`.
+
+## Calendar
+
+Google's push only says the calendar changed, never that time passed, so the relay keeps its own list of upcoming client meetings and fires one `meeting_ended` a few minutes after each ends.
+
+- **`POST /calendar/<segment>`** takes a channel notification (headers, no body). A wrong segment answers 404; a missing or wrong `X-Goog-Channel-Token` answers 401; neither changes anything. A good one answers 200 at once and syncs.
+- **Sync** (at start and on each notification): the primary calendar's events from now to 14 days ahead. A client meeting has an attendee whose address or domain is in `clients`, or a title containing one of `projects`; all-day and cancelled events never are. Each is stored with only its id, title, end time and link. A stored meeting still ahead that the list no longer has (cancelled, moved past 14 days, no longer a client's) is removed; one that has ended waits for the timer.
+- **Timer:** every `tick_seconds`, a meeting whose end plus `delay_minutes` has passed is read again (`events.get`), so a move or cancel no notification told is seen: moved means it waits for its new end, cancelled means it never fires. Otherwise it forwards once and is removed. After a restart, meetings that ended up to 24 hours back fire once; older ones are dropped. A passing read failure is retried at the next tick.
+- **Event:** `source` calendar, `kind` meeting_ended, `occurred_at` the end time, `title` the event's title, `summary` "Ended HH:MM UTC, <n> attendees", `url` the event's link, `actor` the organiser's name, `project_hint` the matched project name, else the client domain, `event_id` `calendar-<event id>-<end time>`.
+- **Channel renewal:** at start and every `renew_seconds`, a new channel (`events.watch` to `public_base_url` + `/calendar/<segment>`, with the token), then the old one is stopped. Without `public_base_url` nothing is renewed and health says why. Health shows `watch` ("active", "expired", "renewal failed", "not renewed yet", or "not switched on"), `watch_expires`, `upcoming` (client meetings still ahead) and `last_sync`.
+- Every Google call goes through `call_google()` and the time through `now()`; `check.py` replaces both (canned answers, a clock it moves).
 
 ## Adding a source
 
