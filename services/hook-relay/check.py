@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -589,7 +589,9 @@ SOURCE_SECRETS = (
     ("calendar description", "Fixture agenda Okapi-6127"),
 )
 WHEN = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
-WATCH_EXPIRES = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
+# Gmail's health compares the expiry with the real clock, so the fake watch always ends a week from now.
+WATCH_EXPIRES = datetime.now(UTC).replace(microsecond=0) + timedelta(days=7)
+WATCH_EXPIRES_ISO = WATCH_EXPIRES.isoformat().replace("+00:00", "Z")
 
 
 class FakeGmail:
@@ -677,7 +679,7 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
                   len(watch) == 1 and watch[0][2].get("topicName") == GMAIL_TOPIC, str(watch))
             g = (await health(http)).json()["sources"].get("gmail", {})
             check("gmail: health shows the watch expiry",
-                  g.get("watch_expires") == "2026-11-17T12:00:00Z" and g.get("configured") is True, json.dumps(g))
+                  g.get("watch_expires") == WATCH_EXPIRES_ISO and g.get("configured") is True, json.dumps(g))
 
             async def send(history_id):
                 return await http.post(f"/gmail/{GMAIL_SEGMENT}", json=push(history_id))
@@ -784,7 +786,7 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             await asyncio.sleep(0.1)
             g = (await health(http)).json()["sources"].get("gmail", {})
         check("gmail: a failed renewal is retried soon and then stores the expiry",
-              g.get("watch") == "active" and g.get("watch_expires") == "2026-11-17T12:00:00Z", json.dumps(g))
+              g.get("watch") == "active" and g.get("watch_expires") == WATCH_EXPIRES_ISO, json.dumps(g))
 
         # A stored expiry in the past shows as expired, not active (health read directly: no renewal runs).
         from types import SimpleNamespace
