@@ -161,8 +161,10 @@ async def sync(relay, note: dict) -> None:
             if str(e) == "404":
                 # The cursor is too old for Google (the relay was off for about a week): start again
                 # from this push, and keep the gap on the health endpoint for the Daily catch-up.
-                state.put("gmail:history_id", str(note["historyId"]))
+                # The gap is written first: a stop between the two writes then repeats the reset
+                # (same gap) instead of moving the cursor with no gap recorded.
                 state.put("gmail:history_gap", f"history before {now_iso()} skipped (cursor {cursor} expired)")
+                state.put("gmail:history_id", str(note["historyId"]))
                 log.warning("cursor too old source=%s reset to historyId=%d", NAME, note["historyId"])
             else:
                 log.warning("history list failed source=%s reason=%s", NAME, e)
