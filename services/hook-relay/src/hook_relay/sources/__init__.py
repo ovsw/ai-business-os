@@ -5,8 +5,11 @@ A source module defines:
   ROUTINE    the Lois routine it forwards to: HOOK_RELAY_<ROUTINE>_ROUTINE_URL and _KEY
   configured(settings) -> bool   its own settings and secrets are present (the routine is checked apart)
   routes(relay) -> list[Route]   its endpoints; they verify the source and call relay.forwarder.submit
+and may define:
+  tasks(relay) -> list[coroutine]   background work started with the relay and stopped with it (pollers, renewals)
+  health(relay) -> dict             extra fields for its entry on the health endpoint
 """
 
-from . import basecamp, generic
+from . import basecamp, generic, gmail, telegram
 
-SOURCES = [generic, basecamp]
+SOURCES = [generic, basecamp, gmail, telegram]

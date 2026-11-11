@@ -5,6 +5,7 @@ description = "Hook relay on forge: takes events from the channels, filters them
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28",
+    "mcp==1.30.0",
     "starlette>=1.6",
     "uvicorn>=0.52",
 ]

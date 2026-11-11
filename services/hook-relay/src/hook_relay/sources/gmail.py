@@ -1,0 +1,287 @@
+"""Gmail source: POST /gmail/<segment> takes the Pub/Sub push of Ovi's mailbox watch.
+
+A push only says "the mailbox changed up to historyId N". The relay answers at once, then,
+one push at a time, lists the history since its stored cursor and reads each new message
+with metadata only (labels, thread id, From, Subject, Date). It stores ids, labels and
+cursors, never a body or a snippet.
+
+  - INBOX and CATEGORY_PERSONAL, not SENT   -> message_received; its thread is remembered
+  - SENT in a remembered thread             -> ovi_replied (Ovi answered a client)
+  - anything else                           -> dropped, the labels are the reason
+
+Once a day, when the secret HOOK_RELAY_GMAIL_TOPIC is set, users.watch is renewed for that
+topic (Google wants it at least every 7 days). Every Google call goes through call_gws(),
+which runs the gws CLI; the checks replace it with canned answers.
+"""
+
+import asyncio
+import base64
+import binascii
+import hmac
+import json
+import logging
+from datetime import UTC, datetime
+from email.utils import parseaddr, parsedate_to_datetime
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from ..forward import now_iso
+
+NAME = "gmail"
+ROUTINE = "GMAIL"
+DEFAULT_RENEW_SECONDS = 86400.0
+
+log = logging.getLogger("hook-relay")
+
+
+class GwsError(Exception):
+    """A gws call failed. The text is the HTTP code or a short reason, never the answer's content."""
+
+
+def options(settings) -> dict:
+    return settings.sources.get(NAME, {})
+
+
+def configured(settings) -> bool:
+    return bool(settings.secret("HOOK_RELAY_GMAIL_SEGMENT"))
+
+
+async def call_gws(settings, args: list[str], params: dict, body: dict | None = None) -> dict:
+    """Run gws with JSON params (and body) and return its JSON answer. The one way to Google."""
+    cmd = [str(options(settings).get("gws_path", "gws")), *args, "--params", json.dumps(params)]
+    if body is not None:
+        cmd += ["--json", json.dumps(body)]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+    except OSError as e:
+        raise GwsError(f"cannot run gws: {type(e).__name__}") from None
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=60)
+    except TimeoutError:
+        proc.kill()
+        raise GwsError("timeout") from None
+    if proc.returncode != 0:
+        raise GwsError(error_code(out) or error_code(err) or f"exit {proc.returncode}")
+    try:
+        return json.loads(out)
+    except ValueError:
+        raise GwsError("answer is not JSON") from None
+
+
+def error_code(text: bytes) -> str | None:
+    """The code of a Google error answer ({"error": {"code": 404, ...}}), if the text is one."""
+    try:
+        error = json.loads(text).get("error")
+    except (ValueError, AttributeError):
+        return None
+    if isinstance(error, dict) and error.get("code"):
+        return str(error["code"])
+    return None
+
+
+# --- Push ---------------------------------------------------------------------------------
+
+
+def parse_push(body: bytes) -> tuple[dict | None, str]:
+    """The decoded notification ({"emailAddress", "historyId"}) of a Pub/Sub push, or a reason."""
+    try:
+        data = json.loads(body)["message"]["data"]
+        data += "=" * (-len(data) % 4)
+        note = json.loads(base64.b64decode(data.replace("-", "+").replace("_", "/"), validate=True))
+        history_id = int(note["historyId"])
+    except (ValueError, KeyError, TypeError, binascii.Error):
+        return None, "not a Gmail push"
+    return {"emailAddress": str(note.get("emailAddress") or ""), "historyId": history_id}, ""
+
+
+def routes(relay) -> list[Route]:
+    async def receive(request: Request):
+        segment = relay.settings.secret("HOOK_RELAY_GMAIL_SEGMENT")
+        given = request.path_params["segment"]
+        if not segment or not hmac.compare_digest(given.encode(), segment.encode()):
+            relay.forwarder.drop(NAME, "wrong path segment")
+            return JSONResponse({"error": "not found"}, status_code=404)
+        note, reason = parse_push(await request.body())
+        if note is None:
+            relay.forwarder.drop(NAME, f"invalid body: {reason}")
+            return JSONResponse({"error": reason}, status_code=400)
+        log.info("push source=%s historyId=%d", NAME, note["historyId"])
+        relay.spawn(handle_push(relay, note))
+        return JSONResponse({"status": "accepted"})
+
+    return [Route("/gmail/{segment}", receive, methods=["POST"])]
+
+
+async def handle_push(relay, note: dict) -> None:
+    async with relay.lock(NAME):  # one push at a time: the cursor is read and moved by one reader
+        try:
+            await sync(relay, note)
+        except Exception:
+            log.exception("push failed source=%s historyId=%d", NAME, note["historyId"])
+
+
+async def sync(relay, note: dict) -> None:
+    state, settings = relay.state, relay.settings
+    if note["emailAddress"]:
+        state.put("gmail:email", note["emailAddress"])
+    cursor = state.get("gmail:history_id")
+    if cursor is None:
+        # No watch answer stored a start yet: start here, so old mail never floods Lois.
+        state.put("gmail:history_id", str(note["historyId"]))
+        log.info("cursor set source=%s historyId=%d", NAME, note["historyId"])
+        return
+    if note["historyId"] <= int(cursor):
+        log.info("push already read source=%s historyId=%d", NAME, note["historyId"])
+        return
+    message_ids, newest = [], int(cursor)
+    page = None
+    while True:
+        params = {"userId": "me", "startHistoryId": cursor, "historyTypes": ["messageAdded"]}
+        if page:
+            params["pageToken"] = page
+        try:
+            answer = await call_gws(settings, ["gmail", "users", "history", "list"], params)
+        except GwsError as e:
+            if str(e) == "404":  # the cursor is too old for Google: start again from this push
+                state.put("gmail:history_id", str(note["historyId"]))
+                log.warning("cursor too old source=%s reset to historyId=%d", NAME, note["historyId"])
+            else:
+                log.warning("history list failed source=%s reason=%s", NAME, e)
+            return
+        for record in answer.get("history", []):
+            for added in record.get("messagesAdded", []):
+                mid = (added.get("message") or {}).get("id")
+                if mid and mid not in message_ids:
+                    message_ids.append(mid)
+        newest = max(newest, int(answer.get("historyId") or 0))
+        page = answer.get("nextPageToken")
+        if not page:
+            break
+    for mid in message_ids:
+        try:
+            message = await call_gws(
+                settings,
+                ["gmail", "users", "messages", "get"],
+                {"userId": "me", "id": mid, "format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
+            )
+        except GwsError as e:  # deleted since, most often
+            log.info("dropped source=%s event_id=gmail-%s reason=message not readable (%s)", NAME, mid, e)
+            continue
+        consider(relay, message)
+    state.put("gmail:history_id", str(max(newest, note["historyId"])))
+
+
+# --- Filter and event ---------------------------------------------------------------------
+
+
+def header(message: dict, name: str) -> str:
+    for h in (message.get("payload") or {}).get("headers", []):
+        if str(h.get("name", "")).lower() == name.lower():
+            return str(h.get("value") or "")
+    return ""
+
+
+def consider(relay, message: dict) -> None:
+    """Decide what one message is, and submit it or drop it."""
+    state = relay.state
+    mid, thread = str(message.get("id") or ""), str(message.get("threadId") or "")
+    labels = sorted(str(x) for x in message.get("labelIds", []))
+    event_id = f"gmail-{mid}"
+    name, address = parseaddr(header(message, "From"))
+    domain = address.rpartition("@")[2].lower()
+    if "SENT" in labels:
+        client_domain = state.get(f"gmail:thread:{thread}") if thread else None
+        if client_domain is None:
+            relay.forwarder.drop(NAME, f"labels {','.join(labels)}; thread not a client's", event_id)
+            return
+        kind, hint = "ovi_replied", client_domain
+    elif "INBOX" in labels and "CATEGORY_PERSONAL" in labels:
+        kind, hint = "message_received", domain
+        if thread:
+            state.put(f"gmail:thread:{thread}", domain)
+    else:
+        relay.forwarder.drop(NAME, f"labels {','.join(labels) or 'none'}", event_id)
+        return
+    sender = name or address or "unknown sender"
+    email = state.get("gmail:email") or "0"
+    relay.forwarder.submit(
+        NAME,
+        {
+            "source": "gmail",
+            "kind": kind,
+            "occurred_at": occurred_at(message),
+            # A reply goes to the thread's client, so its hint is the client's domain, not Ovi's.
+            "project_hint": hint,
+            "title": header(message, "Subject"),
+            "summary": f"From {sender}",
+            "url": f"https://mail.google.com/mail/u/{email}/#all/{thread}",
+            "actor": sender,
+            "event_id": event_id,
+        },
+    )
+
+
+def occurred_at(message: dict) -> str:
+    try:
+        when = datetime.fromtimestamp(int(message["internalDate"]) / 1000, UTC)
+    except (KeyError, TypeError, ValueError):
+        try:
+            when = parsedate_to_datetime(header(message, "Date")).astimezone(UTC)
+        except (TypeError, ValueError):
+            return now_iso()
+    return when.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+# --- Watch renewal ------------------------------------------------------------------------
+
+
+def tasks(relay) -> list:
+    return [renew_loop(relay)]
+
+
+async def renew_loop(relay) -> None:
+    every = float(options(relay.settings).get("watch_renew_seconds", DEFAULT_RENEW_SECONDS))
+    every = max(every, 0.05)  # never a busy loop
+    while True:
+        try:
+            await renew(relay)
+        except Exception:
+            log.exception("watch renewal failed source=%s", NAME)
+        await asyncio.sleep(every)
+
+
+async def renew(relay) -> None:
+    topic = relay.settings.secret("HOOK_RELAY_GMAIL_TOPIC")
+    if not topic:
+        return
+    try:
+        answer = await call_gws(
+            relay.settings,
+            ["gmail", "users", "watch"],
+            {"userId": "me"},
+            # Inbox and sent mail only: a sent reply is how ovi_replied is seen.
+            {"topicName": topic, "labelIds": ["INBOX", "SENT"], "labelFilterBehavior": "INCLUDE"},
+        )
+    except GwsError as e:
+        relay.state.put("gmail:watch_error", f"{now_iso()} {e}")
+        log.warning("watch renewal failed source=%s reason=%s", NAME, e)
+        return
+    expires = datetime.fromtimestamp(int(answer["expiration"]) / 1000, UTC)
+    relay.state.put("gmail:watch_expires", expires.isoformat(timespec="seconds").replace("+00:00", "Z"))
+    relay.state.put("gmail:watch_error", "")
+    if relay.state.get("gmail:history_id") is None and answer.get("historyId"):
+        relay.state.put("gmail:history_id", str(int(answer["historyId"])))
+    log.info("watch renewed source=%s expires=%s", NAME, relay.state.get("gmail:watch_expires"))
+
+
+def health(relay) -> dict:
+    if not relay.settings.secret("HOOK_RELAY_GMAIL_TOPIC"):
+        return {"watch": "watch not configured", "watch_expires": None}
+    expires = relay.state.get("gmail:watch_expires")
+    error = relay.state.get("gmail:watch_error") or None
+    return {"watch": "renewal failed" if error else ("active" if expires else "not renewed yet"),
+            "watch_expires": expires, "watch_error": error}

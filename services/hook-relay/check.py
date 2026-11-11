@@ -6,6 +6,7 @@ secrets and settings in a temporary folder. Prints one line per check; exits 0 w
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 import logging
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -26,7 +28,7 @@ from starlette.routing import Route
 from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
-from hook_relay.sources import basecamp
+from hook_relay.sources import basecamp, gmail, telegram
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -126,8 +128,11 @@ async def serve(app):
 
 
 @contextlib.asynccontextmanager
-async def relay(folder: Path, lois_url: str, routine=True, extra_toml="", extra_env=None, **timings):
-    """Start the relay with made-up secrets and a settings file in `folder`."""
+async def relay(folder: Path, lois_url: str, routine=True, extra_toml="", extra_env=None, tables=None, **timings):
+    """Start the relay with made-up secrets and a settings file in `folder`.
+
+    extra_env adds secrets; extra_toml or tables ({"gmail": {...}}) add source tables to the settings file.
+    """
     settings = {
         "state_dir": str(folder / "state"),
         "public_base_url": "https://relay.example.test/hooks",
@@ -137,6 +142,8 @@ async def relay(folder: Path, lois_url: str, routine=True, extra_toml="", extra_
         "retry_window_seconds": 10,
     } | timings
     lines = ["[relay]"] + [f"{k} = {json.dumps(v)}" for k, v in settings.items()]
+    for table, values in (tables or {}).items():
+        lines += [f"[{table}]"] + [f"{k} = {json.dumps(v)}" for k, v in values.items()]
     (folder / "hook-relay.toml").write_text("\n".join(lines) + "\n" + extra_toml)
     env = {
         "HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"),
@@ -388,6 +395,9 @@ async def run_checks(tmp: Path):
 
         # 8. Basecamp source.
         await basecamp_checks(tmp, lois, lois_url)
+        # 11-12. The Gmail and Telegram sources, with canned Google and gateway answers.
+        await gmail_checks(tmp, lois, lois_url)
+        await telegram_checks(tmp, lois, lois_url)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -407,6 +417,7 @@ async def run_checks(tmp: Path):
         ("path segment", SEGMENT), ("title", TITLE), ("summary", SUMMARY), ("payload text", PAYLOAD_TEXT),
         ("Basecamp secret", BC_SECRET), ("Basecamp segment", basecamp.segment(BC_SECRET, BC_PROJECT)),
         ("Basecamp routine URL", BC_ROUTINE_PATH), ("Basecamp title", BC_TITLE), ("creator name", "Pat Fixture"),
+        *SOURCE_SECRETS,
     ) if value in text]
     check("log holds no payload text and no key", not leaks and len(LOG.lines) > 10, ", ".join(leaks) or f"{len(LOG.lines)} lines")
 
@@ -421,6 +432,7 @@ async def run_checks(tmp: Path):
               "HOOK_RELAY_BASECAMP_ROUTINE_KEY", "projects", "clark_person_id", "dropped_endings", "basecamp-urls.sh"]
     missing = [n for n in needed if n not in readme]
     check("README describes the Basecamp route, settings and secret", not missing, ", ".join(missing))
+    records_checks()
     services = HERE.parent / "README.md"
     check("services/README.md has the relay's row", services.is_file() and "| `hook-relay/` |" in services.read_text())
 
@@ -554,6 +566,280 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
 
 def create_settings(folder: Path, lois_url: str) -> Settings:
     return Settings.load({"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml")} | basecamp_env(lois_url))
+# --- Gmail and Telegram ---------------------------------------------------------------------
+
+GMAIL_SEGMENT = "gseg-fixture-0b7d55e1a9"
+GMAIL_TOPIC = "projects/example-project/topics/gmail-fixture"
+GMAIL_SUBJECT = "Fixture subject Narwhal-3318"
+GMAIL_SNIPPET = "Fixture snippet Axolotl-8846"
+GMAIL_OWNER = "owner@owner.example"
+TG_TOKEN = "tg-fixture-71c0e5aa94"
+TG_TEXT = "Fixture message text Pangolin-4402"
+SOURCE_SECRETS = (
+    ("gmail segment", GMAIL_SEGMENT), ("gmail subject", GMAIL_SUBJECT), ("gmail snippet", GMAIL_SNIPPET),
+    ("telegram token", TG_TOKEN), ("telegram text", TG_TEXT),
+)
+WHEN = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
+WATCH_EXPIRES = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
+
+
+class FakeGmail:
+    """Canned gws answers over a made-up mailbox whose history ids start at 100."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict, dict | None]] = []
+        self.history: list[tuple[int, dict]] = []
+        self.last = 100
+
+    def add(self, mid, thread, labels, sender, subject=GMAIL_SUBJECT) -> int:
+        self.last += 1
+        self.history.append((self.last, {
+            "id": mid, "threadId": thread, "labelIds": labels, "historyId": str(self.last),
+            "snippet": f"{GMAIL_SNIPPET} {mid}", "sizeEstimate": 2048,
+            "internalDate": str(int(WHEN.timestamp() * 1000)),
+            "payload": {"mimeType": "multipart/alternative", "headers": [
+                {"name": "From", "value": sender}, {"name": "Subject", "value": subject},
+                {"name": "Date", "value": "Tue, 10 Nov 2026 12:00:00 +0000"},
+            ]},
+        }))
+        return self.last
+
+    async def call(self, settings, args, params, body=None):
+        command = " ".join(args)
+        self.calls.append((command, params, body))
+        if command == "gmail users watch":
+            return {"historyId": "100", "expiration": str(int(WATCH_EXPIRES.timestamp() * 1000))}
+        if command == "gmail users history list":
+            start = int(params["startHistoryId"])
+            records = [{"id": str(h), "messages": [{"id": m["id"], "threadId": m["threadId"]}],
+                        "messagesAdded": [{"message": {k: m[k] for k in ("id", "threadId", "labelIds")}}]}
+                       for h, m in self.history if h > start]
+            return {"history": records, "historyId": str(self.last)}
+        if command == "gmail users messages get":
+            for _, m in self.history:
+                if m["id"] == params["id"]:
+                    return json.loads(json.dumps(m))
+            raise gmail.GwsError("404")
+        raise gmail.GwsError("unexpected call")
+
+
+def push(history_id: int) -> dict:
+    note = json.dumps({"emailAddress": GMAIL_OWNER, "historyId": history_id}).encode()
+    data = base64.urlsafe_b64encode(note).decode().rstrip("=")
+    return {"message": {"data": data, "messageId": f"pm-{history_id}", "publishTime": "2026-11-10T12:00:00Z"},
+            "subscription": "projects/example-project/subscriptions/gmail-fixture"}
+
+
+def bodies(lois, source) -> list[dict]:
+    return [g["body"] for g in lois.got if g["body"].get("source") == source]
+
+
+async def gmail_checks(tmp: Path, lois, lois_url: str):
+    real = gmail.call_gws
+    folder = tmp / "gmail"
+    folder.mkdir()
+    lois.got.clear()
+    fake = FakeGmail()
+    gmail.call_gws = fake.call
+    env = {
+        "HOOK_RELAY_GMAIL_SEGMENT": GMAIL_SEGMENT,
+        "HOOK_RELAY_GMAIL_TOPIC": GMAIL_TOPIC,
+        "HOOK_RELAY_GMAIL_ROUTINE_URL": f"{lois_url}/hooks/gmail-{ROUTINE_PATH}",
+        "HOOK_RELAY_GMAIL_ROUTINE_KEY": ROUTINE_KEY,
+    }
+    try:
+        async with relay(folder, lois_url, extra_env=env) as http:
+            await until(lambda: any(c[0] == "gmail users watch" for c in fake.calls))
+            watch = [c for c in fake.calls if c[0] == "gmail users watch"]
+            check("gmail: with a topic, the renewal calls users.watch for it",
+                  len(watch) == 1 and watch[0][2].get("topicName") == GMAIL_TOPIC, str(watch))
+            g = (await health(http)).json()["sources"].get("gmail", {})
+            check("gmail: health shows the watch expiry",
+                  g.get("watch_expires") == "2026-11-17T12:00:00Z" and g.get("configured") is True, json.dumps(g))
+
+            async def send(history_id):
+                return await http.post(f"/gmail/{GMAIL_SEGMENT}", json=push(history_id))
+
+            # A Primary message from a client.
+            r = await send(fake.add("m1", "t1", ["INBOX", "CATEGORY_PERSONAL", "UNREAD"], "Client Person <client@acme.example>"))
+            check("gmail: a valid push answers 2xx at once", 200 <= r.status_code < 300, str(r.status_code))
+            await until(lambda: bodies(lois, "gmail"))
+            got = bodies(lois, "gmail")
+            check("gmail: a Primary message forwards one message_received with the nine fields as mapped", got == [{
+                "source": "gmail", "kind": "message_received", "occurred_at": "2026-11-10T12:00:00Z",
+                "project_hint": "acme.example", "title": GMAIL_SUBJECT, "summary": "From Client Person",
+                "url": f"https://mail.google.com/mail/u/{GMAIL_OWNER}/#all/t1", "actor": "Client Person",
+                "event_id": "gmail-m1",
+            }], json.dumps(got))
+            gets = [c for c in fake.calls if c[0] == "gmail users messages get"]
+            check("gmail: messages are read with metadata only",
+                  gets and all(c[1].get("format") == "metadata" for c in gets), str(gets))
+
+            # Promotions.
+            await send(fake.add("m2", "t2", ["INBOX", "CATEGORY_PROMOTIONS", "UNREAD"], "Shop <deals@shop.example>"))
+            await until(lambda: log_has("event_id=gmail-m2", "reason=labels"))
+            await asyncio.sleep(0.2)
+            check("gmail: a Promotions message forwards nothing", len(bodies(lois, "gmail")) == 1)
+            check("gmail: the log names the labels",
+                  log_has("dropped source=gmail", "event_id=gmail-m2", "CATEGORY_PROMOTIONS", "INBOX"))
+
+            # Ovi's replies.
+            await send(fake.add("m3", "t1", ["SENT"], "Ovi Owner <ovi@owner.example>", "Re: thread"))
+            await until(lambda: len(bodies(lois, "gmail")) == 2)
+            reply = bodies(lois, "gmail")[-1]
+            check("gmail: Ovi's sent message in a remembered thread forwards one ovi_replied",
+                  reply.get("kind") == "ovi_replied" and reply.get("event_id") == "gmail-m3"
+                  and reply.get("project_hint") == "acme.example", json.dumps(reply))
+            await send(fake.add("m4", "t9", ["SENT"], "Ovi Owner <ovi@owner.example>", "Hello"))
+            await until(lambda: log_has("event_id=gmail-m4"))
+            await asyncio.sleep(0.2)
+            check("gmail: Ovi's sent message in an unknown thread forwards nothing",
+                  len(bodies(lois, "gmail")) == 2 and log_has("dropped source=gmail", "event_id=gmail-m4"))
+
+            # The same push twice (at once, then again later).
+            hid = fake.add("m5", "t5", ["INBOX", "CATEGORY_PERSONAL"], "Other Client <x@beta.example>")
+            await asyncio.gather(send(hid), send(hid))
+            await until(lambda: "gmail-m5" in lois.ids())
+            await send(hid)
+            await asyncio.sleep(0.3)
+            check("gmail: the same push delivered twice forwards once", lois.ids().count("gmail-m5") == 1,
+                  str(lois.ids().count("gmail-m5")))
+
+            r = await http.post("/gmail/not-the-segment", json=push(hid))
+            check("gmail: a wrong segment answers 404", r.status_code == 404, str(r.status_code))
+            r = await http.post(f"/gmail/{GMAIL_SEGMENT}", json={"message": {"data": "not base64!"}})
+            check("gmail: a push that is not a Gmail push answers 400", r.status_code == 400, str(r.status_code))
+
+        stored = b"".join(f.read_bytes() for f in (folder / "state").iterdir())
+        forwarded = json.dumps([g["body"] for g in lois.got])
+        leaks = [where for where, text in (("state file", stored.decode(errors="replace")), ("log", LOG.text()),
+                                           ("forwarded event", forwarded)) if "Axolotl-8846" in text]
+        check("gmail: no snippet in the state file, the log or the forwarded event", not leaks, ", ".join(leaks))
+
+        # No topic: nothing is called and health says so.
+        folder = tmp / "gmail-no-topic"
+        folder.mkdir()
+        fake = FakeGmail()
+        gmail.call_gws = fake.call
+        env_no_topic = {k: v for k, v in env.items() if k != "HOOK_RELAY_GMAIL_TOPIC"}
+        async with relay(folder, lois_url, extra_env=env_no_topic) as http:
+            await asyncio.sleep(0.3)
+            g = (await health(http)).json()["sources"].get("gmail", {})
+            check("gmail: with no topic, nothing is called", fake.calls == [], str(fake.calls))
+            check("gmail: with no topic, health says watch not configured",
+                  g.get("watch") == "watch not configured", json.dumps(g))
+    finally:
+        gmail.call_gws = real
+
+
+ACME = -1001234567890  # a supergroup: messages have links
+PAT = 555001  # a private chat: no links
+OTHER = -1009999000  # in folder 5, which the settings leave out
+
+
+class FakeGateway:
+    """Canned answers of the Telegram gateway's get_folder, get_messages_after and get_message_link."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict]] = []
+        self.folders = {
+            2: [{"id": ACME, "name": "Acme Build", "type": "group"}, {"id": PAT, "name": "Pat Client", "type": "user"}],
+            5: [{"id": OTHER, "name": "Other Folder Chat", "type": "group"}],
+        }
+        self.messages = {ACME: [], PAT: [], OTHER: []}
+        for chat in self.messages:
+            for i in (1, 2, 3):
+                self.say(chat, i, "Old Sender")
+
+    def say(self, chat, mid, sender, out=False, **extra):
+        self.messages[chat].append({"id": mid, "sender": sender, "sender_id": 42, "date": "2026-11-10T12:00:00+00:00",
+                                    "text": TG_TEXT, **({"out": True} if out else {}), **extra})
+
+    async def call(self, settings, tool, arguments):
+        self.calls.append((tool, dict(arguments)))
+        if tool == "get_folder":
+            return json.dumps({"id": arguments["folder_id"], "title": "Folder", "included_chats": self.folders[arguments["folder_id"]],
+                               "pinned_chats": [], "filters": {"contacts": False}})
+        if tool == "get_messages_after":
+            chat, after, limit = arguments["chat_id"], arguments.get("after_id"), arguments.get("limit", 50)
+            msgs = self.messages[chat]
+            picked = msgs[-limit:] if after is None else [m for m in msgs if m["id"] > after][:limit]
+            return json.dumps({"chat_id": chat, "chat_type": "group", "has_more": False, "messages": picked})
+        if tool == "get_message_link":
+            if arguments["chat_id"] == ACME:
+                return f"Link: https://t.me/c/1234567890/{arguments['message_id']}"
+            return "Cannot export message link for this entity type (User). Message links are only available for channels and supergroups."
+        raise telegram.GatewayError("unexpected tool")
+
+    def read(self, chat) -> bool:
+        return any(t != "get_folder" and a.get("chat_id") == chat for t, a in self.calls)
+
+
+async def telegram_checks(tmp: Path, lois, lois_url: str):
+    real = telegram.call_gateway
+    folder = tmp / "telegram"
+    folder.mkdir()
+    lois.got.clear()
+    fake = FakeGateway()
+    telegram.call_gateway = fake.call
+    env = {
+        "TELEGRAM_GATEWAY_TOKEN": TG_TOKEN,
+        "HOOK_RELAY_TELEGRAM_ROUTINE_URL": f"{lois_url}/hooks/telegram-{ROUTINE_PATH}",
+        "HOOK_RELAY_TELEGRAM_ROUTINE_KEY": ROUTINE_KEY,
+    }
+    try:
+        async with relay(folder, lois_url, extra_env=env, tables={"telegram": {"folders": [2], "poll_seconds": 0.1}}) as http:
+            await until(lambda: fake.read(ACME) and fake.read(PAT))
+            await asyncio.sleep(0.35)  # a few more polls
+            g = (await health(http)).json()["sources"].get("telegram", {})
+            check("telegram: the first poll of a chat forwards nothing", bodies(lois, "telegram") == [],
+                  json.dumps(bodies(lois, "telegram")))
+            check("telegram: a chat in a folder not in the settings is never read",
+                  not fake.read(OTHER) and all(a.get("folder_id") != 5 for _, a in fake.calls))
+            check("telegram: health shows the time of the last poll",
+                  bool(g.get("last_poll")) and g.get("configured") is True, json.dumps(g))
+
+            fake.say(ACME, 4, "Client Person")
+            fake.say(ACME, 5, "Ovi Owner", out=True)
+            fake.say(ACME, 6, "Client Person", action="pin_message")
+            fake.say(PAT, 4, "Pat Client")
+            await until(lambda: len(bodies(lois, "telegram")) >= 3)
+            await asyncio.sleep(0.35)
+            got = {b["event_id"]: b for b in bodies(lois, "telegram")}
+            check("telegram: a new message forwards one message_received with the fields as mapped",
+                  got.get(f"telegram-{ACME}-4") == {
+                      "source": "telegram", "kind": "message_received", "occurred_at": "2026-11-10T12:00:00Z",
+                      "project_hint": "Acme Build", "title": "Acme Build", "summary": "From Client Person",
+                      "url": "https://t.me/c/1234567890/4", "actor": "Client Person",
+                      "event_id": f"telegram-{ACME}-4",
+                  }, json.dumps(got.get(f"telegram-{ACME}-4")))
+            check("telegram: Ovi's own message forwards one ovi_replied",
+                  (got.get(f"telegram-{ACME}-5") or {}).get("kind") == "ovi_replied")
+            check("telegram: a chat without links forwards an empty url",
+                  (got.get(f"telegram-{PAT}-4") or {}).get("url") == "" and got[f"telegram-{PAT}-4"]["kind"] == "message_received")
+            check("telegram: each message forwards once, service lines not at all",
+                  sorted(lois.ids()) == sorted([f"telegram-{ACME}-4", f"telegram-{ACME}-5", f"telegram-{PAT}-4"]),
+                  str(lois.ids()))
+        stored = b"".join(f.read_bytes() for f in (folder / "state").iterdir()).decode(errors="replace")
+        forwarded = json.dumps([g["body"] for g in lois.got])
+        check("telegram: no message text in the state file, the log or the forwarded event",
+              all("Pangolin-4402" not in text for text in (stored, LOG.text(), forwarded)))
+    finally:
+        telegram.call_gateway = real
+
+
+def records_checks():
+    readme = (HERE / "README.md").read_text()
+    run_sh = (HERE / "run.sh").read_text()
+    secrets = ["HOOK_RELAY_GMAIL_SEGMENT", "HOOK_RELAY_GMAIL_TOPIC", "HOOK_RELAY_GMAIL_ROUTINE_URL",
+               "HOOK_RELAY_GMAIL_ROUTINE_KEY", "HOOK_RELAY_TELEGRAM_ROUTINE_URL", "HOOK_RELAY_TELEGRAM_ROUTINE_KEY",
+               "TELEGRAM_GATEWAY_TOKEN"]
+    needed = secrets + ["/gmail/", "gws_path", "watch_renew_seconds", "folders", "poll_seconds", "gateway_url",
+                        "message_received", "ovi_replied"]
+    missing = [n for n in needed if n not in readme]
+    check("README describes both sources, their settings and secret names", not missing, ", ".join(missing))
+    missing = [n for n in secrets if f'{n}="$(get {n})"' not in run_sh]
+    check("run.sh passes the Gmail and Telegram secrets", not missing, ", ".join(missing))
 
 
 def changed_files() -> list[str] | None:

@@ -1,4 +1,5 @@
-"""State that survives a restart: seen event ids, the lost list, last times per source.
+"""State that survives a restart: seen event ids, the lost list, last times per source, and
+the sources' own small values (cursors, last ids, watch expiries) as text by key.
 
 One SQLite file, relay.sqlite, in the state folder. Waiting and retrying forwards are not
 stored: a restart may lose them, and the Daily catch-up covers that gap.
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS lost (
 CREATE TABLE IF NOT EXISTS source_times (
     source TEXT PRIMARY KEY, last_received TEXT, last_forwarded TEXT
 );
+CREATE TABLE IF NOT EXISTS values_by_key (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -67,3 +69,14 @@ class State:
             "SELECT last_received, last_forwarded FROM source_times WHERE source = ?", (source,)
         ).fetchone()
         return {"last_received": row[0] if row else None, "last_forwarded": row[1] if row else None}
+
+    def get(self, key: str) -> str | None:
+        """A source's stored value. Keys start with the source's name: "gmail:history_id"."""
+        row = self.db.execute("SELECT value FROM values_by_key WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def put(self, key: str, value: str) -> None:
+        self.db.execute(
+            "INSERT INTO values_by_key (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, str(value)),
+        )

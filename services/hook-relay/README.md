@@ -1,6 +1,6 @@
 # Hook relay
 
-Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint; and the Basecamp source (#30). Other sources come later, one module each.
+Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint; the Basecamp source (#30); and the Gmail and Telegram sources (#31). Each source is one module.
 
 Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path of the Tailscale Funnel on forge, which strips the path prefix, so the app serves from `/`.
 
@@ -13,6 +13,8 @@ Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path 
 - **One at a time:** every forward, and every retry, leaves through one queue in the order received, with `forward_gap_seconds` between two forwards. Each forward starts a Lois run that edits a gauge note, and two runs at once can erase each other's line (Ovi, 2026-11-10). Events waiting in the queue or for a retry are lost on a restart; the Daily catch-up covers that gap. Seen event ids, the lost list and the last times survive a restart.
 - **Log** (stderr, so journald): one line per step, `received`, `dropped … reason=…`, `retry …`, `lost …`, or `forwarded … runUuid=…`. Never a payload, a title, a summary, a key or a request path (uvicorn's access log is off because paths carry secret segments).
 - **`GET /health`** with `Authorization: Bearer <HOOK_RELAY_HEALTH_TOKEN>` returns JSON: per source its routine, whether it is configured, `last_received` and `last_forwarded`; `waiting`, the events not yet forwarded or lost; and `lost`, the lost list. Without the right token it answers 401. Lois's Daily catch-up reads it.
+- **Gmail** (`sources/gmail.py`, routine `GMAIL`): see [Gmail](#gmail).
+- **Telegram** (`sources/telegram.py`, routine `TELEGRAM`): see [Telegram](#telegram).
 - **Not configured:** a source whose routine URL or key, or its own secret, is missing still starts; its events are dropped with the reason `not configured` and health shows `configured: false`.
 
 ## Secrets
@@ -28,6 +30,13 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_BASECAMP_SECRET` | Key from which each Basecamp project's path segment is derived. Empty means every Basecamp request answers 404. Changing it changes every Basecamp webhook URL. |
 | `HOOK_RELAY_BASECAMP_ROUTINE_URL` | Webhook URL of Lois's routine `BASECAMP`. |
 | `HOOK_RELAY_BASECAMP_ROUTINE_KEY` | Its bearer key. |
+| `HOOK_RELAY_GMAIL_SEGMENT` | The unguessable path segment of `POST /gmail/<segment>` (the Pub/Sub push endpoint). Empty means every request answers 404. |
+| `HOOK_RELAY_GMAIL_TOPIC` | Full name of the Pub/Sub topic of the Gmail watch (`projects/…/topics/…`). Empty means no watch is renewed and health says "watch not configured". |
+| `HOOK_RELAY_GMAIL_ROUTINE_URL` | Webhook URL of Lois's routine `GMAIL`. |
+| `HOOK_RELAY_GMAIL_ROUTINE_KEY` | Its bearer key. |
+| `HOOK_RELAY_TELEGRAM_ROUTINE_URL` | Webhook URL of Lois's routine `TELEGRAM`. |
+| `HOOK_RELAY_TELEGRAM_ROUTINE_KEY` | Its bearer key. |
+| `TELEGRAM_GATEWAY_TOKEN` | Bearer key of the read-only Telegram gateway (the gateway's own key, so no `HOOK_RELAY_` prefix). Empty means the poller does nothing. |
 
 Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
 
@@ -53,11 +62,39 @@ In `~/.config/ovs/hook-relay.toml` (outside git: later sources name clients ther
 
 The Basecamp source counts as configured with `HOOK_RELAY_BASECAMP_SECRET`, at least one project and `clark_person_id`; without Clark's id every delivery is dropped as `not configured`, so the loop guard can never be missing.
 
-Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767).
+| Setting (`[gmail]`) | Default | What |
+| --- | --- | --- |
+| `gws_path` | `gws` | The gws binary. Give an absolute path: `run.sh` passes only `PATH=/usr/bin:/bin`. The native binary under `@googleworkspace/cli/bin/gws` needs no node. |
+| `watch_renew_seconds` | 86400 | How often `users.watch` is renewed while the topic is set. |
+
+| Setting (`[telegram]`) | Default | What |
+| --- | --- | --- |
+| `folders` | none | Telegram folder ids to poll. Empty means the poller does nothing. Each must be one the gateway allows (2, 3, 6, 7, 8, 9 on 2026-11-10). |
+| `gateway_url` | `http://127.0.0.1:8766/mcp` | The read-only Telegram gateway. |
+| `poll_seconds` | 60 | How often the chats are polled. |
+
+Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767), and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` so gws reaches the keyring that holds its key.
+
+## Gmail
+
+Both kinds tell Lois something: `message_received` (a client wrote) and `ovi_replied` (Ovi answered, so Lois can record his real reply in the Calibration table).
+
+- **`POST /gmail/<segment>`** takes the push of the Pub/Sub subscription of Ovi's Gmail watch: a JSON envelope whose `message.data` is Base64URL JSON with `emailAddress` and `historyId`. A wrong segment answers 404, a body that is not such a push 400; a valid push answers 200 at once and is read afterwards, one push at a time.
+- **Reading:** the history since the stored `historyId` (only added messages), then each new message with metadata only: labels, thread id, From, Subject, Date. Every Google call goes through `call_gws()`, which runs gws with `--params` and `--json`. A push at or below the cursor reads nothing. With no cursor yet, the push sets it and forwards nothing (old mail never floods Lois); the watch renewal also sets it. If Google says the cursor is too old (404), it restarts from the push.
+- **Filter:** labels `INBOX` and `CATEGORY_PERSONAL` without `SENT` is `message_received`, and its thread is remembered with the sender's domain. `SENT` in a remembered thread is `ovi_replied`. Everything else is dropped, with its labels as the reason in the log (Promotions, Updates, Social and Forums never reach Lois; nor does a sent message in a thread no client started).
+- **Event:** `source` gmail, `title` the subject, `summary` "From <sender name>", `url` the Gmail link to the thread, `actor` the sender, `project_hint` the sender's domain (for `ovi_replied`, the client's domain remembered with the thread, since the sender is Ovi), `occurred_at` Gmail's received time, `event_id` `gmail-<message id>`.
+- **Stored:** the cursor, the account's address (for the link), remembered thread ids with a domain, the watch expiry. Never a body or a snippet.
+- **Watch renewal:** at start and every `watch_renew_seconds`, while `HOOK_RELAY_GMAIL_TOPIC` is set, `users.watch` for that topic on the labels `INBOX` and `SENT`, and the expiry is stored. Health shows `watch` ("active", "renewal failed", or "watch not configured" with the topic empty, when nothing is called) and `watch_expires`.
+
+## Telegram
+
+- **Poller:** every `poll_seconds`, for each folder in `folders`, the chats from the gateway's `get_folder`, then for each chat `get_messages_after` the last message id seen. The first time a chat is seen its newest id is stored and nothing is forwarded, so history never floods Lois. A folder not in the settings is never read. The gateway is the relay's only Telegram access (never the server on 8765); every call goes through `call_gateway()`.
+- **Events:** a message from someone else is `message_received`, a message Ovi sent is `ovi_replied`; service lines (joins, pins) are skipped. `source` telegram, `title` and `project_hint` the chat's name, `summary` "From <sender name>", `url` from `get_message_link` (empty for private chats and basic groups, which have no links), `actor` the sender, `event_id` `telegram-<chat id>-<message id>`. No message text.
+- **Stored:** the last message id per chat and the time of the last poll. Health shows `last_poll`.
 
 ## Adding a source
 
-One module in `src/hook_relay/sources/`, added to `SOURCES` in `sources/__init__.py`. It defines `NAME`, `ROUTINE`, `configured(settings)` and `routes(relay)`; its routes verify the source, build the nine-field event and call `relay.forwarder.submit(NAME, event)`. Its settings go in its own table of the TOML file (`settings.sources["<name>"]`), its public URL from `settings.public_url(path)`. See `sources/generic.py`.
+One module in `src/hook_relay/sources/`, added to `SOURCES` in `sources/__init__.py`. It defines `NAME`, `ROUTINE`, `configured(settings)` and `routes(relay)`, and may define `tasks(relay)` (background work started and stopped with the relay, like a poller) and `health(relay)` (extra fields for its health entry); a source keeps its cursors with `relay.state.get` / `put`; its routes verify the source, build the nine-field event and call `relay.forwarder.submit(NAME, event)`. Its settings go in its own table of the TOML file (`settings.sources["<name>"]`), its public URL from `settings.public_url(path)`. See `sources/generic.py`.
 
 ## Run and check
 
@@ -67,6 +104,6 @@ cd services/hook-relay && uv sync
 ./run.sh                          # the service itself, with the keys from secrets.env
 ```
 
-`check.py` starts the app and a fake Lois endpoint on free local ports, with made-up secrets and settings in a temporary folder, prints one line per check and exits 0 when all pass.
+`check.py` starts the app and a fake Lois endpoint on free local ports, with made-up secrets and settings in a temporary folder, prints one line per check and exits 0 when all pass. For Gmail and Telegram it replaces `call_gws()` and `call_gateway()` with canned answers over a made-up mailbox and made-up chats.
 
 `hook-relay.service` is the systemd user unit. It is not installed or enabled yet; that happens with Ovi in #28 (symlink into `~/.config/systemd/user/`, then `systemctl --user enable --now hook-relay`).
