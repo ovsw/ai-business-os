@@ -284,7 +284,7 @@ async def renew(relay) -> bool:
             ["gmail", "users", "watch"],
             {"userId": "me"},
             # Inbox and sent mail only: a sent reply is how ovi_replied is seen.
-            {"topicName": topic, "labelIds": ["INBOX", "SENT"], "labelFilterBehavior": "INCLUDE"},
+            {"topicName": topic, "labelIds": ["INBOX", "SENT"], "labelFilterBehavior": "include"},
         )
     except GwsError as e:
         relay.state.put("gmail:watch_error", f"{now_iso()} {e}")
