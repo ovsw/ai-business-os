@@ -10,6 +10,6 @@ and may define:
   health(relay) -> dict             extra fields for its entry on the health endpoint
 """
 
-from . import basecamp, generic, github, gmail, stripe, telegram, vercel
+from . import basecamp, calendar, generic, github, gmail, stripe, telegram, vercel
 
-SOURCES = [generic, basecamp, github, vercel, stripe, gmail, telegram]
+SOURCES = [generic, basecamp, github, vercel, stripe, gmail, telegram, calendar]

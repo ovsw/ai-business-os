@@ -31,7 +31,7 @@ from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
 from hook_relay.sources import stripe as stripe_source
-from hook_relay.sources import basecamp, gmail, telegram
+from hook_relay.sources import basecamp, calendar, gmail, telegram
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -401,6 +401,7 @@ async def run_checks(tmp: Path):
         # 11-12. The Gmail and Telegram sources, with canned Google and gateway answers.
         await gmail_checks(tmp, lois, lois_url)
         await telegram_checks(tmp, lois, lois_url)
+        await calendar_checks(tmp, lois, lois_url)
 
         # 9. The signed sources: GitHub, Vercel, Stripe.
         await signed_source_checks(tmp, lois, lois_url)
@@ -584,6 +585,8 @@ TG_TEXT = "Fixture message text Pangolin-4402"
 SOURCE_SECRETS = (
     ("gmail segment", GMAIL_SEGMENT), ("gmail subject", GMAIL_SUBJECT), ("gmail snippet", GMAIL_SNIPPET),
     ("telegram token", TG_TOKEN), ("telegram text", TG_TEXT),
+    ("calendar segment", "cseg-fixture-4e19a0b7c2"), ("calendar channel token", "ctok-fixture-90d3f1e6a8"),
+    ("calendar description", "Fixture agenda Okapi-6127"),
 )
 WHEN = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
 WATCH_EXPIRES = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
@@ -901,6 +904,340 @@ def records_checks():
     check("README describes both sources, their settings and secret names", not missing, ", ".join(missing))
     missing = [n for n in secrets if f'{n}="$(get {n})"' not in run_sh]
     check("run.sh passes the Gmail and Telegram secrets", not missing, ", ".join(missing))
+    secrets = ["HOOK_RELAY_CALENDAR_SEGMENT", "HOOK_RELAY_CALENDAR_CHANNEL_TOKEN", "HOOK_RELAY_CALENDAR_ROUTINE_URL",
+               "HOOK_RELAY_CALENDAR_ROUTINE_KEY"]
+    needed = secrets + ["/calendar/<segment>", "X-Goog-Channel-Token", "meeting_ended", "[calendar]", "enabled",
+                        "clients", "projects", "delay_minutes", "tick_seconds", "renew_seconds"]
+    missing = [n for n in needed if n not in readme]
+    check("README describes the Calendar source, its settings and secret names", not missing, ", ".join(missing))
+    missing = [n for n in secrets if f'{n}="$(get {n})"' not in run_sh]
+    check("run.sh passes the Calendar secrets", not missing, ", ".join(missing))
+
+
+# --- Calendar ---------------------------------------------------------------------------------
+
+CAL_SEGMENT = "cseg-fixture-4e19a0b7c2"
+CAL_TOKEN = "ctok-fixture-90d3f1e6a8"
+CAL_DESCRIPTION = "Fixture agenda Okapi-6127"
+CAL_EXPIRES = datetime(2026, 11, 19, 10, 0, tzinfo=UTC)
+CAL_SETTINGS = {"enabled": True, "clients": ["acme.example", "solo@freelance.example"], "projects": ["Beacon Rebuild"],
+                "delay_minutes": 5, "tick_seconds": 0.05, "renew_seconds": 3600}
+
+
+def at(hhmm: str) -> datetime:
+    return datetime.fromisoformat(f"2026-11-12T{hhmm}:00+00:00")
+
+
+class FakeCalendar:
+    """Canned gws answers over a made-up primary calendar."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict, dict | None]] = []
+        self.events: dict[str, dict] = {}
+        self.channels = 0
+        self.fail_next: dict[str, int] = {}  # command -> failures left
+
+    def add(self, eid, start, end, attendees=(), title="Weekly call", status="confirmed", all_day=False):
+        when_ = ({"start": {"date": "2026-11-12"}, "end": {"date": "2026-11-13"}} if all_day else
+                 {"start": {"dateTime": f"2026-11-12T{start}:00+02:00"}, "end": {"dateTime": f"2026-11-12T{end}:00+02:00"}})
+        self.events[eid] = {
+            "id": eid, "status": status, "summary": title, "description": CAL_DESCRIPTION,
+            "htmlLink": f"https://www.google.com/calendar/event?eid={eid}",
+            "organizer": {"email": "ovi@owner.example", "displayName": "Ovi Owner", "self": True},
+            "attendees": [{"email": "ovi@owner.example", "self": True}] + [{"email": a} for a in attendees],
+            "location": "Fixture room Tapir-5521", **when_,
+        }
+
+    def move(self, eid, start, end):
+        self.events[eid]["start"] = {"dateTime": f"2026-11-12T{start}:00+02:00"}
+        self.events[eid]["end"] = {"dateTime": f"2026-11-12T{end}:00+02:00"}
+
+    def calls_of(self, command) -> list:
+        return [c for c in self.calls if c[0] == command]
+
+    async def call(self, settings, args, params, body=None):
+        command = " ".join(args)
+        self.calls.append((command, params, body))
+        if self.fail_next.get(command, 0) > 0:
+            self.fail_next[command] -= 1
+            raise calendar.GwsError("503")
+        if command == "calendar events list":
+            lo, hi = datetime.fromisoformat(params["timeMin"]), datetime.fromisoformat(params["timeMax"])
+            items = []
+            for e in self.events.values():
+                start, end = e["start"].get("dateTime"), e["end"].get("dateTime")
+                if start is None or (datetime.fromisoformat(end) > lo and datetime.fromisoformat(start) < hi):
+                    items.append(json.loads(json.dumps(e)))
+            return {"kind": "calendar#events", "items": items}
+        if command == "calendar events get":
+            if params["eventId"] in self.events:
+                return json.loads(json.dumps(self.events[params["eventId"]]))
+            raise calendar.GwsError("404")
+        if command == "calendar events watch":
+            self.channels += 1
+            return {"kind": "api#channel", "id": body["id"], "resourceId": f"res-{self.channels}",
+                    "expiration": str(int(CAL_EXPIRES.timestamp() * 1000))}
+        if command == "calendar channels stop":
+            return {}
+        raise calendar.GwsError("unexpected call")
+
+
+class Clock:
+    def __init__(self, t: datetime):
+        self.t = t
+
+    def __call__(self) -> datetime:
+        return self.t
+
+
+def cal_env(lois_url: str) -> dict:
+    return {
+        "HOOK_RELAY_CALENDAR_SEGMENT": CAL_SEGMENT, "HOOK_RELAY_CALENDAR_CHANNEL_TOKEN": CAL_TOKEN,
+        "HOOK_RELAY_CALENDAR_ROUTINE_URL": f"{lois_url}/hooks/calendar-{ROUTINE_PATH}",
+        "HOOK_RELAY_CALENDAR_ROUTINE_KEY": ROUTINE_KEY,
+    }
+
+
+def cal_ids(lois) -> list[str]:
+    return [b["event_id"] for b in bodies(lois, "calendar")]
+
+
+async def calendar_checks(tmp: Path, lois, lois_url: str):
+    real_call, real_now, real_retry = calendar.call_google, calendar.now, calendar.RETRY_SECONDS
+    clock = Clock(at("08:00"))  # times below are UTC; the fake's events are written at +02:00
+    calendar.now = clock
+    calendar.RETRY_SECONDS = 0.2
+    try:
+        await calendar_main_checks(tmp, lois, lois_url, clock)
+        await calendar_restart_checks(tmp, lois, lois_url, clock)
+        await calendar_switch_checks(tmp, lois, lois_url, clock)
+    finally:
+        calendar.call_google, calendar.now, calendar.RETRY_SECONDS = real_call, real_now, real_retry
+
+
+async def calendar_main_checks(tmp: Path, lois, lois_url: str, clock: Clock):
+    folder = tmp / "calendar"
+    folder.mkdir()
+    lois.got.clear()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    fake.add("e1", "10:30", "11:00", ["pat@acme.example"])  # client attendee by domain: ends 09:00 UTC
+    fake.add("e2", "10:30", "11:15", ["x@unrelated.example"], title="Kickoff: Beacon Rebuild")  # project in title
+    fake.add("e3", "10:30", "11:00", ["x@unrelated.example"])  # neither
+    fake.add("e4", "", "", ["pat@acme.example"], all_day=True)  # all-day
+    fake.add("e5", "10:30", "11:00", ["pat@acme.example"], status="cancelled")  # cancelled
+    fake.add("e6", "11:00", "11:30", ["solo@freelance.example"])  # client person; moved one hour later
+    fake.add("e7", "11:00", "11:30", ["pat@acme.example"])  # cancelled before its end
+    fake.add("e8", "13:00", "13:30", ["pat@acme.example"])  # moved later with no notification
+    async with relay(folder, lois_url, extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS}) as http:
+        await until(lambda: fake.calls_of("calendar events watch") and fake.calls_of("calendar events list"))
+        await asyncio.sleep(0.1)
+        g = (await health(http)).json()["sources"].get("calendar", {})
+        check("calendar: health shows the channel expiry and the upcoming client meetings",
+              g.get("watch_expires") == "2026-11-19T10:00:00Z" and g.get("upcoming") == 5 and g.get("configured") is True,
+              json.dumps(g))
+        watch = fake.calls_of("calendar events watch")[0][2]
+        check("calendar: the channel points at the public route with the token",
+              watch["address"] == f"https://relay.example.test/hooks/calendar/{CAL_SEGMENT}" and watch["token"] == CAL_TOKEN,
+              json.dumps(watch))
+
+        # The state file holds only id, title, end and link per meeting.
+        from hook_relay.state import State
+        st = State(folder / "state")
+        records = [json.loads(v) for v in st.items("calendar:meeting:").values()]
+        st.close()
+        raw = b"".join(f.read_bytes() for f in (folder / "state").iterdir()).decode(errors="replace")
+        check("calendar: the state holds only id, title, end and link per meeting",
+              len(records) == 5 and all(set(r) == {"id", "title", "end", "link"} for r in records)
+              and not any(x in raw for x in ("pat@acme.example", "Okapi-6127", "Tapir-5521", "Ovi Owner")),
+              json.dumps(records))
+
+        clock.t = at("09:04")
+        await asyncio.sleep(0.3)
+        check("calendar: nothing fires before the end plus the delay", cal_ids(lois) == [], str(cal_ids(lois)))
+        clock.t = at("09:05")
+        await until(lambda: "calendar-e1-2026-11-12T09:00:00Z" in cal_ids(lois))
+        got = {b["event_id"]: b for b in bodies(lois, "calendar")}
+        check("calendar: a meeting with a client attendee forwards one meeting_ended with the nine fields as mapped",
+              got.get("calendar-e1-2026-11-12T09:00:00Z") == {
+                  "source": "calendar", "kind": "meeting_ended", "occurred_at": "2026-11-12T09:00:00Z",
+                  "project_hint": "acme.example", "title": "Weekly call", "summary": "Ended 09:00 UTC, 2 attendees",
+                  "url": "https://www.google.com/calendar/event?eid=e1", "actor": "Ovi Owner",
+                  "event_id": "calendar-e1-2026-11-12T09:00:00Z",
+              }, json.dumps(got.get("calendar-e1-2026-11-12T09:00:00Z")))
+
+        # e6 moves one hour later and e7 is cancelled; a notification tells the relay.
+        fake.move("e6", "12:00", "12:30")
+        fake.events["e7"]["status"] = "cancelled"
+        lists = len(fake.calls_of("calendar events list"))
+        r = await http.post(f"/calendar/{CAL_SEGMENT}", headers={"X-Goog-Channel-Token": CAL_TOKEN,
+                                                                "X-Goog-Resource-State": "exists"})
+        check("calendar: a notification answers 200", r.status_code == 200, str(r.status_code))
+        await until(lambda: len(fake.calls_of("calendar events list")) > lists)
+        await asyncio.sleep(0.1)
+
+        # Wrong segment or token: 404 or 401, and nothing is read.
+        lists = len(fake.calls_of("calendar events list"))
+        r1 = await http.post("/calendar/not-the-segment", headers={"X-Goog-Channel-Token": CAL_TOKEN})
+        r2 = await http.post(f"/calendar/{CAL_SEGMENT}", headers={"X-Goog-Channel-Token": "wrong"})
+        r3 = await http.post(f"/calendar/{CAL_SEGMENT}")
+        await asyncio.sleep(0.2)
+        check("calendar: a wrong segment answers 404, a wrong or missing token 401, and nothing changes",
+              (r1.status_code, r2.status_code, r3.status_code) == (404, 401, 401)
+              and len(fake.calls_of("calendar events list")) == lists,
+              f"{r1.status_code} {r2.status_code} {r3.status_code}")
+
+        clock.t = at("09:20")
+        await until(lambda: "calendar-e2-2026-11-12T09:15:00Z" in cal_ids(lois))
+        b2 = got = {b["event_id"]: b for b in bodies(lois, "calendar")}.get("calendar-e2-2026-11-12T09:15:00Z", {})
+        check("calendar: a meeting with a project name in its title forwards one too",
+              b2.get("project_hint") == "Beacon Rebuild" and b2.get("kind") == "meeting_ended", json.dumps(b2))
+
+        clock.t = at("09:40")  # past e6's old end and e7's end
+        await asyncio.sleep(0.3)
+        check("calendar: a moved meeting does not fire at its old end; a cancelled one does not fire",
+              not any(i.startswith(("calendar-e6-", "calendar-e7-")) for i in cal_ids(lois)), str(cal_ids(lois)))
+        clock.t = at("10:35")
+        await until(lambda: "calendar-e6-2026-11-12T10:30:00Z" in cal_ids(lois))
+
+        # e8 moves later with no notification: the timer reads it again at its old end and waits.
+        fake.move("e8", "14:00", "14:30")
+        clock.t = at("11:40")
+        await until(lambda: log_has("meeting moved source=calendar", "calendar-e8-"))
+        await asyncio.sleep(0.2)
+        check("calendar: a move no notification told is seen when the meeting is read again",
+              not any(i.startswith("calendar-e8-") for i in cal_ids(lois)))
+        clock.t = at("12:35")
+        await until(lambda: "calendar-e8-2026-11-12T12:30:00Z" in cal_ids(lois))
+        await asyncio.sleep(0.3)
+        ids = cal_ids(lois)
+        check("calendar: each moved meeting fires once, at its new end",
+              ids.count("calendar-e6-2026-11-12T10:30:00Z") == 1 and ids.count("calendar-e8-2026-11-12T12:30:00Z") == 1,
+              str(ids))
+        check("calendar: a meeting with neither, an all-day event and a cancelled meeting forward nothing",
+              not any(i.startswith(("calendar-e3-", "calendar-e4-", "calendar-e5-", "calendar-e7-")) for i in ids)
+              and len(ids) == 4, str(ids))
+        forwarded = json.dumps(bodies(lois, "calendar"))
+        check("calendar: no description, location or attendee address in the forwarded events",
+              not any(x in forwarded for x in ("Okapi-6127", "Tapir-5521", "pat@acme.example")))
+
+
+async def calendar_restart_checks(tmp: Path, lois, lois_url: str, clock: Clock):
+    folder = tmp / "calendar-restart"
+    folder.mkdir()
+    lois.got.clear()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    fake.add("r1", "16:30", "17:00", ["pat@acme.example"])  # ends 15:00 UTC
+    clock.t = at("14:00")
+    args = dict(extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS})
+    async with relay(folder, lois_url, **args) as http:
+        await until(lambda: fake.calls_of("calendar events list"))
+        await asyncio.sleep(0.1)
+    clock.t = at("15:30")  # the relay was down across the end
+    async with relay(folder, lois_url, **args) as http:
+        await until(lambda: "calendar-r1-2026-11-12T15:00:00Z" in cal_ids(lois))
+        await asyncio.sleep(0.2)
+    async with relay(folder, lois_url, **args) as http:
+        await asyncio.sleep(0.3)
+        g = (await health(http)).json()["sources"]["calendar"]
+    check("calendar: after a restart across a meeting's end it fires once, not twice",
+          cal_ids(lois) == ["calendar-r1-2026-11-12T15:00:00Z"] and g.get("upcoming") == 0, str(cal_ids(lois)))
+
+    # Moved earlier while the relay was down, and already ended at the restart: the list no
+    # longer has it (it ends before now), so it is read again, and fires once at its new end.
+    folder = tmp / "calendar-moved-earlier"
+    folder.mkdir()
+    lois.got.clear()
+    fake.events.clear()
+    fake.add("r2", "18:30", "19:00", ["pat@acme.example"])  # ends 17:00 UTC
+    clock.t = at("14:00")
+    lists = len(fake.calls_of("calendar events list"))
+    async with relay(folder, lois_url, **args):
+        await until(lambda: len(fake.calls_of("calendar events list")) > lists)
+        await asyncio.sleep(0.1)
+    from hook_relay.state import State
+    st = State(folder / "state")
+    stored_first = list(st.items("calendar:meeting:"))
+    st.close()
+    check("calendar: (setup) the meeting is stored before the restart", stored_first == ["calendar:meeting:r2"], str(stored_first))
+    fake.move("r2", "16:30", "17:00")  # now ends 15:00 UTC
+    fake.fail_next["calendar events get"] = 1  # the first read again fails: the sync must be retried
+    clock.t = at("16:00")
+    async with relay(folder, lois_url, **args):
+        await until(lambda: "calendar-r2-2026-11-12T15:00:00Z" in cal_ids(lois))
+        await asyncio.sleep(0.2)
+    check("calendar: a meeting moved earlier while the relay was down fires once at its new end",
+          cal_ids(lois) == ["calendar-r2-2026-11-12T15:00:00Z"], str(cal_ids(lois)))
+    check("calendar: a failed read again keeps the sync due and the retry reads it",
+          log_has("meeting not read source=calendar event_id=r2"), "no failed read logged")
+
+
+async def calendar_switch_checks(tmp: Path, lois, lois_url: str, clock: Clock):
+    # Switched off: nothing is called at all.
+    folder = tmp / "calendar-off"
+    folder.mkdir()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    fake.add("o1", "10:30", "11:00", ["pat@acme.example"])
+    async with relay(folder, lois_url, extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS | {"enabled": False}}) as http:
+        await asyncio.sleep(0.3)
+        r = await http.post(f"/calendar/{CAL_SEGMENT}", headers={"X-Goog-Channel-Token": CAL_TOKEN})
+        await asyncio.sleep(0.1)
+        g = (await health(http)).json()["sources"]["calendar"]
+    check("calendar: switched off, nothing is called and health says so",
+          fake.calls == [] and r.status_code == 404 and g.get("watch") == "not switched on" and g.get("configured") is False,
+          f"{len(fake.calls)} calls, {r.status_code}, {json.dumps(g)}")
+
+    # The renewal opens a new channel and stops the old one.
+    folder = tmp / "calendar-renew"
+    folder.mkdir()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    async with relay(folder, lois_url, extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS | {"renew_seconds": 0.3}}):
+        await until(lambda: fake.calls_of("calendar channels stop"))
+    watches, stops = fake.calls_of("calendar events watch"), fake.calls_of("calendar channels stop")
+    check("calendar: each renewal opens a new channel and stops the previous one",
+          len(watches) >= 2 and stops[0][2] == {"id": watches[0][2]["id"], "resourceId": "res-1"}, str(stops[:1]))
+
+    # A failed sync is tried again without a new notification; a failed renewal soon, not a day later.
+    folder = tmp / "calendar-retry"
+    folder.mkdir()
+    fake = FakeCalendar()
+    calendar.call_google = fake.call
+    fake.add("t1", "18:30", "19:00", ["pat@acme.example"])
+    fake.fail_next = {"calendar events list": 1, "calendar events watch": 1}
+    clock.t = at("14:00")
+    async with relay(folder, lois_url, extra_env=cal_env(lois_url), tables={"calendar": CAL_SETTINGS}) as http:
+        await until(lambda: len(fake.calls_of("calendar events list")) >= 2 and len(fake.calls_of("calendar events watch")) >= 2)
+        await asyncio.sleep(0.1)
+        g = (await health(http)).json()["sources"]["calendar"]
+    check("calendar: a failed sync is retried without a notification",
+          log_has("sync failed source=calendar") and g.get("upcoming") == 1, json.dumps(g))
+    check("calendar: a failed renewal is retried soon and then stores the expiry",
+          g.get("watch") == "active" and g.get("watch_expires") == "2026-11-19T10:00:00Z", json.dumps(g))
+
+    # A bad setting stops create_app itself, not only the service's entry point.
+    bad = tmp / "bad-calendar-app.toml"
+    bad.write_text("[calendar]\ntick_seconds = 0\n")
+    try:
+        create_app(Settings.load({"HOOK_RELAY_CONFIG": str(bad)}))
+        refused = False
+    except ValueError:
+        refused = True
+    check("calendar: create_app refuses a bad Calendar setting", refused)
+
+    # Settings that cannot work stop the start.
+    for key, value in (("enabled", '"yes"'), ("clients", "[1]"), ("delay_minutes", "-1"), ("tick_seconds", "0"),
+                       ("renew_seconds", "864000")):
+        bad = tmp / f"bad-calendar-{key}.toml"
+        bad.write_text(f"[calendar]\n{key} = {value}\n")
+        try:
+            calendar.configured(Settings.load({"HOOK_RELAY_CONFIG": str(bad)}))
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"calendar: setting {key} = {value} is refused", refused)
 
 
 # --- Signed sources (GitHub, Vercel, Stripe) --------------------------------------------------

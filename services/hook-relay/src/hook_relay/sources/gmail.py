@@ -17,12 +17,9 @@ which runs the gws CLI; the checks replace it with canned answers.
 import asyncio
 import base64
 import binascii
-import contextlib
 import hmac
 import json
 import logging
-import os
-import signal
 from datetime import UTC, datetime
 from email.utils import parseaddr, parsedate_to_datetime
 
@@ -30,13 +27,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from .. import gws
 from ..forward import now_iso
+from ..gws import GwsError
 from ..settings import seconds
 
 NAME = "gmail"
 ROUTINE = "GMAIL"
 DEFAULT_RENEW_SECONDS = 86400.0
-GWS_TIMEOUT_SECONDS = 60.0
 MAX_RENEW_SECONDS = 6 * 86400.0  # Google ends a watch after 7 days
 MAX_PUSH_BYTES = 64 * 1024  # a Pub/Sub push envelope is well under 1 KB
 # A sync that fails on a passing error is tried again after these waits, without a new push
@@ -44,10 +42,6 @@ MAX_PUSH_BYTES = 64 * 1024  # a Pub/Sub push envelope is well under 1 KB
 RETRY_DELAYS = (60.0, 300.0, 900.0)
 
 log = logging.getLogger("hook-relay")
-
-
-class GwsError(Exception):
-    """A gws call failed. The text is the HTTP code or a short reason, never the answer's content."""
 
 
 def options(settings) -> dict:
@@ -76,45 +70,8 @@ async def read_limited(request: Request, limit: int) -> bytes | None:
 
 
 async def call_gws(settings, args: list[str], params: dict, body: dict | None = None) -> dict:
-    """Run gws with JSON params (and body) and return its JSON answer. The one way to Google."""
-    cmd = [str(options(settings).get("gws_path", "gws")), *args, "--params", json.dumps(params)]
-    if body is not None:
-        cmd += ["--json", json.dumps(body)]
-    try:
-        # Its own process group, so a kill reaches anything gws started that holds the pipes too.
-        proc = await asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True
-        )
-    except OSError as e:
-        raise GwsError(f"cannot run gws: {type(e).__name__}") from None
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=GWS_TIMEOUT_SECONDS)
-    except (TimeoutError, asyncio.CancelledError) as e:
-        # Never leave gws running: kill its whole group, also when the relay stops mid-call. With
-        # every writer gone the pipes end at once, so draining them and reaping gws cannot hang.
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        await asyncio.shield(proc.communicate())
-        if isinstance(e, asyncio.CancelledError):
-            raise
-        raise GwsError("timeout") from None
-    if proc.returncode != 0:
-        raise GwsError(error_code(out) or error_code(err) or f"exit {proc.returncode}")
-    try:
-        return json.loads(out)
-    except ValueError:
-        raise GwsError("answer is not JSON") from None
-
-
-def error_code(text: bytes) -> str | None:
-    """The code of a Google error answer ({"error": {"code": 404, ...}}), if the text is one."""
-    try:
-        error = json.loads(text).get("error")
-    except (ValueError, AttributeError):
-        return None
-    if isinstance(error, dict) and error.get("code"):
-        return str(error["code"])
-    return None
+    """Run gws for Gmail and return its JSON answer. The one way to Google; the checks replace it."""
+    return await gws.run(str(options(settings).get("gws_path", "gws")), args, params, body)
 
 
 # --- Push ---------------------------------------------------------------------------------
