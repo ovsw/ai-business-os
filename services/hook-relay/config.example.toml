@@ -1,0 +1,22 @@
+# Example of ~/.config/ovs/hook-relay.toml. Made-up values; the real file stays outside git
+# because later sources name clients here (project ids, repositories, sites, folders, people).
+# Every setting is optional; the values below are the defaults unless marked "example".
+
+[relay]
+# Public address of the relay under the Tailscale Funnel path (example). The Funnel strips the
+# path prefix, so the app serves from "/"; this is only for parts that print or register a URL.
+public_base_url = "https://forge.example.ts.net/hooks"
+# Seen event ids, the lost list and last times per source (one SQLite file).
+state_dir = "~/.local/state/hook-relay"
+# Wait after every forward before the next one leaves, so two Lois runs never overlap.
+forward_gap_seconds = 120
+# Retries after a failed forward: first delay, doubling up to the max, for the whole window.
+retry_first_delay_seconds = 60
+retry_max_delay_seconds = 900
+retry_window_seconds = 3600
+# How long an event_id counts as seen.
+dedupe_window_seconds = 86400
+
+# Each later source reads its own table here, for example:
+# [basecamp]
+# projects = [11111111, 22222222]

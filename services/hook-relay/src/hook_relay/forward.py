@@ -1,0 +1,148 @@
+"""Forwarding: the one path every source's events take to Lois.
+
+submit() is called by a source with an event in the outbound shape (the nine FIELDS). It
+drops events whose routine is not configured and event ids seen in the last day, then puts
+the event on one queue. One worker sends from that queue, in the order received, with a gap
+after every send, so two runs of Lois never edit the same gauge note at once. A failed send
+is retried with growing delay, through the same queue, until the retry window ends; then the
+event goes on the lost list.
+
+The log gets one line per step and never a payload, a title, a summary or a key.
+"""
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import httpx
+
+from .settings import Settings
+from .state import State
+
+FIELDS = ("source", "kind", "occurred_at", "project_hint", "title", "summary", "url", "actor", "event_id")
+
+log = logging.getLogger("hook-relay")
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+@dataclass
+class Job:
+    source: str
+    routine: str
+    event: dict
+    first_try: float = field(default_factory=time.monotonic)
+    tries: int = 0
+
+
+class Forwarder:
+    def __init__(self, settings: Settings, state: State, routines: dict[str, str]):
+        self.settings = settings
+        self.state = state
+        self.routines = routines  # source name -> routine name
+        self.queue: asyncio.Queue[Job] = asyncio.Queue()
+        self.pending: set[str] = set()  # event ids accepted and not yet forwarded or lost
+        self.tasks: set[asyncio.Task] = set()
+        self.http: httpx.AsyncClient | None = None
+        self.worker: asyncio.Task | None = None
+
+    async def start(self) -> None:
+        self.http = httpx.AsyncClient(timeout=30)
+        self.worker = asyncio.create_task(self._work())
+
+    async def stop(self) -> None:
+        for task in [self.worker, *self.tasks]:
+            if task:
+                task.cancel()
+        await asyncio.gather(*(t for t in [self.worker, *self.tasks] if t), return_exceptions=True)
+        if self.http:
+            await self.http.aclose()
+
+    @property
+    def waiting(self) -> int:
+        return len(self.pending)
+
+    def submit(self, source: str, event: dict) -> tuple[bool, str]:
+        """Accept an event for forwarding. Returns (queued, reason when dropped).
+
+        Synchronous on purpose: the order of calls is the order of the queue.
+        """
+        event = {k: event.get(k) for k in FIELDS}
+        event_id = event["event_id"]
+        log.info("received source=%s kind=%s event_id=%s", source, event["kind"], event_id)
+        self.state.touch(source, "last_received", now_iso())
+        routine = self.routines[source]
+        if self.settings.routine(routine) is None:
+            return self.drop(source, "not configured", event_id)
+        if event_id in self.pending or self.state.seen(event_id, self.settings.dedupe_window_seconds):
+            return self.drop(source, "duplicate", event_id)
+        self.pending.add(event_id)
+        self.queue.put_nowait(Job(source, routine, event))
+        return True, ""
+
+    def drop(self, source: str, reason: str, event_id: str | None = None) -> tuple[bool, str]:
+        log.info("dropped source=%s event_id=%s reason=%s", source, event_id or "-", reason)
+        return False, reason
+
+    async def _work(self) -> None:
+        next_send = 0.0
+        while True:
+            job = await self.queue.get()
+            await asyncio.sleep(max(0.0, next_send - time.monotonic()))
+            try:
+                await self._send(job)
+            except Exception:  # never let one event stop the worker
+                log.exception("error source=%s event_id=%s", job.source, job.event["event_id"])
+                self._finish(job)
+            next_send = time.monotonic() + self.settings.forward_gap_seconds
+
+    async def _send(self, job: Job) -> None:
+        job.tries += 1
+        event_id = job.event["event_id"]
+        target = self.settings.routine(job.routine)
+        if target is None:  # the routine was configured at submit; keep the rule simple
+            self.drop(job.source, "not configured", event_id)
+            self._finish(job)
+            return
+        url, key = target
+        try:
+            r = await self.http.post(url, json=job.event, headers={"Authorization": f"Bearer {key}"})
+            failure = None if r.is_success else f"status {r.status_code}"
+        except httpx.HTTPError as e:
+            r, failure = None, type(e).__name__
+        if failure is None:
+            try:
+                run = r.json().get("runUuid") or "-"
+            except (ValueError, AttributeError):
+                run = "-"
+            log.info("forwarded source=%s event_id=%s runUuid=%s", job.source, event_id, run)
+            self.state.mark_seen(event_id, self.settings.dedupe_window_seconds)
+            self.state.touch(job.source, "last_forwarded", now_iso())
+            self._finish(job)
+            return
+        s = self.settings
+        delay = min(s.retry_first_delay_seconds * 2 ** (job.tries - 1), s.retry_max_delay_seconds)
+        if time.monotonic() - job.first_try + delay > s.retry_window_seconds:
+            log.warning("lost source=%s event_id=%s tries=%d reason=%s", job.source, event_id, job.tries, failure)
+            self.state.add_lost(job.source, job.event, failure, now_iso())
+            # Seen, so a late copy does not reach Lois twice; the catch-up reads the lost list.
+            self.state.mark_seen(event_id, s.dedupe_window_seconds)
+            self._finish(job)
+            return
+        log.warning(
+            "retry source=%s event_id=%s try=%d in=%gs reason=%s", job.source, event_id, job.tries, delay, failure
+        )
+        task = asyncio.create_task(self._requeue(job, delay))
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def _requeue(self, job: Job, delay: float) -> None:
+        await asyncio.sleep(delay)
+        self.queue.put_nowait(job)
+
+    def _finish(self, job: Job) -> None:
+        self.pending.discard(job.event["event_id"])

@@ -1,0 +1,64 @@
+"""State that survives a restart: seen event ids, the lost list, last times per source.
+
+One SQLite file, relay.sqlite, in the state folder. Waiting and retrying forwards are not
+stored: a restart may lose them, and the Daily catch-up covers that gap.
+"""
+
+import sqlite3
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS seen (event_id TEXT PRIMARY KEY, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS lost (
+    event_id TEXT NOT NULL, source TEXT NOT NULL, kind TEXT, occurred_at TEXT, url TEXT,
+    reason TEXT NOT NULL, lost_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS source_times (
+    source TEXT PRIMARY KEY, last_received TEXT, last_forwarded TEXT
+);
+"""
+
+
+class State:
+    def __init__(self, folder: Path):
+        folder.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(folder / "relay.sqlite", isolation_level=None)
+        self.db.executescript(SCHEMA)
+
+    def close(self) -> None:
+        self.db.close()
+
+    def seen(self, event_id: str, window: float) -> bool:
+        row = self.db.execute("SELECT at FROM seen WHERE event_id = ?", (event_id,)).fetchone()
+        return row is not None and row[0] > time.time() - window
+
+    def mark_seen(self, event_id: str, window: float) -> None:
+        now = time.time()
+        self.db.execute("DELETE FROM seen WHERE at <= ?", (now - window,))
+        self.db.execute("INSERT OR REPLACE INTO seen (event_id, at) VALUES (?, ?)", (event_id, now))
+
+    def add_lost(self, source: str, event: dict, reason: str, lost_at: str) -> None:
+        self.db.execute(
+            "INSERT INTO lost (event_id, source, kind, occurred_at, url, reason, lost_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (event["event_id"], source, event.get("kind"), event.get("occurred_at"), event.get("url"), reason, lost_at),
+        )
+
+    def lost(self) -> list[dict]:
+        cols = ("event_id", "source", "kind", "occurred_at", "url", "reason", "lost_at")
+        rows = self.db.execute(f"SELECT {', '.join(cols)} FROM lost ORDER BY rowid").fetchall()
+        return [dict(zip(cols, row)) for row in rows]
+
+    def touch(self, source: str, column: str, at: str) -> None:
+        assert column in ("last_received", "last_forwarded")
+        self.db.execute(
+            f"INSERT INTO source_times (source, {column}) VALUES (?, ?) "
+            f"ON CONFLICT(source) DO UPDATE SET {column} = excluded.{column}",
+            (source, at),
+        )
+
+    def times(self, source: str) -> dict:
+        row = self.db.execute(
+            "SELECT last_received, last_forwarded FROM source_times WHERE source = ?", (source,)
+        ).fetchone()
+        return {"last_received": row[0] if row else None, "last_forwarded": row[1] if row else None}
