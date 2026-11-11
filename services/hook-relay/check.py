@@ -648,7 +648,8 @@ def bodies(lois, source) -> list[dict]:
 
 
 async def gmail_checks(tmp: Path, lois, lois_url: str):
-    real = gmail.call_gws
+    real, real_delays = gmail.call_gws, gmail.RETRY_DELAYS
+    gmail.RETRY_DELAYS = (0.4,)
     folder = tmp / "gmail"
     folder.mkdir()
     lois.got.clear()
@@ -718,17 +719,17 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             check("gmail: the same push delivered twice forwards once", lois.ids().count("gmail-m5") == 1,
                   str(lois.ids().count("gmail-m5")))
 
-            # A passing read failure keeps the cursor; the next push reads the message.
+            # A passing read failure keeps the cursor, and the sync is retried without a new push.
             fake.fail_get["m6"] = "429"
             hid = fake.add("m6", "t6", ["INBOX", "CATEGORY_PERSONAL"], "Third Client <y@gamma.example>")
             await send(hid)
             await until(lambda: log_has("message get failed", "event_id=gmail-m6"))
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.1)
             check("gmail: a passing read failure forwards nothing yet", "gmail-m6" not in lois.ids())
-            await send(hid)
             await until(lambda: "gmail-m6" in lois.ids())
             await asyncio.sleep(0.2)
-            check("gmail: the next push reads it and forwards it once", lois.ids().count("gmail-m6") == 1,
+            check("gmail: the retry reads it without a new push and forwards it once",
+                  lois.ids().count("gmail-m6") == 1 and log_has("sync retry source=gmail"),
                   str(lois.ids().count("gmail-m6")))
 
             # An expired cursor: start again from the push, and health shows the gap.
@@ -740,6 +741,8 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
 
             r = await http.post("/gmail/not-the-segment", json=push(hid))
             check("gmail: a wrong segment answers 404", r.status_code == 404, str(r.status_code))
+            r = await http.post(f"/gmail/{GMAIL_SEGMENT}", content=b"x" * (gmail.MAX_PUSH_BYTES + 1))
+            check("gmail: a push body over the limit answers 413", r.status_code == 413, str(r.status_code))
             r = await http.post(f"/gmail/{GMAIL_SEGMENT}", json={"message": {"data": "not base64!"}})
             check("gmail: a push that is not a Gmail push answers 400", r.status_code == 400, str(r.status_code))
 
@@ -761,8 +764,33 @@ async def gmail_checks(tmp: Path, lois, lois_url: str):
             check("gmail: with no topic, nothing is called", fake.calls == [], str(fake.calls))
             check("gmail: with no topic, health says watch not configured",
                   g.get("watch") == "watch not configured", json.dumps(g))
+
+        # A stored expiry in the past shows as expired, not active (health read directly: no renewal runs).
+        from types import SimpleNamespace
+
+        from hook_relay.state import State
+        st = State(tmp / "gmail-expired")
+        st.put("gmail:watch_expires", "2020-01-01T00:00:00Z")
+        settings = Settings.load({"HOOK_RELAY_CONFIG": str(tmp / "none.toml"), "HOOK_RELAY_GMAIL_TOPIC": GMAIL_TOPIC})
+        g = gmail.health(SimpleNamespace(settings=settings, state=st))
+        st.close()
+        check("gmail: a watch past its expiry shows as expired", g.get("watch") == "expired", json.dumps(g))
     finally:
-        gmail.call_gws = real
+        gmail.call_gws, gmail.RETRY_DELAYS = real, real_delays
+
+    # Interval settings that cannot work stop the start.
+    for table, key, value in (("gmail", "watch_renew_seconds", '"daily"'), ("gmail", "watch_renew_seconds", "0"),
+                              ("gmail", "watch_renew_seconds", "864000"), ("telegram", "poll_seconds", "-1"),
+                              ("telegram", "folders", '["two"]')):
+        bad = tmp / f"bad-{table}-{key}.toml"
+        bad.write_text(f"[{table}]\n{key} = {value}\n")
+        source = gmail if table == "gmail" else telegram
+        try:
+            source.configured(Settings.load({"HOOK_RELAY_CONFIG": str(bad)}))
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"{table}: setting {key} = {value} is refused", refused)
 
 
 ACME = -1001234567890  # a supergroup: messages have links

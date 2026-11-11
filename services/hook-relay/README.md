@@ -83,13 +83,15 @@ Ovi fills both lists when the sources go live. A list that is not a list of stri
 | Setting (`[gmail]`) | Default | What |
 | --- | --- | --- |
 | `gws_path` | `gws` | The gws binary. Give an absolute path: `run.sh` passes only `PATH=/usr/bin:/bin`. The native binary under `@googleworkspace/cli/bin/gws` needs no node. |
-| `watch_renew_seconds` | 86400 | How often `users.watch` is renewed while the topic is set; at most 6 days (a watch ends after 7). |
+| `watch_renew_seconds` | 86400 | How often `users.watch` is renewed while the topic is set: above 0 and at most 6 days (a watch ends after 7). |
 
 | Setting (`[telegram]`) | Default | What |
 | --- | --- | --- |
 | `folders` | none | Telegram folder ids to poll. Empty means the poller does nothing. Each must be one the gateway allows (2, 3, 6, 7, 8, 9 on 2026-11-10). |
 | `gateway_url` | `http://127.0.0.1:8766/mcp` | The read-only Telegram gateway. |
-| `poll_seconds` | 60 | How often the chats are polled. |
+| `poll_seconds` | 60 | How often the chats are polled (above 0). |
+
+A Gmail or Telegram setting that cannot work (an interval that is not a number above 0, or past 6 days for the watch; folders that are not whole numbers) stops the relay from starting.
 
 Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `HOOK_RELAY_PORT` (8767), and `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` so gws reaches the keyring that holds its key.
 
@@ -97,12 +99,12 @@ Environment, set by `run.sh`: `HOOK_RELAY_CONFIG` (path of the settings file), `
 
 Both kinds tell Lois something: `message_received` (a client wrote) and `ovi_replied` (Ovi answered, so Lois can record his real reply in the Calibration table).
 
-- **`POST /gmail/<segment>`** takes the push of the Pub/Sub subscription of Ovi's Gmail watch: a JSON envelope whose `message.data` is Base64URL JSON with `emailAddress` and `historyId`. A wrong segment answers 404, a body that is not such a push 400; a valid push answers 200 at once and is read afterwards, one push at a time.
+- **`POST /gmail/<segment>`** takes the push of the Pub/Sub subscription of Ovi's Gmail watch: a JSON envelope whose `message.data` is Base64URL JSON with `emailAddress` and `historyId`. A wrong segment answers 404, a body over 64 KB 413 (nothing more is read), a body that is not such a push 400; a valid push answers 200 at once and is read afterwards, one push at a time. A sync that fails on a passing error is tried again after 1, 5 and 15 minutes without a new push, since Pub/Sub will not resend a push it got a 200 for.
 - **Reading:** the history since the stored `historyId` (only added messages), then each new message with metadata only: labels, thread id, From, Subject, Date. Every Google call goes through `call_gws()`, which runs gws with `--params` and `--json`. A push at or below the cursor reads nothing. With no cursor yet, the push sets it and forwards nothing (old mail never floods Lois); the watch renewal also sets it. If Google says the cursor is too old (404), it restarts from the push and health shows `history_gap` for the Daily catch-up. A message deleted since (404) is skipped; any other read failure keeps the cursor, so the next push reads those messages again.
 - **Filter:** labels `INBOX` and `CATEGORY_PERSONAL` without `SENT` is `message_received`, and its thread is remembered with the sender's domain. `SENT` in a remembered thread is `ovi_replied`. Everything else is dropped, with its labels as the reason in the log (Promotions, Updates, Social and Forums never reach Lois; nor does a sent message in a thread no client started).
 - **Event:** `source` gmail, `title` the subject, `summary` "From <sender name>", `url` the Gmail link to the thread, `actor` the sender, `project_hint` the sender's domain (for `ovi_replied`, the client's domain remembered with the thread, since the sender is Ovi), `occurred_at` Gmail's received time, `event_id` `gmail-<message id>`.
 - **Stored:** the cursor, the account's address (for the link), remembered thread ids with a domain, the watch expiry. Never a body or a snippet.
-- **Watch renewal:** at start and every `watch_renew_seconds`, while `HOOK_RELAY_GMAIL_TOPIC` is set, `users.watch` for that topic on the labels `INBOX` and `SENT`, and the expiry is stored. Health shows `watch` ("active", "renewal failed", or "watch not configured" with the topic empty, when nothing is called) and `watch_expires`.
+- **Watch renewal:** at start and every `watch_renew_seconds`, while `HOOK_RELAY_GMAIL_TOPIC` is set, `users.watch` for that topic on the labels `INBOX` and `SENT`, and the expiry is stored. Health shows `watch` ("active", "expired" once the stored expiry has passed, "renewal failed", or "watch not configured" with the topic empty, when nothing is called) and `watch_expires`.
 
 ## Telegram
 

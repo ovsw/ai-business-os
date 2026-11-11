@@ -18,6 +18,7 @@ import re
 from datetime import UTC, datetime
 
 from ..forward import now_iso
+from ..settings import seconds
 
 NAME = "telegram"
 ROUTINE = "TELEGRAM"
@@ -37,11 +38,22 @@ def options(settings) -> dict:
 
 
 def folders(settings) -> list[int]:
-    return [int(f) for f in options(settings).get("folders", [])]
+    """[telegram] folders, checked: a list of whole numbers. Anything else raises ValueError."""
+    value = options(settings).get("folders", [])
+    if not isinstance(value, list) or not all(isinstance(f, int) and not isinstance(f, bool) for f in value):
+        raise ValueError(f"[telegram] folders must be a list of folder ids (whole numbers), got {value!r}")
+    return value
+
+
+def poll_seconds(settings) -> float:
+    return seconds(settings, NAME, "poll_seconds", DEFAULT_POLL_SECONDS)
 
 
 def configured(settings) -> bool:
-    return bool(settings.secret("TELEGRAM_GATEWAY_TOKEN")) and bool(folders(settings))
+    """The gateway key and at least one folder. A bad [telegram] setting raises ValueError, which stops the start."""
+    poll_seconds(settings)
+    chosen = folders(settings)  # checked even without the key
+    return bool(settings.secret("TELEGRAM_GATEWAY_TOKEN")) and bool(chosen)
 
 
 def routes(relay) -> list:
@@ -83,8 +95,7 @@ def tasks(relay) -> list:
 
 
 async def poll_loop(relay) -> None:
-    every = float(options(relay.settings).get("poll_seconds", DEFAULT_POLL_SECONDS))
-    every = max(every, 0.05)  # never a busy loop
+    every = poll_seconds(relay.settings)
     while True:
         if configured(relay.settings):
             try:

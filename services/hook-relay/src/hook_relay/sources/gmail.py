@@ -31,12 +31,17 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from ..forward import now_iso
+from ..settings import seconds
 
 NAME = "gmail"
 ROUTINE = "GMAIL"
 DEFAULT_RENEW_SECONDS = 86400.0
 GWS_TIMEOUT_SECONDS = 60.0
 MAX_RENEW_SECONDS = 6 * 86400.0  # Google ends a watch after 7 days
+MAX_PUSH_BYTES = 64 * 1024  # a Pub/Sub push envelope is well under 1 KB
+# A sync that fails on a passing error is tried again after these waits, without a new push
+# (Pub/Sub took the 200 and will not send that notification again).
+RETRY_DELAYS = (60.0, 300.0, 900.0)
 
 log = logging.getLogger("hook-relay")
 
@@ -49,8 +54,25 @@ def options(settings) -> dict:
     return settings.sources.get(NAME, {})
 
 
+def renew_seconds(settings) -> float:
+    """[gmail] watch_renew_seconds, checked; at most 6 days, so the watch never lapses."""
+    return seconds(settings, NAME, "watch_renew_seconds", DEFAULT_RENEW_SECONDS, MAX_RENEW_SECONDS)
+
+
 def configured(settings) -> bool:
+    """The segment is set. A bad [gmail] setting raises ValueError, which stops the start."""
+    renew_seconds(settings)
     return bool(settings.secret("HOOK_RELAY_GMAIL_SEGMENT"))
+
+
+async def read_limited(request: Request, limit: int) -> bytes | None:
+    """The request body, or None once it passes `limit` bytes (nothing more is read)."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            return None
+    return bytes(body)
 
 
 async def call_gws(settings, args: list[str], params: dict, body: dict | None = None) -> dict:
@@ -117,7 +139,11 @@ def routes(relay) -> list[Route]:
         if not segment or not hmac.compare_digest(given.encode(), segment.encode()):
             relay.forwarder.drop(NAME, "wrong path segment")
             return JSONResponse({"error": "not found"}, status_code=404)
-        note, reason = parse_push(await request.body())
+        body = await read_limited(request, MAX_PUSH_BYTES)
+        if body is None:
+            relay.forwarder.drop(NAME, "invalid body: too large")
+            return JSONResponse({"error": "body too large"}, status_code=413)
+        note, reason = parse_push(body)
         if note is None:
             relay.forwarder.drop(NAME, f"invalid body: {reason}")
             return JSONResponse({"error": reason}, status_code=400)
@@ -129,14 +155,24 @@ def routes(relay) -> list[Route]:
 
 
 async def handle_push(relay, note: dict) -> None:
-    async with relay.lock(NAME):  # one push at a time: the cursor is read and moved by one reader
-        try:
-            await sync(relay, note)
-        except Exception:
-            log.exception("push failed source=%s historyId=%d", NAME, note["historyId"])
+    """Sync for one push; on a passing failure try again after each of RETRY_DELAYS."""
+    for attempt, delay in enumerate((0.0, *RETRY_DELAYS)):
+        await asyncio.sleep(delay)
+        async with relay.lock(NAME):  # one sync at a time: the cursor is read and moved by one reader
+            try:
+                done = await sync(relay, note)
+            except Exception:
+                log.exception("push failed source=%s historyId=%d", NAME, note["historyId"])
+                done = False
+        if done:
+            return
+        if attempt < len(RETRY_DELAYS):
+            log.info("sync retry source=%s historyId=%d in=%gs", NAME, note["historyId"], RETRY_DELAYS[attempt])
+    log.warning("sync given up source=%s historyId=%d; the next push reads it", NAME, note["historyId"])
 
 
-async def sync(relay, note: dict) -> None:
+async def sync(relay, note: dict) -> bool:
+    """Read what changed up to the push. False when a passing failure left the cursor where it was."""
     state, settings = relay.state, relay.settings
     if note["emailAddress"]:
         state.put("gmail:email", note["emailAddress"])
@@ -145,10 +181,10 @@ async def sync(relay, note: dict) -> None:
         # No watch answer stored a start yet: start here, so old mail never floods Lois.
         state.put("gmail:history_id", str(note["historyId"]))
         log.info("cursor set source=%s historyId=%d", NAME, note["historyId"])
-        return
+        return True
     if note["historyId"] <= int(cursor):
         log.info("push already read source=%s historyId=%d", NAME, note["historyId"])
-        return
+        return True
     message_ids, newest = [], int(cursor)
     page = None
     while True:
@@ -166,9 +202,9 @@ async def sync(relay, note: dict) -> None:
                 state.put("gmail:history_gap", f"history before {now_iso()} skipped (cursor {cursor} expired)")
                 state.put("gmail:history_id", str(note["historyId"]))
                 log.warning("cursor too old source=%s reset to historyId=%d", NAME, note["historyId"])
-            else:
-                log.warning("history list failed source=%s reason=%s", NAME, e)
-            return
+                return True
+            log.warning("history list failed source=%s reason=%s", NAME, e)
+            return False
         for record in answer.get("history", []):
             for added in record.get("messagesAdded", []):
                 mid = (added.get("message") or {}).get("id")
@@ -192,9 +228,10 @@ async def sync(relay, note: dict) -> None:
             # Anything else may pass: keep the cursor, so the next push reads these messages again.
             # Messages already submitted are not sent twice (forwarding drops seen event ids).
             log.warning("message get failed source=%s event_id=gmail-%s reason=%s; cursor kept", NAME, mid, e)
-            return
+            return False
         consider(relay, message)
     state.put("gmail:history_id", str(max(newest, note["historyId"])))
+    return True
 
 
 # --- Filter and event ---------------------------------------------------------------------
@@ -266,8 +303,7 @@ def tasks(relay) -> list:
 
 
 async def renew_loop(relay) -> None:
-    every = float(options(relay.settings).get("watch_renew_seconds", DEFAULT_RENEW_SECONDS))
-    every = min(max(every, 0.05), MAX_RENEW_SECONDS)  # never a busy loop, never past the watch's 7 days
+    every = renew_seconds(relay.settings)
     while True:
         try:
             await renew(relay)
@@ -306,5 +342,12 @@ def health(relay) -> dict:
         return {"watch": "watch not configured", "watch_expires": None, **gap}
     expires = relay.state.get("gmail:watch_expires")
     error = relay.state.get("gmail:watch_error") or None
-    return {"watch": "renewal failed" if error else ("active" if expires else "not renewed yet"),
-            "watch_expires": expires, "watch_error": error, **gap}
+    if error:
+        watch = "renewal failed"
+    elif not expires:
+        watch = "not renewed yet"
+    elif datetime.fromisoformat(expires) <= datetime.now(UTC):
+        watch = "expired"  # notifications have stopped
+    else:
+        watch = "active"
+    return {"watch": watch, "watch_expires": expires, "watch_error": error, **gap}
