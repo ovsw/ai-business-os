@@ -28,6 +28,8 @@ class Settings:
     retry_max_delay_seconds: float = 900.0
     retry_window_seconds: float = 3600.0
     dedupe_window_seconds: float = 86400.0
+    # A source that merges bursts sends one event for this many (or more) waiting events of one project.
+    burst_min: int = 3
     # Per-source tables of the TOML file ([basecamp], [github], ...), for the source modules.
     sources: Mapping[str, Mapping] = field(default_factory=dict)
 
@@ -47,6 +49,11 @@ class Settings:
         ):
             if name in relay:
                 kwargs[name] = float(relay[name])
+        if "burst_min" in relay:
+            burst_min = relay["burst_min"]
+            if isinstance(burst_min, bool) or not isinstance(burst_min, int) or burst_min < 2:
+                raise ValueError(f"{path}: [relay] burst_min must be a whole number, 2 or more")
+            kwargs["burst_min"] = burst_min
         if "public_base_url" in relay:
             kwargs["public_base_url"] = str(relay["public_base_url"]).rstrip("/")
         if "state_dir" in relay:

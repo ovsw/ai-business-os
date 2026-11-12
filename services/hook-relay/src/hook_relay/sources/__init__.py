@@ -8,6 +8,8 @@ A source module defines:
 and may define:
   tasks(relay) -> list[coroutine]   background work started with the relay and stopped with it (pollers, renewals)
   health(relay) -> dict             extra fields for its entry on the health endpoint
+  mergeable(event) -> bool          this event may be merged with others of its project (see forward.py, bursts)
+  merged(events) -> dict            the one event that stands for a burst of mergeable events of one project
 """
 
 from . import basecamp, calendar, generic, github, gmail, stripe, telegram, vercel

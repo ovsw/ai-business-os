@@ -21,6 +21,10 @@ Settings, table [basecamp] of the settings file:
   clark_person_id   Basecamp person id of Clark
   dropped_endings   kind endings to drop (default "_subscribers_changed", "_copied")
 
+Bursts: structure events (to-dos, to-do lists, cards, anything moved in) of one project that
+wait together are merged into one event of kind "many_changes" (see forward.py). Comments,
+messages, files and schedule entries are never merged: each may need its own answer.
+
 The webhook URLs: ./basecamp-urls.sh (python -I -m hook_relay.sources.basecamp_urls).
 """
 
@@ -28,6 +32,7 @@ import hashlib
 import hmac
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -43,6 +48,11 @@ DIGITS = re.compile(r"[0-9]+")
 # Clark's deliveries with these kinds pass the loop guard (see the module docstring).
 CLARK_CARD_PREFIX = "kanban_card_"
 CLARK_CARD_DROPPED = ("kanban_card_assignment_changed",)
+# Bursts: the kinds that may be merged, and what the merged event is called.
+MERGED_PREFIXES = ("todo_", "todolist_", "kanban_")
+MERGED_ENDINGS = ("_moved_in",)
+BURST_KIND = "many_changes"
+PROJECT_URL = re.compile(r"(https://[^/]+/[0-9]+)/buckets/[0-9]+/")
 
 
 @dataclass(frozen=True)
@@ -94,10 +104,37 @@ def utc_iso(value) -> str | None:
     return when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-
 def clark_card_event(kind: str) -> bool:
     """A card event by Clark is Claude Code's page work, never Lois's own write."""
     return kind.startswith(CLARK_CARD_PREFIX) and kind not in CLARK_CARD_DROPPED
+
+
+def mergeable(event: dict) -> bool:
+    """A structure event: re-reading the project tells Lois as much as the event itself."""
+    kind = event["kind"]
+    return kind != BURST_KIND and (kind.startswith(MERGED_PREFIXES) or kind.endswith(MERGED_ENDINGS))
+
+
+def merged(events: list[dict]) -> dict:
+    """One event for a burst of mergeable events of one project, in the order received."""
+    project = events[0]["project_hint"]
+    kinds = ", ".join(f"{n} {kind}" for kind, n in Counter(e["kind"] for e in events).most_common())
+    actors = {e["actor"] for e in events}
+    actor = actors.pop() if len(actors) == 1 else "several people"
+    times = sorted(e["occurred_at"] for e in events)
+    home = next((m[1] for e in events if (m := PROJECT_URL.match(e["url"] or ""))), None)
+    return {
+        "source": NAME,
+        "kind": BURST_KIND,
+        "occurred_at": times[-1],
+        "project_hint": project,
+        "title": f"{len(events)} changes",
+        "summary": f"{actor}: {len(events)} changes from {times[0]} to {times[-1]}: {kinds}",
+        "url": f"{home}/projects/{project}" if home else None,
+        "actor": actor,
+        "event_id": f"basecamp-burst-{events[0]['event_id'].removeprefix('basecamp-')}-{len(events)}",
+    }
+
 
 def event(delivery: dict, project_id: str) -> dict:
     """The nine-field outbound event of a checked delivery."""

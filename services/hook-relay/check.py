@@ -417,6 +417,16 @@ async def run_checks(tmp: Path):
             refused = True
         check(f"setting {name} = {value} is refused", refused)
 
+    for value in ("1", "2.5", '"3"', "true"):
+        bad = tmp / "bad-burst_min.toml"
+        bad.write_text(f"[relay]\nburst_min = {value}\n")
+        try:
+            Settings.load({"HOOK_RELAY_CONFIG": str(bad)})
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"setting burst_min = {value} is refused", refused)
+
     # 8. The log holds no payload text and no key.
     text = LOG.text()
     leaks = [name for name, value in (
@@ -431,7 +441,7 @@ async def run_checks(tmp: Path):
     # 9. Records.
     readme = (HERE / "README.md").read_text() if (HERE / "README.md").is_file() else ""
     needed = ["HOOK_RELAY_HEALTH_TOKEN", "HOOK_RELAY_GENERIC_SEGMENT", "HOOK_RELAY_TEST_ROUTINE_URL",
-              "HOOK_RELAY_TEST_ROUTINE_KEY", "public_base_url", "forward_gap_seconds", "retry_window_seconds",
+              "HOOK_RELAY_TEST_ROUTINE_KEY", "public_base_url", "forward_gap_seconds", "retry_window_seconds", "burst_min", "many_changes",
               "check.py", "/health", "/generic/"]
     missing = [n for n in needed if n not in readme]
     check("README names the settings, secrets and the check", not missing, ", ".join(missing))
@@ -546,6 +556,65 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
             r = await http.post(url.removeprefix(prefix), json=delivery(5100 + n, bucket=pid))
             accepted.append(url.startswith(prefix + "/basecamp/") and r.json() == {"status": "queued"})
         check("each printed URL is accepted by the route", accepted == [True, True], str(accepted))
+
+    # Bursts: structure events of one project that wait together leave as one event.
+    folder = tmp / "basecamp-burst"
+    folder.mkdir()
+    lois.got.clear()
+    path_two = basecamp.path(BC_SECRET, BC_PROJECT_TWO)
+    async with relay(folder, lois_url, extra_toml=BASECAMP_TOML, extra_env=basecamp_env(lois_url),
+                     forward_gap_seconds=0.6) as http:
+        await http.post(path, json=delivery(5400))
+        await until(lambda: "basecamp-5400" in lois.ids())
+        # These wait for the gap: five structure events and a comment of project one, two events of project two.
+        late = delivery(5403, kind="todo_created") | {"created_at": "2026-11-10T09:20:00.000-05:00"}
+        for d in (delivery(5401), delivery(5402), late, delivery(5404, kind="comment_created"),
+                  delivery(5405, kind="todo_moved_in"), delivery(5406, kind="comment_moved_in")):
+            await http.post(path, json=d)
+        for n in (5407, 5408):
+            await http.post(path_two, json=delivery(n, bucket=BC_PROJECT_TWO))
+        again = await http.post(path, json=delivery(5402))
+        await until(lambda: len(lois.got) == 5, timeout=8)
+        await asyncio.sleep(0.3)
+        ids = lois.ids()
+        check("a burst leaves as one event; a comment and another project's two events leave alone",
+              ids == ["basecamp-5400", "basecamp-burst-5401-5", "basecamp-5404", "basecamp-5407", "basecamp-5408"],
+              str(ids))
+        burst = next((g["body"] for g in lois.got if g["body"].get("kind") == "many_changes"), {})
+        expected = {
+            "source": "basecamp",
+            "kind": "many_changes",
+            "occurred_at": "2026-11-10T14:20:00Z",
+            "project_hint": BC_PROJECT,
+            "title": "5 changes",
+            "summary": "Pat Fixture: 5 changes from 2026-11-10T14:15:42Z to 2026-11-10T14:20:00Z: "
+                       "2 todo_completed, 1 todo_created, 1 todo_moved_in, 1 comment_moved_in",
+            "url": f"https://3.basecamp.com/1000001/projects/{BC_PROJECT}",
+            "actor": "Pat Fixture",
+            "event_id": "basecamp-burst-5401-5",
+        }
+        check("the burst event carries the nine fields: count, kinds, last time, project link", burst == expected,
+              json.dumps(burst))
+        check("a burst is logged with its count", log_has("merged source=basecamp", "events=5", "basecamp-burst-5401-5"))
+        check("a repeat of an event that waits in a burst is dropped", again.json().get("reason") == "duplicate", again.text)
+        r = await http.post(path, json=delivery(5405, kind="todo_moved_in"))
+        waiting = (await health(http)).json().get("waiting")
+        check("after the burst its events count as seen and nothing waits",
+              r.json().get("reason") == "duplicate" and waiting == 0, f"{r.text} waiting={waiting}")
+
+    # A burst that cannot be delivered ends on the lost list as one event.
+    folder = tmp / "basecamp-burst-down"
+    folder.mkdir()
+    env = basecamp_env("http://127.0.0.1:9")
+    async with relay(folder, lois_url, extra_toml=BASECAMP_TOML, extra_env=env, forward_gap_seconds=0.5,
+                     retry_window_seconds=0.3) as http:
+        for n in (5500, 5501, 5502, 5503):
+            await http.post(path, json=delivery(n))
+        await until(lambda: log_has("lost source=basecamp", "event_id=basecamp-burst-5501-3"), timeout=8)
+        body = (await health(http)).json()
+        check("a burst that fails ends on the lost list as one event, and nothing waits",
+              any(x["event_id"] == "basecamp-burst-5501-3" for x in body["lost"]) and body["waiting"] == 0,
+              f"waiting={body['waiting']} lost={[x['event_id'] for x in body['lost']]}")
 
     # Lois down: Basecamp still gets 200.
     folder = tmp / "basecamp-down"

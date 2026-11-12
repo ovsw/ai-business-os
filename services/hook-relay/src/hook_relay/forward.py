@@ -7,12 +7,19 @@ after every send, so two runs of Lois never edit the same gauge note at once. A 
 is retried with growing delay, through the same queue, until the retry window ends; then the
 event goes on the lost list.
 
+Bursts: a source may define mergeable(event) and merged(events). When the worker is about to
+send an event of such a source and at least burst_min mergeable events of the same project
+wait (that one included), it sends the one event merged() makes of them instead: one run of
+Lois, not one per event. A bulk change (a backfill of 84 to-dos, Ovi, 2026-11-11) would
+otherwise trickle to her for hours. Events that are retried are never merged.
+
 The log gets one line per step and never a payload, a title, a summary or a key.
 """
 
 import asyncio
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -37,14 +44,17 @@ class Job:
     event: dict
     first_try: float | None = None  # set at the first send: time waiting in the queue does not count
     tries: int = 0
+    merged: tuple[str, ...] = ()  # event ids of the events this job stands for, when it is a burst
 
 
 class Forwarder:
-    def __init__(self, settings: Settings, state: State, routines: dict[str, str]):
+    def __init__(self, settings: Settings, state: State, routines: dict[str, str], mergers: dict | None = None):
         self.settings = settings
         self.state = state
         self.routines = routines  # source name -> routine name
-        self.queue: asyncio.Queue[Job] = asyncio.Queue()
+        self.mergers = mergers or {}  # source name -> its module, for the sources that merge bursts
+        self.jobs: deque[Job] = deque()
+        self.wake = asyncio.Event()
         self.pending: set[str] = set()  # event ids accepted and not yet forwarded or lost
         self.tasks: set[asyncio.Task] = set()
         self.http: httpx.AsyncClient | None = None
@@ -81,18 +91,55 @@ class Forwarder:
         if event_id in self.pending or self.state.seen(event_id, self.settings.dedupe_window_seconds):
             return self.drop(source, "duplicate", event_id)
         self.pending.add(event_id)
-        self.queue.put_nowait(Job(source, routine, event))
+        self._put(Job(source, routine, event))
         return True, ""
 
     def drop(self, source: str, reason: str, event_id: str | None = None) -> tuple[bool, str]:
         log.info("dropped source=%s event_id=%s reason=%s", source, event_id or "-", reason)
         return False, reason
 
+    def _put(self, job: Job) -> None:
+        self.jobs.append(job)
+        self.wake.set()
+
+    def _next(self) -> Job:
+        """The next job to send: the head of the queue, or the burst it belongs to."""
+        job = self.jobs.popleft()
+        merger = self.mergers.get(job.source)
+        project = job.event["project_hint"]
+
+        def joins(j: Job) -> bool:
+            return (
+                j.source == job.source
+                and not j.tries
+                and not j.merged
+                and j.event["project_hint"] == project
+                and merger.mergeable(j.event)
+            )
+
+        if merger is None or project is None or not joins(job):
+            return job
+        others = [j for j in self.jobs if joins(j)]
+        if 1 + len(others) < self.settings.burst_min:
+            return job
+        for j in others:
+            self.jobs.remove(j)
+        events = [job.event, *(j.event for j in others)]
+        made = merger.merged(events)
+        burst = Job(job.source, job.routine, {k: made.get(k) for k in FIELDS}, merged=tuple(e["event_id"] for e in events))
+        self.pending.add(burst.event["event_id"])
+        log.info("merged source=%s events=%d event_id=%s", job.source, len(events), burst.event["event_id"])
+        return burst
+
     async def _work(self) -> None:
         next_send = 0.0
         while True:
-            job = await self.queue.get()
+            while not self.jobs:
+                self.wake.clear()
+                await self.wake.wait()
+            # The job is taken after the wait, so everything that arrived meanwhile can join its burst.
             await asyncio.sleep(max(0.0, next_send - time.monotonic()))
+            job = self._next()
             try:
                 await self._send(job)
             except Exception as e:  # never let one event stop the worker; the catch-up sees it on the lost list
@@ -126,7 +173,8 @@ class Forwarder:
             except (ValueError, AttributeError):
                 run = "-"
             log.info("forwarded source=%s event_id=%s runUuid=%s", job.source, event_id, run)
-            self.state.mark_seen(event_id, self.settings.dedupe_window_seconds)
+            for seen in (event_id, *job.merged):
+                self.state.mark_seen(seen, self.settings.dedupe_window_seconds)
             self.state.touch(job.source, "last_forwarded", now_iso())
             self._finish(job)
             return
@@ -147,7 +195,7 @@ class Forwarder:
 
     async def _requeue(self, job: Job, delay: float) -> None:
         await asyncio.sleep(delay)
-        self.queue.put_nowait(job)
+        self._put(job)
 
     def _finish(self, job: Job) -> None:
-        self.pending.discard(job.event["event_id"])
+        self.pending.difference_update((job.event["event_id"], *job.merged))
