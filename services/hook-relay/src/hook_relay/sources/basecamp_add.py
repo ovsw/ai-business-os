@@ -8,7 +8,7 @@ the project. Steps, each skipped when already done, so running it twice is safe:
 3. If the relay started before the settings file last changed: waits until no event waits in
    its queue (a restart drops waiting events), restarts it and waits until it answers again.
 4. Checks that the running relay reports Basecamp as configured, then creates the project's
-   webhook in Basecamp, all event types, or brings an existing one with the right URL to
+   webhook in Basecamp with every event type, or brings an existing one with the right URL to
    active with every type. The URL is a secret: it is never printed.
 5. Prints the handover message for Lois and copies it to the clipboard.
 """
@@ -32,8 +32,9 @@ DIGITS = re.compile(r"[0-9]+")
 LINK = re.compile(r"/(?:buckets|projects)/([0-9]+)(?:[/?#]|$)")
 HEADER = re.compile(r"\s*\[")
 PROJECTS_HEADER = re.compile(r"\s*\[\[\s*basecamp\.projects\s*\]\]")
-# Every type a webhook created with the default (all types) subscribes to, as Basecamp listed them
-# for CPC-R's webhook on 2026-11-11. An existing webhook missing any of them is updated to these.
+# Every event type, as Basecamp listed them for CPC-R's all-types webhook on 2026-11-11. New
+# webhooks get these: the basecamp command subscribes to none without --types (and refuses), though
+# its help says all. An existing webhook missing any of them is updated to these.
 ALL_TYPES = (
     "Client::Approval::Response", "Client::Forward", "Client::Reply", "CloudFile", "Comment", "Document",
     "GoogleDocument", "Inbox::Forward", "Kanban::Card", "Kanban::Step", "Message", "Question",
@@ -121,7 +122,8 @@ def basecamp(*args: str, hide: str = "") -> dict | list:
             said = said.replace(hide, "<webhook URL>")
         raise Stop(f"basecamp {args[0]} {args[1]} failed: {said}")
     out = json.loads(run.stdout)
-    return out.get("data", out) if isinstance(out, dict) else out
+    # An empty list comes back with no "data" at all ({"ok": true, "summary": "0 webhooks"}).
+    return out.get("data") if isinstance(out, dict) else out
 
 
 def health() -> dict | None:
@@ -137,13 +139,23 @@ def health() -> dict | None:
 
 
 def relay_started() -> float | None:
-    """When the relay last started (Unix time), or None when systemd does not say."""
-    run = subprocess.run(
-        ["systemctl", "--user", "show", "--timestamp=unix", "-p", "ActiveEnterTimestamp", "--value", "hook-relay"],
-        capture_output=True, text=True,
-    )
-    value = run.stdout.strip().lstrip("@")
-    return float(value) if run.returncode == 0 and value.replace(".", "", 1).isdigit() else None
+    """When the relay's process started (Unix time, to 1/100 s), or None when that cannot be read.
+
+    From /proc rather than systemd's ActiveEnterTimestamp, which `systemctl show` gives only to the
+    whole second: a settings file written in the same second as the restart would look newer.
+    """
+    run = subprocess.run(["systemctl", "--user", "show", "-p", "MainPID", "--value", "hook-relay"],
+                         capture_output=True, text=True)
+    pid = run.stdout.strip()
+    if run.returncode != 0 or not DIGITS.fullmatch(pid) or pid == "0":
+        return None
+    try:
+        ticks = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+        boot = next(int(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
+                    if line.startswith("btime "))
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+    return boot + ticks / os.sysconf("SC_CLK_TCK")
 
 
 def relay_state() -> str:
@@ -203,13 +215,15 @@ def restart_relay() -> None:
 
 def ensure_webhook(pid: str, url: str, base: str) -> str:
     """Create the project's webhook, or bring an existing one to active with every type. Returns what was done."""
-    hooks = basecamp("webhooks", "list", "--project", pid)
+    hooks = basecamp("webhooks", "list", "--project", pid) or []
+    if not isinstance(hooks, list) or not all(isinstance(h, dict) for h in hooks):
+        raise Stop("basecamp webhooks list answered something other than a list of webhooks")
     old = [h for h in hooks if h.get("payload_url", "").startswith(f"{base}/basecamp/") and h.get("payload_url") != url]
     for h in old:
         print(f"  Note: webhook {h.get('id')} points at the relay with an old address; delete it: {h.get('app_url')}")
     mine = next((h for h in hooks if h.get("payload_url") == url), None)
     if mine is None:
-        basecamp("webhooks", "create", url, "--project", pid, hide=url)
+        basecamp("webhooks", "create", url, "--types", ",".join(ALL_TYPES), "--project", pid, hide=url)
         return "created"
     done = []
     if not mine.get("active"):
@@ -244,7 +258,7 @@ def main(argv: list[str]) -> int:
         if not config(settings).clark_person_id:
             raise Stop("[basecamp] clark_person_id is not set in the settings file: the relay would drop every delivery")
 
-        project = basecamp("projects", "show", pid)
+        project = basecamp("projects", "show", pid) or {}
         name = str(project.get("name") or "").strip()
         if not name:
             raise Stop(f"Basecamp returned no name for project {pid}")
