@@ -122,12 +122,18 @@ class Forwarder:
         others = [j for j in self.jobs if joins(j)]
         if 1 + len(others) < self.settings.burst_min:
             return job
+        events = [job.event, *(j.event for j in others)]
+        try:
+            made = merger.merged(events)
+            burst = Job(
+                job.source, job.routine, {k: made.get(k) for k in FIELDS}, merged=tuple(e["event_id"] for e in events)
+            )
+        except Exception:  # a source's merge must never stop the worker: the events leave one by one instead
+            log.exception("merge failed source=%s events=%d event_id=%s", job.source, len(events), job.event["event_id"])
+            return job
         for j in others:
             self.jobs.remove(j)
-        events = [job.event, *(j.event for j in others)]
-        made = merger.merged(events)
-        burst = Job(job.source, job.routine, {k: made.get(k) for k in FIELDS}, merged=tuple(e["event_id"] for e in events))
-        self.pending.add(burst.event["event_id"])
+        # The burst's own id is not added to pending: `waiting` counts the events it stands for.
         log.info("merged source=%s events=%d event_id=%s", job.source, len(events), burst.event["event_id"])
         return burst
 
@@ -198,4 +204,4 @@ class Forwarder:
         self._put(job)
 
     def _finish(self, job: Job) -> None:
-        self.pending.difference_update((job.event["event_id"], *job.merged))
+        self.pending.difference_update((job.event["event_id"], *job.merged))  # a burst's own id was never added

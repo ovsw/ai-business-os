@@ -610,11 +610,33 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
                      retry_window_seconds=0.3) as http:
         for n in (5500, 5501, 5502, 5503):
             await http.post(path, json=delivery(n))
+        await until(lambda: log_has("merged source=basecamp", "basecamp-burst-5501-3"), timeout=8)
+        waiting = (await health(http)).json()["waiting"]
+        check("a burst on its way counts its three events (and the first, waiting for its retry), not its own id too",
+              waiting == 4, f"waiting={waiting}")
         await until(lambda: log_has("lost source=basecamp", "event_id=basecamp-burst-5501-3"), timeout=8)
         body = (await health(http)).json()
         check("a burst that fails ends on the lost list as one event, and nothing waits",
               any(x["event_id"] == "basecamp-burst-5501-3" for x in body["lost"]) and body["waiting"] == 0,
               f"waiting={body['waiting']} lost={[x['event_id'] for x in body['lost']]}")
+
+    # A merge that fails never stops the worker: the events leave one by one.
+    folder = tmp / "basecamp-burst-broken"
+    folder.mkdir()
+    lois.got.clear()
+    real, basecamp.merged = basecamp.merged, lambda events: 1 / 0
+    try:
+        async with relay(folder, lois_url, extra_toml=BASECAMP_TOML, extra_env=basecamp_env(lois_url),
+                         forward_gap_seconds=0.3) as http:
+            for n in (5600, 5601, 5602, 5603):
+                await http.post(path, json=delivery(n))
+            await until(lambda: len(lois.got) == 4, timeout=8)
+            waiting = (await health(http)).json()["waiting"]
+            check("when a merge fails the events leave one by one and nothing waits",
+                  lois.ids() == [f"basecamp-{n}" for n in (5600, 5601, 5602, 5603)] and waiting == 0
+                  and log_has("merge failed source=basecamp"), f"{lois.ids()} waiting={waiting}")
+    finally:
+        basecamp.merged = real
 
     # Lois down: Basecamp still gets 200.
     folder = tmp / "basecamp-down"

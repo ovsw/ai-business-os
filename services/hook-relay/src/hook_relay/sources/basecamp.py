@@ -22,8 +22,9 @@ Settings, table [basecamp] of the settings file:
   dropped_endings   kind endings to drop (default "_subscribers_changed", "_copied")
 
 Bursts: structure events (to-dos, to-do lists, cards, anything moved in) of one project that
-wait together are merged into one event of kind "many_changes" (see forward.py). Comments,
-messages, files and schedule entries are never merged: each may need its own answer.
+wait together are merged into one event of kind "many_changes" (see forward.py). New comments,
+messages, files and schedule entries are never merged: each may need its own answer. A comment
+moved in is not a new comment: it came along with a to-do or list moved from another project.
 
 The webhook URLs: ./basecamp-urls.sh (python -I -m hook_relay.sources.basecamp_urls).
 """
@@ -119,10 +120,10 @@ def merged(events: list[dict]) -> dict:
     """One event for a burst of mergeable events of one project, in the order received."""
     project = events[0]["project_hint"]
     kinds = ", ".join(f"{n} {kind}" for kind, n in Counter(e["kind"] for e in events).most_common())
-    actors = {e["actor"] for e in events}
+    actors = {str(e["actor"]) for e in events}
     actor = actors.pop() if len(actors) == 1 else "several people"
     times = sorted(e["occurred_at"] for e in events)
-    home = next((m[1] for e in events if (m := PROJECT_URL.match(e["url"] or ""))), None)
+    home = next((m[1] for e in events if (m := PROJECT_URL.match(str(e["url"] or "")))), None)
     return {
         "source": NAME,
         "kind": BURST_KIND,
