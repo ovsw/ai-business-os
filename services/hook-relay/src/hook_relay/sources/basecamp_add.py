@@ -7,8 +7,9 @@ the project. Steps, each skipped when already done, so running it twice is safe:
 2. Adds the project to [basecamp] projects in the settings file.
 3. If the relay started before the settings file last changed: waits until no event waits in
    its queue (a restart drops waiting events), restarts it and waits until it answers again.
-4. Creates the project's webhook in Basecamp, all event types, or turns an existing one with
-   the right URL back on. The URL is a secret: it is never printed.
+4. Checks that the running relay reports Basecamp as configured, then creates the project's
+   webhook in Basecamp, all event types, or brings an existing one with the right URL to
+   active with every type. The URL is a secret: it is never printed.
 5. Prints the handover message for Lois and copies it to the clipboard.
 """
 
@@ -25,12 +26,19 @@ import urllib.request
 from pathlib import Path
 
 from ..settings import DEFAULT_CONFIG, from_environ
-from .basecamp import SECRET, path
+from .basecamp import NAME, SECRET, configured, path
 
 DIGITS = re.compile(r"[0-9]+")
 LINK = re.compile(r"/(?:buckets|projects)/([0-9]+)(?:[/?#]|$)")
 HEADER = re.compile(r"\s*\[")
 PROJECTS_HEADER = re.compile(r"\s*\[\[\s*basecamp\.projects\s*\]\]")
+# Every type a webhook created with the default (all types) subscribes to, as Basecamp listed them
+# for CPC-R's webhook on 2026-11-11. An existing webhook missing any of them is updated to these.
+ALL_TYPES = (
+    "Client::Approval::Response", "Client::Forward", "Client::Reply", "CloudFile", "Comment", "Document",
+    "GoogleDocument", "Inbox::Forward", "Kanban::Card", "Kanban::Step", "Message", "Question",
+    "Question::Answer", "Schedule::Entry", "Timesheet::Entry", "Todo", "Todolist", "Upload", "Vault",
+)
 WAIT_FOR_QUEUE_SECONDS = 30 * 60
 WAIT_FOR_START_SECONDS = 60
 
@@ -136,16 +144,36 @@ def relay_started() -> float | None:
     return float(value) if run.returncode == 0 and value.replace(".", "", 1).isdigit() else None
 
 
+def relay_active() -> bool:
+    """systemd says the relay's unit is running right now."""
+    run = subprocess.run(["systemctl", "--user", "is-active", "hook-relay"], capture_output=True, text=True)
+    return run.stdout.strip() == "active"
+
+
 def restart_relay() -> None:
-    """Restart the relay once nothing waits in its queue, then wait until it answers."""
+    """Restart the relay once its health says nothing waits in its queue, then wait until it answers.
+
+    A running relay is restarted only after an explicit "waiting": 0: a health check that does not
+    answer is never taken for an empty queue. A relay that systemd says is stopped holds no queue.
+    """
     started = time.monotonic()
-    while (h := health()) is not None and h.get("waiting", 0) > 0:
+    silent = 0
+    while relay_active():
+        h = health()
+        if h is not None and h.get("waiting") == 0:
+            break
         if time.monotonic() - started > WAIT_FOR_QUEUE_SECONDS:
             raise Stop(
-                "events kept waiting in the relay's queue for 30 minutes, so the relay was not restarted. "
+                "for 30 minutes the relay either had events waiting or did not answer, so it was not restarted. "
                 "The project is in the settings; run this command again later to finish."
             )
-        print(f"  {h['waiting']} event(s) waiting in the relay's queue; restarting once they are sent…", flush=True)
+        if h is None:
+            silent += 1
+            if silent == 1:
+                print("  The relay is running but does not answer its health check; trying again…", flush=True)
+        else:
+            silent = 0
+            print(f"  {h.get('waiting')} event(s) waiting in the relay's queue; restarting once they are sent…", flush=True)
         time.sleep(15)
     run = subprocess.run(["systemctl", "--user", "restart", "hook-relay"], capture_output=True, text=True)
     if run.returncode != 0:
@@ -158,7 +186,7 @@ def restart_relay() -> None:
 
 
 def ensure_webhook(pid: str, url: str, base: str) -> str:
-    """Create the project's webhook, or turn an existing one back on. Returns what was done."""
+    """Create the project's webhook, or bring an existing one to active with every type. Returns what was done."""
     hooks = basecamp("webhooks", "list", "--project", pid)
     old = [h for h in hooks if h.get("payload_url", "").startswith(f"{base}/basecamp/") and h.get("payload_url") != url]
     for h in old:
@@ -167,10 +195,14 @@ def ensure_webhook(pid: str, url: str, base: str) -> str:
     if mine is None:
         basecamp("webhooks", "create", url, "--project", pid, hide=url)
         return "created"
+    done = []
     if not mine.get("active"):
         basecamp("webhooks", "update", str(mine["id"]), "--active", "--project", pid, hide=url)
-        return "turned back on"
-    return "already there"
+        done.append("turned back on")
+    if not set(ALL_TYPES) <= set(mine.get("types") or []):
+        basecamp("webhooks", "update", str(mine["id"]), "--types", ",".join(ALL_TYPES), "--project", pid, hide=url)
+        done.append("now sends every event type")
+    return ", ".join(done) or "already there"
 
 
 def handover(name: str, pid: str) -> str:
@@ -192,6 +224,8 @@ def main(argv: list[str]) -> int:
             raise Stop(f"{SECRET} is not set in ~/.config/ovs/secrets.env")
         if not settings.public_base_url:
             raise Stop("[relay] public_base_url is not set in the settings file")
+        if not configured(settings):
+            raise Stop("[basecamp] clark_person_id is not set in the settings file: the relay would drop every delivery")
 
         project = basecamp("projects", "show", pid)
         name = str(project.get("name") or "").strip()
@@ -207,12 +241,17 @@ def main(argv: list[str]) -> int:
             write_settings(file, new_text)
             print("1. Relay settings: added")
         started = relay_started()
-        if started is not None and started >= file.stat().st_mtime:
+        if relay_active() and health() is not None and started is not None and started >= file.stat().st_mtime:
             print("2. Relay: already running with these settings")
         else:
             print("2. Relay: restarting to load the settings…", flush=True)
             restart_relay()
             print("2. Relay: restarted")
+
+        h = health()
+        if h is None or not h.get("sources", {}).get(NAME, {}).get("configured"):
+            raise Stop("the running relay does not report Basecamp as configured; no webhook was made. "
+                       "See journalctl --user -u hook-relay")
 
         url = settings.public_url(path(secret, pid))
         print(f"3. Basecamp webhook: {ensure_webhook(pid, url, settings.public_base_url)}")
