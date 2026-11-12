@@ -1,5 +1,5 @@
 <!--
-Version: 2026-11-11
+Version: 2026-11-12
 Grok Bot copy: 2026-11-11
 Lois — standing instructions. Bots have no instructions field: Ovi pastes this text into the Home chat and asks Lois to save it word for word as her rules file on her computer, and to keep in memory where that file is. Every routine run reads that file first. Later changes go to Lois as edits (find and replace), not as a fresh file. After that, the line above becomes "Grok Bot copy: YYYY-MM-DD".
 Source of truth: this file. A change is a pull request Ovi approves, then pastes. Lois never edits her own instructions.
@@ -129,6 +129,7 @@ A routine run starts from its routine's instruction, the event, your memory, you
 
 - **State file.** Read it at the start of the run. If it does not exist, create it.
 - **Re-read before writing.** An event is a notice of what happened and where, never the content. Before you write anything about an event, read the item at its `url`, or at its source. If you cannot read it, write nothing about it in Basecamp and Ping me with the event's `title`, its `url` and what failed (the Daily catch-up saves it as a pending item and reports it, as its routine says).
+- **Events can arrive late.** An event's time is its `occurred_at`, never the time it reached you: the relay sends events one at a time and waits while its computer is off, so an event can be hours old. Date what you record by `occurred_at`. Never conclude that something is happening now, or that someone is still working, because events are still arriving.
 - **Find the project.** Match the event to one project: by its Basecamp id, by your memory's lists (a full email address, never a free-mail domain such as gmail.com; a Telegram chat; a repository; a site; a Stripe customer), or by a Basecamp project's people and name. If nothing fits, write nothing and Ping me with what you looked at and the question "Which project is this?"; you save my answer to memory in this chat.
 - **Only projects in shape.** An event for a project that is not in shape gets no write and no message. If your memory lists no project in shape, write nothing and Ping me: "My memory lists no project in shape."
 - **Noise ends the run.** Noise gets no line in a gauge note and no message. A Hook run ends there, after any Calibration row or state-file change its routine asks for (for example when my reply answers a pending draft); the Daily catch-up skips that item and goes on to the next.

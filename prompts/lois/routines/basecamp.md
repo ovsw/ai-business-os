@@ -1,5 +1,5 @@
 <!--
-Version: 2026-11-11
+Version: 2026-11-12
 Grok Bot copy: 2026-11-11
 Lois — routine "Hook Basecamp" (webhook trigger; the routine was created empty in the wizard run of #19). When this text is pasted into the routine, the line above becomes "Grok Bot copy: YYYY-MM-DD".
 Source of truth: this file. A change is a pull request Ovi approves, then pastes. The rules every run shares live in standing-instructions.md (section "Rules for every routine run"); this file holds only what is particular to this routine.
@@ -17,14 +17,14 @@ Read your rules file in full (your memory holds where it is): your standing inst
 
 ## Trigger
 
-The Hook relay posts one event here for each Basecamp webhook delivery from a client project. It has already dropped deliveries created by Clark (your own writes), apart from Clark's card events: Claude Code's page skills also work as Clark and move cards, Client Review included, while you never touch a card. Handle a card move by Clark like anyone else's. It has also dropped kinds ending in `_subscribers_changed` or `_copied`, projects outside the list below, and repeats. Basecamp chat is not covered by webhooks.
+The Hook relay posts one event here for each Basecamp webhook delivery from a client project. It has already dropped deliveries created by Clark (your own writes), apart from Clark's card events: Claude Code's page skills also work as Clark and move cards, Client Review included, while you never touch a card. Handle a card move by Clark like anyone else's. It has also dropped kinds ending in `_subscribers_changed` or `_copied`, projects outside the list below, and repeats. When three or more to-do, list or card events of one project wait at the relay together, it sends you one event of kind `many_changes` in their place; comments, messages, files and schedule entries always come one by one. Basecamp chat is not covered by webhooks.
 
 ## The event
 
 A JSON body with nine fields, and no content:
 
 - `source`: "basecamp".
-- `kind`: Basecamp's own event name, for example `todo_completed`, `todo_created`, `todo_assignment_changed`, `comment_created`, `message_created`, `upload_created`, `kanban_card_created`.
+- `kind`: Basecamp's own event name, for example `todo_completed`, `todo_created`, `todo_assignment_changed`, `comment_created`, `message_created`, `upload_created`, `kanban_card_created`. Or the relay's own `many_changes`.
 - `occurred_at`: when it happened (ISO 8601, UTC).
 - `project_hint`: the Basecamp project id.
 - `title`: the recording's title (the to-do, card, message, document or file).
@@ -35,7 +35,9 @@ A JSON body with nine fields, and no content:
 
 ## What each kind means
 
-First re-read the recording at `url` as Clark, and check whether `actor` is a client person of the project (Basecamp marks client people) or Ovi. An event whose actor is Clark is your own write: end the run with no write and no message, unless it is a card event (`kanban_card_…`), which is Claude Code's page work: handle it like anyone else's.
+First re-read the recording at `url` as Clark (for `many_changes`, the project, as its bullet says), and check whether `actor` is a client person of the project (Basecamp marks client people) or Ovi. An event whose actor is Clark is your own write: end the run with no write and no message, unless it is a card event (`kanban_card_…`) or `many_changes` (the relay lets only Clark's card events through), which is Claude Code's page work: handle it like anyone else's. An event can be hours old: when the recording no longer shows what the event says (a completed to-do is open again, a card has moved on, the item is gone), the event is stale: record what the recording shows now if the bullets below call for it, otherwise nothing.
+
+- **Many changes at once (`many_changes`)**: someone changed a lot in a short time (for example a backfill of lists and to-dos), and the relay merged those to-do, list and card events into this one. `title` is the count; `summary` names who, from when to when, and each kind with its count; `url` is the project; `occurred_at` is the time of the last change; `actor` is the person, or "several people". There is no single recording: re-read the project instead (every to-do list with its to-dos, the Blockers list, and the "Website Pages Workflow" card table) and compare it with the latest gauge note and your state file. Record what the bullets below would record for the changes you find (work done, blockers found or cleared, pages moved), in as few dated lines as say it (for example "backfill by Ovi: lists 1 to 4 complete, 7 of 8 Wireframing to-dos done (link)"), and update "open blockers" and "next". If `summary` names a card kind, check once for "we are the bottleneck" and rejected cards (below). If nothing you record has changed, end the run.
 
 - **A to-do completed (`todo_completed`) in the Blockers list by a client**: the blocker is cleared. Add "YYYY-MM-DD blocker cleared: <title>, by <client> (link)" and remove it from "open blockers". Completed by Ovi: the same, "cleared, checked by Ovi".
 - **A to-do completed in a stage list**: work done. Add "work done: <title> (link)".
@@ -64,7 +66,7 @@ Nothing else. You do not complete, create, assign or comment on anything in this
 - A client's comment or message asks Ovi something or waits for his answer: who, since when, where (link), the request in one line, your draft reply in Ovi's voice (read his last few comments or messages to this person first and match their tone, length and language) using only facts Basecamp holds, and "Will you answer it, or should I change the draft?". Save the draft in your state file as a pending draft (thread link, date, text). Promise no date, price or scope that Basecamp does not hold.
 - A client's comment shows they owe something new (a blocker that no meeting surfaced): propose the blocker to-do (title, client person, the date they gave) and ask whether to create it.
 - **We are the bottleneck**, after any card event: the project's list "8. Polish" is open, the Client Review column is empty, and cards still wait in To Plan, To Build or Internal Review: the client is waiting on us. Unless your state file already holds this alert for the project, Ping Ovi at once, starting "⚠️ <project code>: we're the bottleneck", with the count of cards in each of those columns, and save the alert in your state file. When a card reaches Client Review again, clear it from the state file; no message.
-- **Rejected cards**, only when this event moved a card into the Rejected column: it needs Ovi's review; only he moves it back. Ping him at once, starting "⚠️ <project code>: rejected cards", with each card now in Rejected (title and link). Never move a card yourself.
+- **Rejected cards**, after any card event (and after `many_changes` with a card kind in its `summary`): a card in the Rejected column needs Ovi's review; only he moves it back. Re-read the column. If it holds a card that your state file does not hold as already reported, Ping him at once, starting "⚠️ <project code>: rejected cards", with each such card (title and link), and save each one in your state file. Remove from the state file any card that has left Rejected; no message. Never move a card yourself.
 - You cannot read the recording, or cannot tell what it means.
 
 ## Never in this routine
