@@ -4,8 +4,8 @@ The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of t
 
 | File | Goes into | Grok Bot copy |
 |---|---|---|
-| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois word for word as her rules file | 2026-11-11 |
-| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | 2026-11-11 |
+| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois word for word as her rules file | 2026-11-12 |
+| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | 2026-11-12 |
 | [routines/gmail.md](routines/gmail.md) | routine "Hook Gmail" | not pasted yet |
 | [routines/telegram.md](routines/telegram.md) | routine "Hook Telegram" | not pasted yet |
 | [routines/github.md](routines/github.md) | routine "Hook GitHub" | not pasted yet |
@@ -25,7 +25,7 @@ Paste everything below the line `--- paste from here ---` of a file.
 - **One project at a time.** Lois goes live on CPC first; the other 14 client projects are listed as "not yet in scope" and get no write and no Ping until Ovi adds each one. The scope list is in the standing instructions.
 - **Chasers.** Lois may post a chase comment on an overdue blocker; in Phase 1 each one needs Ovi's yes to its exact text.
 - **GitHub.** Only a pull request merged into a repository's main branch reaches Lois. Issues and pull requests merged into other branches are dropped by the relay (#32).
-- **One event at a time.** The relay sends its events to Lois one after another with a gap, so two runs do not edit the same gauge note at once (#29). The routines also re-read the note before and after they write.
+- **One writer at a time.** Every run takes a lock on Lois's computer before it reads and edits a gauge note (`~/lois/bin/gauge-lock`, built by Lois on 2026-11-12; the rule is in "How to record"), so two runs, the Daily catch-up included, never save over each other. A lock older than 5 minutes counts as abandoned. The relay still sends its events one after another with a gap (#29); that gap is now what lets a burst merge into one event, no longer the protection. The routines also re-read the note before and after they write.
 - **Lois's own bookkeeping stays in her memory** (pending drafts, pending meetings, which projects are in shape). It is not Project state, and she manages it herself.
 
 ## Open questions for Ovi

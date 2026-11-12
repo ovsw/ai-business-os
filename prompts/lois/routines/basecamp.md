@@ -1,6 +1,6 @@
 <!--
 Version: 2026-11-12
-Grok Bot copy: 2026-11-11
+Grok Bot copy: 2026-11-12
 Lois — routine "Hook Basecamp" (webhook trigger; the routine was created empty in the wizard run of #19). When this text is pasted into the routine, the line above becomes "Grok Bot copy: YYYY-MM-DD".
 Source of truth: this file. A change is a pull request Ovi approves, then pastes. The rules every run shares live in standing-instructions.md (section "Rules for every routine run"); this file holds only what is particular to this routine.
 Sources: ticket #21, spec #19, resolutions of #6, #7, #8, #17 (ovsw/ai-business-os); Basecamp webhooks page (github.com/basecamp/bc3-api, sections/webhooks.md, read 2026-11-10).
