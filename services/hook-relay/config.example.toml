@@ -16,6 +16,9 @@ retry_max_delay_seconds = 900
 retry_window_seconds = 3600
 # How long an event_id counts as seen.
 dedupe_window_seconds = 86400
+# Bursts: this many (or more) waiting events of one project leave as one event, for the sources
+# that merge (Basecamp: to-do, list and card events become one "many_changes").
+burst_min = 3
 
 # Each source reads its own table here.
 

@@ -23,7 +23,12 @@ class Relay:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.state = State(settings.state_dir)
-        self.forwarder = Forwarder(settings, self.state, {s.NAME: s.ROUTINE for s in SOURCES})
+        self.forwarder = Forwarder(
+            settings,
+            self.state,
+            {s.NAME: s.ROUTINE for s in SOURCES},
+            {s.NAME: s for s in SOURCES if hasattr(s, "merged")},
+        )
         self.tasks: set[asyncio.Task] = set()
         self.locks: dict[str, asyncio.Lock] = {}
 
