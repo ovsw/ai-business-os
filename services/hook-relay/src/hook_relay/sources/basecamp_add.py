@@ -26,7 +26,7 @@ import urllib.request
 from pathlib import Path
 
 from ..settings import DEFAULT_CONFIG, from_environ
-from .basecamp import NAME, SECRET, configured, path
+from .basecamp import NAME, SECRET, config, path
 
 DIGITS = re.compile(r"[0-9]+")
 LINK = re.compile(r"/(?:buckets|projects)/([0-9]+)(?:[/?#]|$)")
@@ -240,7 +240,8 @@ def main(argv: list[str]) -> int:
             raise Stop(f"{SECRET} is not set in ~/.config/ovs/secrets.env")
         if not settings.public_base_url:
             raise Stop("[relay] public_base_url is not set in the settings file")
-        if not configured(settings):
+        # Not configured(): that also needs a listed project, and this may be the first one.
+        if not config(settings).clark_person_id:
             raise Stop("[basecamp] clark_person_id is not set in the settings file: the relay would drop every delivery")
 
         project = basecamp("projects", "show", pid)
