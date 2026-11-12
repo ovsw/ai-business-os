@@ -450,6 +450,8 @@ async def run_checks(tmp: Path):
     missing = [n for n in needed if n not in readme]
     check("README describes the Basecamp route, settings and secret", not missing, ", ".join(missing))
     records_checks()
+    basecamp_add_checks()
+    check("README describes basecamp-add-project.sh", "basecamp-add-project.sh" in readme)
     services = HERE.parent / "README.md"
     check("services/README.md has the relay's row", services.is_file() and "| `hook-relay/` |" in services.read_text())
 
@@ -460,6 +462,44 @@ async def run_checks(tmp: Path):
     else:
         outside = [f for f in changed if not (f.startswith("services/hook-relay/") or f == "services/README.md")]
         check("only relay files changed", not outside, ", ".join(outside))
+
+
+def basecamp_add_checks():
+    """basecamp-add-project.sh: the project id from an id or a link, and the settings edit."""
+    import tomllib
+
+    from hook_relay.sources import basecamp_add as add
+
+    check("add: id from an id", add.project_id(" 48637124 ") == "48637124")
+    check("add: id from a project link", add.project_id("https://3.basecamp.com/1/projects/48637124") == "48637124")
+    check("add: id from a link inside the project",
+          add.project_id("https://3.basecamp.com/1/buckets/48637124/todos/99") == "48637124")
+    try:
+        add.project_id("CPC-R")
+        check("add: a name is refused", False)
+    except add.Stop:
+        check("add: a name is refused", True)
+    text = (
+        "[relay]\nforward_gap_seconds = 60\n\n[basecamp]\nclark_person_id = 1\n\n"
+        "# One entry per project.\n[[basecamp.projects]]\nid = 11\nname = \"One\"\n\n"
+        "# Client repositories.\n[github]\nrepositories = [\"a/b\"]\n"
+    )
+    name = 'Two "quoted" \u00e9 \U0001f600'
+    new = add.with_project(text, "22", name)
+    data = tomllib.loads(new) if new else {}
+    check("add: the project is added after the last one",
+          data.get("basecamp", {}).get("projects") == [{"id": 11, "name": "One"}, {"id": 22, "name": name}]
+          and new.index("id = 22") < new.index("# Client repositories."))
+    check("add: everything else stays", data.get("github") == {"repositories": ["a/b"]}
+          and data.get("relay") == {"forward_gap_seconds": 60} and data["basecamp"]["clark_person_id"] == 1)
+    check("add: a listed project is not added twice", add.with_project(new, "22", name) is None)
+    first = add.with_project("[basecamp]\nclark_person_id = 1\n\n[github]\nrepositories = []\n", "33", "Three")
+    check("add: the first project is added", tomllib.loads(first)["basecamp"]["projects"] == [{"id": 33, "name": "Three"}])
+    try:
+        add.with_project("[github]\nrepositories = []\n", "33", "Three")
+        check("add: no [basecamp] table stops", False)
+    except add.Stop:
+        check("add: no [basecamp] table stops", True)
 
 
 async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
