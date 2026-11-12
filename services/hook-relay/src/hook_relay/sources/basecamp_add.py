@@ -39,6 +39,8 @@ ALL_TYPES = (
     "GoogleDocument", "Inbox::Forward", "Kanban::Card", "Kanban::Step", "Message", "Question",
     "Question::Answer", "Schedule::Entry", "Timesheet::Entry", "Todo", "Todolist", "Upload", "Vault",
 )
+STOPPED = ("inactive", "failed")
+CHANGING = ("activating", "deactivating", "reloading", "refreshing")
 WAIT_FOR_QUEUE_SECONDS = 30 * 60
 WAIT_FOR_START_SECONDS = 60
 
@@ -144,24 +146,38 @@ def relay_started() -> float | None:
     return float(value) if run.returncode == 0 and value.replace(".", "", 1).isdigit() else None
 
 
+def relay_state() -> str:
+    """systemd's word for the relay's unit (active, inactive, failed, activating…); "" when it does not answer."""
+    run = subprocess.run(["systemctl", "--user", "is-active", "hook-relay"], capture_output=True, text=True)
+    return run.stdout.strip()
+
+
 def relay_active() -> bool:
     """systemd says the relay's unit is running right now."""
-    run = subprocess.run(["systemctl", "--user", "is-active", "hook-relay"], capture_output=True, text=True)
-    return run.stdout.strip() == "active"
+    return relay_state() == "active"
 
 
 def restart_relay() -> None:
     """Restart the relay once its health says nothing waits in its queue, then wait until it answers.
 
     A running relay is restarted only after an explicit "waiting": 0: a health check that does not
-    answer is never taken for an empty queue. A relay that systemd says is stopped holds no queue.
+    answer is never taken for an empty queue. Only a relay that systemd says is stopped (inactive or
+    failed) is started without that; any other or missing answer from systemd stops the command.
     """
     started = time.monotonic()
     silent = 0
-    while relay_active():
-        h = health()
-        if h is not None and h.get("waiting") == 0:
-            break
+    while (state := relay_state()) not in STOPPED:
+        if state in CHANGING:
+            h = None
+        elif state == "active":
+            h = health()
+            if h is not None and h.get("waiting") == 0:
+                break
+        else:
+            raise Stop(
+                f"systemd did not say whether the relay is running ({state or 'no answer'}), so it was not restarted. "
+                "The project is in the settings; run this command again later to finish."
+            )
         if time.monotonic() - started > WAIT_FOR_QUEUE_SECONDS:
             raise Stop(
                 "for 30 minutes the relay either had events waiting or did not answer, so it was not restarted. "
