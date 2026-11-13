@@ -48,12 +48,13 @@ BC_SECRET = "bcs-fixture-0f4e9a17c3"
 BC_PROJECT = "11111111"
 BC_PROJECT_TWO = "22222222"
 BC_UNLISTED = "33333333"
-CLARK_ID = 99999999
+LOIS_ID = 99999999
+CLARK_ID = 88888888
 BC_ROUTINE_PATH = "routine-fixture-bc-7e21d0"
 BC_TITLE = "Fixture todo Narwhal-4418"
 BASECAMP_TOML = f"""
 [basecamp]
-clark_person_id = {CLARK_ID}
+lois_person_id = {LOIS_ID}
 dropped_endings = ["_subscribers_changed", "_copied"]
 [[basecamp.projects]]
 id = {BC_PROJECT}
@@ -446,7 +447,7 @@ async def run_checks(tmp: Path):
     missing = [n for n in needed if n not in readme]
     check("README names the settings, secrets and the check", not missing, ", ".join(missing))
     needed = ["/basecamp/<project_id>/<segment>", "HOOK_RELAY_BASECAMP_SECRET", "HOOK_RELAY_BASECAMP_ROUTINE_URL",
-              "HOOK_RELAY_BASECAMP_ROUTINE_KEY", "projects", "clark_person_id", "dropped_endings", "basecamp-urls.sh"]
+              "HOOK_RELAY_BASECAMP_ROUTINE_KEY", "projects", "lois_person_id", "dropped_endings", "basecamp-urls.sh"]
     missing = [n for n in needed if n not in readme]
     check("README describes the Basecamp route, settings and secret", not missing, ", ".join(missing))
     records_checks()
@@ -455,12 +456,14 @@ async def run_checks(tmp: Path):
     services = HERE.parent / "README.md"
     check("services/README.md has the relay's row", services.is_file() and "| `hook-relay/` |" in services.read_text())
 
-    # 10. Nothing outside services/hook-relay/ and services/README.md changes (against main).
+    # 10. Nothing outside services/hook-relay/, services/README.md, Lois's prompts and the glossary
+    # changes (against main): a relay change often comes with the matching rule in Lois's texts.
     changed = changed_files()
     if changed is None:
         print("SKIP  only relay files changed  (no git checkout with a main branch)")
     else:
-        outside = [f for f in changed if not (f.startswith("services/hook-relay/") or f == "services/README.md")]
+        allowed = ("services/hook-relay/", "prompts/lois/")
+        outside = [f for f in changed if not (f.startswith(allowed) or f in ("services/README.md", "GLOSSARY.md"))]
         check("only relay files changed", not outside, ", ".join(outside))
 
 
@@ -480,7 +483,7 @@ def basecamp_add_checks():
     except add.Stop:
         check("add: a name is refused", True)
     text = (
-        "[relay]\nforward_gap_seconds = 60\n\n[basecamp]\nclark_person_id = 1\n\n"
+        "[relay]\nforward_gap_seconds = 60\n\n[basecamp]\nlois_person_id = 1\n\n"
         "# One entry per project.\n[[basecamp.projects]]\nid = 11\nname = \"One\"\n\n"
         "# Client repositories.\n[github]\nrepositories = [\"a/b\"]\n"
     )
@@ -491,9 +494,9 @@ def basecamp_add_checks():
           data.get("basecamp", {}).get("projects") == [{"id": 11, "name": "One"}, {"id": 22, "name": name}]
           and new.index("id = 22") < new.index("# Client repositories."))
     check("add: everything else stays", data.get("github") == {"repositories": ["a/b"]}
-          and data.get("relay") == {"forward_gap_seconds": 60} and data["basecamp"]["clark_person_id"] == 1)
+          and data.get("relay") == {"forward_gap_seconds": 60} and data["basecamp"]["lois_person_id"] == 1)
     check("add: a listed project is not added twice", add.with_project(new, "22", name) is None)
-    first = add.with_project("[basecamp]\nclark_person_id = 1\n\n[github]\nrepositories = []\n", "33", "Three")
+    first = add.with_project("[basecamp]\nlois_person_id = 1\n\n[github]\nrepositories = []\n", "33", "Three")
     check("add: the first project is added", tomllib.loads(first)["basecamp"]["projects"] == [{"id": 33, "name": "Three"}])
     try:
         add.with_project("[github]\nrepositories = []\n", "33", "Three")
@@ -538,19 +541,16 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
 
         # Loop guard.
         before = lois.attempts
-        r = await http.post(path, json=delivery(5002, creator_id=CLARK_ID))
-        check("delivery by Clark answers 200 dropped", r.status_code == 200 and r.json().get("status") == "dropped",
+        r = await http.post(path, json=delivery(5002, creator_id=LOIS_ID))
+        check("delivery by Lois answers 200 dropped", r.status_code == 200 and r.json().get("status") == "dropped",
               r.text)
-        check("delivery by Clark is logged as loop guard",
+        check("delivery by Lois is logged as loop guard",
               log_has("dropped source=basecamp", "event_id=basecamp-5002", "reason=loop guard"))
-        r = await http.post(path, json=delivery(5101, kind="kanban_card_assignment_changed", creator_id=CLARK_ID))
-        check("card assignment change by Clark answers 200 dropped as loop guard",
-              r.status_code == 200 and r.json().get("status") == "dropped"
-              and log_has("dropped source=basecamp", "event_id=basecamp-5101", "reason=loop guard"), r.text)
-        r = await http.post(path, json=delivery(5102, kind="kanban_card_moved", creator_id=CLARK_ID))
-        await until(lambda: "basecamp-5102" in lois.ids())
-        check("card event by Clark (Claude Code's page work) is forwarded",
-              r.status_code == 200 and r.json().get("status") == "queued" and "basecamp-5102" in lois.ids(), r.text)
+        for i, kind in ((5011, "kanban_card_assignment_changed"), (5012, "kanban_card_moved"), (5013, "comment_created")):
+            r = await http.post(path, json=delivery(i, kind=kind, creator_id=CLARK_ID))
+            await until(lambda i=i: f"basecamp-{i}" in lois.ids())
+            check(f"{kind} by Clark (Claude Code, not Lois) is forwarded",
+                  r.status_code == 200 and r.json().get("status") == "queued" and f"basecamp-{i}" in lois.ids(), r.text)
 
         # Dropped kinds.
         for i, kind in ((5003, "message_subscribers_changed"), (5004, "todo_copied")):
@@ -581,7 +581,7 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
         check("right segment with a body that is not JSON answers 200 dropped",
               r.status_code == 200 and r.json().get("status") == "dropped", r.text)
         await asyncio.sleep(0.2)
-        sent = lois.attempts - before - 2  # minus the forwards of basecamp-5102 and basecamp-5005
+        sent = lois.attempts - before - 4  # minus the forwards of basecamp-5011 to 5013 (Clark) and basecamp-5005
         check("dropped Basecamp deliveries forward nothing", sent == 0, f"{sent} extra sent")
 
         # The URL command.
@@ -690,16 +690,16 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
         check("with Lois down the event ends on the lost list",
               any(x["event_id"] == "basecamp-5200" for x in (await health(http)).json()["lost"]))
 
-    # Without Clark's id the source is not configured and forwards nothing.
-    folder = tmp / "basecamp-noclark"
+    # Without Lois's id the source is not configured and forwards nothing.
+    folder = tmp / "basecamp-nolois"
     folder.mkdir()
     before = lois.attempts
-    toml = BASECAMP_TOML.replace(f"clark_person_id = {CLARK_ID}\n", "")
+    toml = BASECAMP_TOML.replace(f"lois_person_id = {LOIS_ID}\n", "")
     async with relay(folder, lois_url, extra_toml=toml, extra_env=basecamp_env(lois_url)) as http:
         g = (await health(http)).json()["sources"]["basecamp"]
         r = await http.post(path, json=delivery(5300))
         await asyncio.sleep(0.2)
-        check("without Clark's id Basecamp is not configured and drops with 200",
+        check("without Lois's id Basecamp is not configured and drops with 200",
               g["configured"] is False and r.status_code == 200 and r.json().get("reason") == "not configured"
               and lois.attempts == before, r.text)
         try:
@@ -707,7 +707,7 @@ async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
             refused = False
         except SystemExit:
             refused = True
-        check("without Clark's id the URL command prints no URLs", refused)
+        check("without Lois's id the URL command prints no URLs", refused)
 
 
 def create_settings(folder: Path, lois_url: str) -> Settings:

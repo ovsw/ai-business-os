@@ -255,8 +255,8 @@ def main(argv: list[str]) -> int:
         if not settings.public_base_url:
             raise Stop("[relay] public_base_url is not set in the settings file")
         # Not configured(): that also needs a listed project, and this may be the first one.
-        if not config(settings).clark_person_id:
-            raise Stop("[basecamp] clark_person_id is not set in the settings file: the relay would drop every delivery")
+        if not config(settings).lois_person_id:
+            raise Stop("[basecamp] lois_person_id is not set in the settings file: the relay would drop every delivery")
 
         project = basecamp("projects", "show", pid) or {}
         name = str(project.get("name") or "").strip()

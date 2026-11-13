@@ -8,17 +8,14 @@ Basecamp retries anything else up to 10 times and then deactivates the webhook; 
 happens later, from the forwarder's queue.
 
 Dropped, with the reason in the log: a project not in the settings' list, a delivery whose
-recording.bucket.id is another project, a delivery created by Clark (loop guard: Lois writes
-as Clark) unless it is a card event, and kinds ending in one of the dropped endings. Everything
-else goes to the routine BASECAMP as the nine-field event.
-
-Clark's card events pass: Claude Code's page skills work as Clark and move cards (Client Review
-included), while Lois never touches a card, so a Clark card event is never one of her own
-writes. A card assignment change by Clark is still dropped (Ovi, 2026-11-11).
+recording.bucket.id is another project, a delivery created by Lois (loop guard: her own
+writes), and kinds ending in one of the dropped endings. Everything else goes to the routine
+BASECAMP as the nine-field event. Lois has her own Basecamp account since 2026-11-13; Clark is
+Claude Code's account, so Clark's deliveries pass like anyone else's.
 
 Settings, table [basecamp] of the settings file:
   projects          list of {id, name}: the client projects that may send
-  clark_person_id   Basecamp person id of Clark
+  lois_person_id    Basecamp person id of Lois
   dropped_endings   kind endings to drop (default "_subscribers_changed", "_copied")
 
 Bursts: structure events (to-dos, to-do lists, cards, anything moved in) of one project that
@@ -46,9 +43,6 @@ ROUTINE = "BASECAMP"
 SECRET = "HOOK_RELAY_BASECAMP_SECRET"
 DEFAULT_DROPPED_ENDINGS = ("_subscribers_changed", "_copied")
 DIGITS = re.compile(r"[0-9]+")
-# Clark's deliveries with these kinds pass the loop guard (see the module docstring).
-CLARK_CARD_PREFIX = "kanban_card_"
-CLARK_CARD_DROPPED = ("kanban_card_assignment_changed",)
 # Bursts: the kinds that may be merged, and what the merged event is called.
 MERGED_PREFIXES = ("todo_", "todolist_", "kanban_")
 MERGED_ENDINGS = ("_moved_in",)
@@ -59,7 +53,7 @@ PROJECT_URL = re.compile(r"(https://[^/]+/[0-9]+)/buckets/[0-9]+/")
 @dataclass(frozen=True)
 class Config:
     projects: dict[str, str]  # project id -> name, in the settings' order
-    clark_person_id: str
+    lois_person_id: str
     dropped_endings: tuple[str, ...]
 
 
@@ -71,19 +65,19 @@ def config(settings) -> Config:
         if not isinstance(p, dict) or not DIGITS.fullmatch(str(p.get("id", ""))):
             raise ValueError(f"[basecamp] projects: each entry needs a numeric id, got {p!r}")
         projects[str(p["id"])] = str(p.get("name", ""))
-    clark = str(table.get("clark_person_id", "")).strip()
-    if clark and not DIGITS.fullmatch(clark):
-        raise ValueError("[basecamp] clark_person_id must be a number")
+    lois = str(table.get("lois_person_id", "")).strip()
+    if lois and not DIGITS.fullmatch(lois):
+        raise ValueError("[basecamp] lois_person_id must be a number")
     endings = table.get("dropped_endings", DEFAULT_DROPPED_ENDINGS)
     if not isinstance(endings, list | tuple) or not all(isinstance(e, str) and e for e in endings):
         raise ValueError("[basecamp] dropped_endings must be a list of non-empty strings")
-    return Config(projects, clark, tuple(endings))
+    return Config(projects, lois, tuple(endings))
 
 
 def configured(settings) -> bool:
-    """The secret, at least one project and Clark's id (without it there is no loop guard)."""
+    """The secret, at least one project and Lois's id (without it there is no loop guard)."""
     c = config(settings)
-    return bool(settings.secret(SECRET)) and bool(c.projects) and bool(c.clark_person_id)
+    return bool(settings.secret(SECRET)) and bool(c.projects) and bool(c.lois_person_id)
 
 
 def segment(secret: str, project_id: str) -> str:
@@ -103,11 +97,6 @@ def utc_iso(value) -> str | None:
     if when.utcoffset() is None:
         return None
     return when.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def clark_card_event(kind: str) -> bool:
-    """A card event by Clark is Claude Code's page work, never Lois's own write."""
-    return kind.startswith(CLARK_CARD_PREFIX) and kind not in CLARK_CARD_DROPPED
 
 
 def mergeable(event: dict) -> bool:
@@ -205,10 +194,10 @@ def routes(relay) -> list[Route]:
         if str(delivery["recording"]["bucket"].get("id")) != project_id:
             relay.forwarder.drop(NAME, "other project", event_id)
             return ok("dropped", "other project")
-        if not c.clark_person_id:
+        if not c.lois_person_id:
             relay.forwarder.drop(NAME, "not configured", event_id)
             return ok("dropped", "not configured")
-        if str((delivery.get("creator") or {}).get("id")) == c.clark_person_id and not clark_card_event(delivery["kind"]):
+        if str((delivery.get("creator") or {}).get("id")) == c.lois_person_id:
             relay.forwarder.drop(NAME, "loop guard", event_id)
             return ok("dropped", "loop guard")
         if delivery["kind"].endswith(c.dropped_endings):
@@ -228,8 +217,8 @@ def urls(settings) -> list[str]:
     if not settings.public_base_url:
         raise SystemExit("[relay] public_base_url is not set in the settings file")
     c = config(settings)
-    if not c.clark_person_id:
-        raise SystemExit("[basecamp] clark_person_id is not set: every delivery would be dropped")
+    if not c.lois_person_id:
+        raise SystemExit("[basecamp] lois_person_id is not set: every delivery would be dropped")
     return [
         f"{pid}\t{name}\t{settings.public_url(path(secret, pid))}" for pid, name in c.projects.items()
     ]
