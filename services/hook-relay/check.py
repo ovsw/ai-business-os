@@ -456,12 +456,14 @@ async def run_checks(tmp: Path):
     services = HERE.parent / "README.md"
     check("services/README.md has the relay's row", services.is_file() and "| `hook-relay/` |" in services.read_text())
 
-    # 10. Nothing outside services/hook-relay/ and services/README.md changes (against main).
+    # 10. Nothing outside services/hook-relay/, services/README.md, Lois's prompts and the glossary
+    # changes (against main): a relay change often comes with the matching rule in Lois's texts.
     changed = changed_files()
     if changed is None:
         print("SKIP  only relay files changed  (no git checkout with a main branch)")
     else:
-        outside = [f for f in changed if not (f.startswith("services/hook-relay/") or f == "services/README.md")]
+        allowed = ("services/hook-relay/", "prompts/lois/")
+        outside = [f for f in changed if not (f.startswith(allowed) or f in ("services/README.md", "GLOSSARY.md"))]
         check("only relay files changed", not outside, ", ".join(outside))
 
 
