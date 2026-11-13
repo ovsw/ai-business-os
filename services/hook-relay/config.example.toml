@@ -23,10 +23,10 @@ burst_min = 3
 # Each source reads its own table here.
 
 [basecamp]
-# Basecamp person id of Clark, the account Lois writes through (example). Deliveries he
-# created are dropped (loop guard). Without it the Basecamp source is not configured, so it
-# stays commented out here: enter Clark's real id.
-# clark_person_id = 99999999
+# Basecamp person id of Lois, her own account (example). Deliveries she created are dropped
+# (loop guard). Without it the Basecamp source is not configured, so it stays commented out
+# here: enter Lois's real id.
+# lois_person_id = 99999999
 # Kinds that end in one of these are dropped.
 dropped_endings = ["_subscribers_changed", "_copied"]
 # The client projects whose webhooks may send (examples). Any other project is dropped.
