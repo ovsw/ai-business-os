@@ -503,6 +503,20 @@ def basecamp_add_checks():
         check("add: no [basecamp] table stops", False)
     except add.Stop:
         check("add: no [basecamp] table stops", True)
+    # wl-copy leaves a child that keeps its output open; the copy must not wait for it (hung on 2026-11-14).
+    import os, stat, tempfile, time
+    with tempfile.TemporaryDirectory() as bin_dir:
+        fake = Path(bin_dir) / "wl-copy"
+        fake.write_text("#!/bin/sh\ncat >/dev/null\nsleep 30 &\nexit 0\n")
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        old_path = os.environ.get("PATH", "")
+        os.environ["PATH"] = f"{bin_dir}:{old_path}"
+        try:
+            began = time.monotonic()
+            copied = add.copy("hello")
+            check("add: the copy does not wait for wl-copy's child", copied and time.monotonic() - began < 5)
+        finally:
+            os.environ["PATH"] = old_path
 
 
 async def basecamp_checks(tmp: Path, lois: FakeLois, lois_url: str):
