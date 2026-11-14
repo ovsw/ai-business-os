@@ -288,12 +288,25 @@ def main(argv: list[str]) -> int:
         print(f"3. Basecamp webhook: {ensure_webhook(pid, url, settings.public_base_url)}")
 
         message = handover(name, pid)
-        copied = shutil.which("wl-copy") and subprocess.run(["wl-copy"], input=message, text=True, capture_output=True).returncode == 0
-        print(f"4. Message for Lois{' (on your clipboard)' if copied else ''}; paste it in her Home chat:\n\n{message}")
+        print(f"4. Message for Lois{' (on your clipboard)' if copy(message) else ''}; paste it in her Home chat:\n\n{message}")
         return 0
     except Stop as e:
         print(f"Stopped: {e}", file=sys.stderr)
         return 1
+
+
+def copy(message: str) -> bool:
+    """Put the message on the clipboard. wl-copy leaves a child behind that serves the clipboard and
+    keeps any output pipe open, so its output goes to /dev/null: a captured pipe never ends and the
+    run hung there (2026-11-14)."""
+    if not shutil.which("wl-copy"):
+        return False
+    try:
+        run = subprocess.run(["wl-copy"], input=message, text=True, timeout=10,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return False
+    return run.returncode == 0
 
 
 if __name__ == "__main__":
