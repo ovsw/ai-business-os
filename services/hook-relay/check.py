@@ -2088,6 +2088,13 @@ async def tuff_names_checks(tmp: Path):
             await relay.tuff_names.tidy(NAMES_TASK)
             check("tuff names: a token Tuff refuses does not stop the other agent's comments",
                   tuff.edits[-1] == {"id": "c-claude-3", "by": CLAUDE_ID} and log_has("token not usable source=tuff", "agent=stb-r-pm"))
+            # A token Tuff took earlier ends: one look fails, the next one works with the token that is left.
+            relay.tuff_names.actors = {PM_ID: "tok-fixture-expired", CLAUDE_ID: CLAUDE_TUFF_TOKEN}
+            tuff.comments.append(tuff_comment("c-claude-4", CLAUDE_ID, tuff_text(f"@{PM_ID} fourth.")))
+            await relay.tuff_names.tidy(NAMES_TASK)
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: after a token that worked ends, the next look works again",
+                  tuff.edits[-1] == {"id": "c-claude-4", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
             relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
             edits = len(tuff.edits) - 1
 

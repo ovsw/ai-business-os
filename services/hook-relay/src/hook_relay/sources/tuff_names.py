@@ -135,6 +135,7 @@ class Names:
                         done += 1
             except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
                 log.warning("names not fixed source=tuff task=%s error=%s", task, type(error).__name__)
+                self.actors.clear()  # a token Tuff took earlier may have ended: the next look asks who each one is again
         if done:
             log.info("names fixed source=tuff task=%s comments=%s", task, done)
         return done
