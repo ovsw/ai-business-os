@@ -406,6 +406,7 @@ async def run_checks(tmp: Path):
 
         # 9. The signed sources: GitHub, Vercel, Stripe.
         await signed_source_checks(tmp, lois, lois_url)
+        await tuff_checks(tmp)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -1759,6 +1760,109 @@ async def signed_source_checks(tmp: Path, lois: FakeLois, lois_url: str):
               "HOOK_RELAY_VERCEL_ROUTINE_URL", "HOOK_RELAY_STRIPE_ROUTINE_URL", "[github] repositories", "[vercel] projects"]
     missing = [n for n in needed if n not in readme]
     check("README describes the three routes, their settings and secret names", not missing, ", ".join(missing))
+
+
+TUFF_SECRET = "tf-fixture-8a41c07e2d"
+BOTONS_TOKEN = "mdt-fixture-3f90b6d1c7"
+TUFF_ROUTINE = "rt_fixture01"
+
+
+class FakeBotons:
+    """Botons' API for a manual run: 202 with the run, or a failure on demand."""
+
+    def __init__(self):
+        self.got: list[dict] = []
+        self.fail = False
+        self.app = Starlette(routes=[Route("/api/routines/{routine}/run", self.run, methods=["POST"])])
+
+    async def run(self, request: Request):
+        if self.fail:
+            return JSONResponse({"error": "busy"}, status_code=503)
+        self.got.append({"routine": request.path_params["routine"], "auth": request.headers.get("authorization"),
+                         "type": request.headers.get("content-type"), "body": await request.body()})
+        return JSONResponse({"id": "run_fixture"}, status_code=202)
+
+
+def tuff_settings(folder: Path, agents: str, botons_url: str | None, secret: str | None = TUFF_SECRET) -> Settings:
+    folder.mkdir()
+    (folder / "hook-relay.toml").write_text(
+        f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff.agents]\n{agents}\n")
+    env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN}
+    if secret:
+        env["HOOK_RELAY_TUFF_SECRET"] = secret
+    if botons_url:
+        env |= {"HOOK_RELAY_TUFF_ROUTINE_URL": botons_url, "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}
+    return Settings.load(env)
+
+
+async def tuff_checks(tmp: Path):
+    botons = FakeBotons()
+    delivery = {"event": "agent.assigned", "data": {"title": PAYLOAD_TEXT}}
+    good = {"authorization": f"Bearer {TUFF_SECRET}"}
+    async with serve(botons.app) as botons_url:
+        settings = tuff_settings(tmp / "tuff", f'stb-r-pm = "{TUFF_ROUTINE}"', botons_url)
+        async with serve(create_app(settings)) as url, httpx.AsyncClient(base_url=url) as http:
+            h = (await health(http)).json()["sources"].get("tuff", {})
+            check("tuff: health lists the source as configured, with its agents",
+                  h.get("configured") is True and h.get("agents") == ["stb-r-pm"], json.dumps(h))
+
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            got = botons.got[0] if botons.got else {}
+            check("tuff: a wake-up with the key answers 202 and starts one run", r.status_code == 202 and len(botons.got) == 1,
+                  f"{r.status_code} {len(botons.got)}")
+            check("tuff: the run is the agent's routine, started with the device token",
+                  got.get("routine") == TUFF_ROUTINE and got.get("auth") == f"Bearer {BOTONS_TOKEN}", str(got.get("routine")))
+            check("tuff: the run is a manual one: JSON with no payload",
+                  got.get("type") == "application/json" and got.get("body") == b"{}", str(got.get("body")))
+            check("tuff: the wake-up is logged without the delivery's text",
+                  log_has("woke source=tuff", "agent=stb-r-pm") and PAYLOAD_TEXT not in LOG.text())
+            h = (await health(http)).json()["sources"]["tuff"]
+            check("tuff: health has the times of the last wake-up", bool(h.get("last_received")) and bool(h.get("last_forwarded")))
+
+            before = len(botons.got)
+            for label, headers in (("a wrong key", {"authorization": "Bearer wrong"}), ("no key", {}),
+                                   ("the key without Bearer", {"authorization": TUFF_SECRET})):
+                r = await http.post("/tuff/stb-r-pm", json=delivery, headers=headers)
+                check(f"tuff: {label} answers 401 and starts nothing", r.status_code == 401 and len(botons.got) == before,
+                      str(r.status_code))
+            r = await http.post("/tuff/someone-else", json=delivery, headers=good)
+            check("tuff: an agent not listed answers 404 and starts nothing", r.status_code == 404 and len(botons.got) == before,
+                  str(r.status_code))
+
+            botons.fail = True
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            check("tuff: Botons refusing answers 502, so Tuff tries again", r.status_code == 502, str(r.status_code))
+            check("tuff: the failure is logged with the status", log_has("wake failed source=tuff", "status=503"))
+            botons.fail = False
+
+    # Botons not reachable: 502. No key or no Botons address: 401, not configured.
+    settings = tuff_settings(tmp / "tuff-down", f'stb-r-pm = "{TUFF_ROUTINE}"', "http://127.0.0.1:9")
+    async with serve(create_app(settings)) as url, httpx.AsyncClient(base_url=url) as http:
+        r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+        check("tuff: Botons not reachable answers 502", r.status_code == 502, str(r.status_code))
+    settings = tuff_settings(tmp / "tuff-bare", f'stb-r-pm = "{TUFF_ROUTINE}"', None)
+    async with serve(create_app(settings)) as url, httpx.AsyncClient(base_url=url) as http:
+        r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+        h = (await health(http)).json()["sources"]["tuff"]
+        check("tuff: without Botons' address and token it answers 401 and is not configured",
+              r.status_code == 401 and h.get("configured") is False, f"{r.status_code} {json.dumps(h)}")
+
+    for label, agents in (("a name with capitals", f'STB = "{TUFF_ROUTINE}"'), ("a value that is no routine id", 'stb = "nope"'),
+                          ("a value that is not text", "stb = 7")):
+        try:
+            create_app(tuff_settings(tmp / f"tuff-bad-{abs(hash(label))}", agents, None))
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"tuff: [tuff.agents] with {label} is refused", refused)
+
+    text = LOG.text()
+    leaks = [v for v in (TUFF_SECRET, BOTONS_TOKEN) if v in text]
+    check("tuff: log holds neither key", not leaks, ", ".join(leaks))
+    readme = (HERE / "README.md").read_text()
+    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]")
+               if n not in readme]
+    check("README describes the Tuff route, its settings and secret names", not missing, ", ".join(missing))
 
 
 def changed_files() -> list[str] | None:

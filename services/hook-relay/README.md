@@ -21,6 +21,7 @@ Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path 
 - **`GET /health`** with `Authorization: Bearer <HOOK_RELAY_HEALTH_TOKEN>` returns JSON: per source its routine, whether it is configured, `last_received` and `last_forwarded`; `waiting`, the events not yet forwarded or lost; and `lost`, the lost list. Without the right token it answers 401. Lois's Daily catch-up reads it.
 - **Gmail** (`sources/gmail.py`, routine `GMAIL`): see [Gmail](#gmail).
 - **Telegram** (`sources/telegram.py`, routine `TELEGRAM`): see [Telegram](#telegram).
+- **Tuff** (`sources/tuff.py`): see [Tuff](#tuff). The one source that does not use the forwarder.
 - **Not configured:** a source whose routine URL or key, or its own secret, is missing still starts; its events are dropped with the reason `not configured` and health shows `configured: false`.
 
 ## Secrets
@@ -53,6 +54,8 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_VERCEL_ROUTINE_URL`, `HOOK_RELAY_VERCEL_ROUTINE_KEY` | Lois's routine `VERCEL`. |
 | `HOOK_RELAY_STRIPE_SECRET` | Signing secret (`whsec_…`) of the Stripe webhook endpoint; signs `POST /stripe`. |
 | `HOOK_RELAY_STRIPE_ROUTINE_URL`, `HOOK_RELAY_STRIPE_ROUTINE_KEY` | Lois's routine `STRIPE`. |
+| `HOOK_RELAY_TUFF_SECRET` | The key Tuff sends on `POST /tuff/<agent>`: each agent's "Authorization header" in Tuff is `Bearer ` and this value. |
+| `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (`http://127.0.0.1:7777`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only here. |
 
 Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
 
@@ -140,6 +143,22 @@ Google's push only says the calendar changed, never that time passed, so the rel
 - **Event:** `source` calendar, `kind` meeting_ended, `occurred_at` the end time, `title` the event's title, `summary` "Ended HH:MM UTC, <n> attendees", `url` the event's link, `actor` the organiser's name, `project_hint` the matched project name, else the client domain, `event_id` `calendar-<event id>-<end time>`.
 - **Channel renewal:** at start and every `renew_seconds`, a new channel (`events.watch` to `public_base_url` + `/calendar/<segment>`, with the token), then the old one is stopped. A failed renewal is retried every minute instead of waiting a full `renew_seconds`. Without `public_base_url` nothing is renewed and health says why. Health shows `watch` ("active", "expired", "renewal failed", "not renewed yet", or "not switched on"), `watch_expires`, `upcoming` (client meetings still ahead) and `last_sync`.
 - Every Google call goes through `call_google()` and the time through `now()`; `check.py` replaces both (canned answers, a clock it moves).
+
+## Tuff
+
+`POST /tuff/<agent>` is the address Tuff calls to wake an agent connected as a webhook, the moment it is given a task or mentioned. The relay starts that agent's routine in Botons (`POST <HOOK_RELAY_TUFF_ROUTINE_URL>/api/routines/<id>/run`, a manual run) and answers Tuff at once: no queue, no gap, no nine-field event.
+
+- **Why not Botons' own webhook:** a run Botons starts from a webhook gets no connectors, so the agent could not reach Tuff. A manual run keeps them.
+- **Nothing is passed on:** the run gets no payload. The agent reads its mentions and tasks from Tuff itself, so a replayed delivery can at most start one more look.
+- **Proof of the caller:** `Authorization: Bearer <HOOK_RELAY_TUFF_SECRET>`. Tuff's own signature is not checked.
+- **Answers:** 202 when Botons took the run, 401 for a missing or wrong key, 404 for an agent not listed, 502 when Botons refused or could not be reached (Tuff then tries again).
+- **Log:** `woke source=tuff agent=…` or `wake failed … status=…`; never a key.
+
+| Setting | What |
+| --- | --- |
+| `[tuff.agents]` | One line per agent: the name in the URL and the Botons routine's id, `stb-r-pm = "rt_…"`. A name is lower-case letters, digits and dashes. Anything else stops the relay from starting. |
+
+Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Tuff the agent's Webhook URL `<public_base_url>/tuff/<name>` with the same Authorization header.
 
 ## Adding a source
 

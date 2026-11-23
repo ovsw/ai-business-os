@@ -78,3 +78,8 @@ delay_minutes = 5
 tick_seconds = 30
 # How often the notification channel is renewed (at most 6 days).
 renew_seconds = 86400
+
+[tuff.agents]
+# One line per Tuff agent connected as a webhook: the name in its URL (POST /tuff/<name>) and the id of the
+# Botons routine a wake-up starts (examples).
+example-pm = "rt_ab12cd34"
