@@ -46,6 +46,6 @@ State: `~/.local/state/t3-gateway/threads.json`, the threads each agent started.
 ## Run and check
 
 ```sh
-.venv/bin/python -I check.py     # 29 checks with a made-up T3 Code: no keys, no real thread
+.venv/bin/python -I check.py     # 31 checks with a made-up T3 Code: no keys, no real thread
 ./run.sh                          # the gateway itself
 ```

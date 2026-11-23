@@ -8,5 +8,7 @@ name=T3_GATEWAY_TOKEN_$(printf '%s' "$agent" | tr 'a-z-' 'A-Z_')
 file=/home/ovs/.config/ovs/secrets.env
 if grep -qE "^$name=" "$file"; then echo "$name is already in $file" >&2; exit 1; fi
 umask 077
+# A file whose last line has no line end would get the new line glued onto it: end it first.
+if [[ -s $file && -n $(tail -c1 "$file") ]]; then printf '\n' >> "$file"; fi
 printf '%s=%s\n' "$name" "$(/usr/bin/python3 -I -c 'import secrets; print(secrets.token_urlsafe(32))')" >> "$file"
 echo "saved $name in $file; restart the gateway: systemctl --user restart t3-gateway"

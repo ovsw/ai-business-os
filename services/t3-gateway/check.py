@@ -60,6 +60,8 @@ async def serve(app):
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None, access_log=False))
     task = asyncio.create_task(server.serve())
     while not server.started:
+        if task.done():
+            raise RuntimeError("server did not start")
         await asyncio.sleep(0.01)
     try:
         yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/mcp"
@@ -175,6 +177,20 @@ async def main():
             fake.fail = True
             _, error = await call(url, PM, "list_workers")
             check("a failure of T3 Code comes back in its own words", error is not None and "fixture failure" in error, str(error))
+
+        secrets = Path(tmp) / "secrets.env"
+        secrets.write_text('OTHER_SECRET=nope\nT3_GATEWAY_TOKEN_PM="quoted-token"\nT3_GATEWAY_TOKEN_OTHER=plain-token\n# T3_GATEWAY_TOKEN_OFF=x')
+        check("tokens are read from the secrets file: only the gateway's lines, quotes removed",
+              gateway.read_tokens(secrets) == {"T3_GATEWAY_TOKEN_PM": "quoted-token", "T3_GATEWAY_TOKEN_OTHER": "plain-token"},
+              str(sorted(gateway.read_tokens(secrets))))
+        real, gateway.T3 = gateway.T3, str(Path(tmp) / "no-such-t3")
+        try:
+            await gateway.t3("list")
+            words = ""
+        except ValueError as error:
+            words = str(error)
+        gateway.T3 = real
+        check("a T3 Code that cannot be started is a plain error, with no path in it", "could not be started" in words and tmp not in words, words)
 
         for label, body in (("a name with capitals", '[agents.PM]\nprojects = ["/a"]\n'), ("a relative path", '[agents.pm]\nprojects = ["a"]\n'),
                             ("no projects", "[agents.pm]\n")):

@@ -21,8 +21,10 @@ Settings: T3_GATEWAY_CONFIG, a TOML file:
   projects = ["/work/dev/stb/setebaidservices.org-2026"]
   max_running = 3          # optional, default 3: workers at work at once
 
-Tokens: T3_GATEWAY_TOKEN_<AGENT> in the environment, the agent's name in capitals with "_" for
-"-" (T3_GATEWAY_TOKEN_STB_R_PM). An agent with no token is not served.
+Tokens: the lines T3_GATEWAY_TOKEN_<AGENT>=<token> of the file T3_GATEWAY_SECRETS, the agent's
+name in capitals with "_" for "-" (T3_GATEWAY_TOKEN_STB_R_PM). The gateway reads them from the
+file itself, so they are never in a command line or in the environment T3 Code is started
+with. An agent with no token is not served.
 
 State: T3_GATEWAY_STATE, a JSON file of the threads each agent started.
 The log names the agent, the tool and the thread; never a message or a token.
@@ -62,6 +64,19 @@ def agent_of(agents: dict[str, dict], header: bytes) -> str | None:
     return next((n for n, a in agents.items() if hmac.compare_digest(header, b"Bearer " + a["token"].encode())), None)
 
 
+def read_tokens(path: Path) -> dict[str, str]:
+    """The T3_GATEWAY_TOKEN_* lines of a secrets file; quotes around a whole value are removed."""
+    tokens = {}
+    for line in path.read_text().splitlines() if path.is_file() else []:
+        name, found, value = line.partition("=")
+        if found and re.fullmatch(r"T3_GATEWAY_TOKEN_[A-Z0-9_]+", name):
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            tokens[name] = value
+    return tokens
+
+
 def load_agents(path: Path, env) -> dict[str, dict]:
     """The agents of the settings file that have a token: name -> projects, max_running, token."""
     data = tomllib.loads(path.read_text()) if path.is_file() else {}
@@ -91,15 +106,20 @@ class Threads:
         self.data: dict[str, list[dict]] = json.loads(path.read_text()) if path.is_file() else {}
 
     def add(self, agent: str, thread: str, project: str, title: str) -> None:
+        """Remember a started worker. If the file cannot be written it stays in memory, and the next save writes it."""
         self.data.setdefault(agent, []).insert(0, {"thread": thread, "project": project, "title": title})
-        self.save()
+        try:
+            self.save()
+        except OSError as error:
+            log.warning("worker kept in memory only agent=%s thread=%s error=%s", agent, thread, type(error).__name__)
 
     def save(self) -> None:
         """Write the file. Called before a worker is started too: one that could not be remembered must not start."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, indent=1))
-        tmp.chmod(0o600)
+        tmp.unlink(missing_ok=True)
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:  # never readable by others
+            out.write(json.dumps(self.data, indent=1))
         tmp.replace(self.path)
 
     def of(self, agent: str, projects: list[str]) -> list[dict]:
@@ -109,11 +129,15 @@ class Threads:
 
 async def t3(*args: str, stdin: str | None = None) -> dict | list:
     """Run `t3 thread …  --json` and return what it printed. A failure raises with t3's own words."""
-    process = await asyncio.create_subprocess_exec(
-        T3, "thread", *args, "--json",
-        stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-    )
+    try:
+        process = await asyncio.create_subprocess_exec(
+            T3, "thread", *args, "--json",
+            stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env={k: v for k, v in os.environ.items() if not k.startswith("T3_GATEWAY_")},  # nothing of the gateway's
+        )
+    except OSError:
+        raise ValueError("T3 Code could not be started on this machine.") from None
     try:
         out, err = await asyncio.wait_for(process.communicate(stdin.encode() if stdin is not None else None), timeout=120)
     except TimeoutError:
@@ -291,8 +315,9 @@ def build(agents: dict[str, dict], threads: Threads, run=t3):
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
-    logging.getLogger("mcp").setLevel(logging.WARNING)
-    served = load_agents(Path(os.environ["T3_GATEWAY_CONFIG"]).expanduser(), os.environ)
+    logging.getLogger("mcp").setLevel(logging.ERROR)  # its warnings quote the arguments of a call it rejects: a brief
+    secrets = read_tokens(Path(os.environ["T3_GATEWAY_SECRETS"]).expanduser())
+    served = load_agents(Path(os.environ["T3_GATEWAY_CONFIG"]).expanduser(), secrets)
     state = Threads(Path(os.environ["T3_GATEWAY_STATE"]).expanduser())
     log.info("serving agents=%s", ",".join(sorted(served)) or "none")
     uvicorn.run(build(served, state), host="127.0.0.1", port=int(os.environ.get("T3_GATEWAY_PORT", "8768")),
