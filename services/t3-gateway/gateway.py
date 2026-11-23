@@ -38,8 +38,8 @@ import re
 import tomllib
 from pathlib import Path
 
-from mcp import types
 import uvicorn
+from mcp import types
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from starlette.applications import Starlette
@@ -92,17 +92,19 @@ class Threads:
 
     def add(self, agent: str, thread: str, project: str, title: str) -> None:
         self.data.setdefault(agent, []).insert(0, {"thread": thread, "project": project, "title": title})
+        self.save()
+
+    def save(self) -> None:
+        """Write the file. Called before a worker is started too: one that could not be remembered must not start."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, indent=1))
         tmp.chmod(0o600)
         tmp.replace(self.path)
 
-    def of(self, agent: str) -> list[dict]:
-        return self.data.get(agent, [])
-
-    def owns(self, agent: str, thread: str) -> bool:
-        return any(row["thread"] == thread for row in self.of(agent))
+    def of(self, agent: str, projects: list[str]) -> list[dict]:
+        """The agent's threads in the projects it has now: a project taken from it takes its threads along."""
+        return [row for row in self.data.get(agent, []) if row["project"] in projects]
 
 
 async def t3(*args: str, stdin: str | None = None) -> dict | list:
@@ -176,9 +178,15 @@ def build(agents: dict[str, dict], threads: Threads, run=t3):
             tool("list_workers", "The workers you started, newest first, with their state.", {}, []),
         ]
 
+    locks: dict[str, asyncio.Lock] = {}
+
+    def mine(agent: str) -> list[dict]:
+        return threads.of(agent, agents[agent]["projects"])
+
     def own_thread(agent: str, arguments: dict) -> str:
         thread = arguments.get("thread")
-        if not isinstance(thread, str) or not THREAD_ID.fullmatch(thread) or not threads.owns(agent, thread):
+        owned = isinstance(thread, str) and THREAD_ID.fullmatch(thread) and any(row["thread"] == thread for row in mine(agent))
+        if not owned:
             log.warning("refused agent=%s reason=not its thread", agent)
             raise ValueError("That is not a worker you started. list_workers shows yours.")
         return thread
@@ -193,13 +201,20 @@ def build(agents: dict[str, dict], threads: Threads, run=t3):
 
     async def states(agent: str) -> list[dict]:
         """The agent's threads with their state, read from T3 Code project by project."""
-        mine = {row["thread"] for row in threads.of(agent)}
+        order = [row["thread"] for row in mine(agent)]
         rows = []
-        for project in sorted({row["project"] for row in threads.of(agent)}):
+        for project in sorted({row["project"] for row in mine(agent)}):
             listed = await run("list", "--project", project)
-            rows += [summary(t) for t in listed if t.get("threadId") in mine]
-        order = [row["thread"] for row in threads.of(agent)]
+            rows += [summary(t) for t in listed if t.get("threadId") in order]
         return sorted(rows, key=lambda r: order.index(r["threadId"]))
+
+    async def room_for_one_more(agent: str, besides: str | None = None) -> None:
+        """Refuse when the agent's workers at work are at its limit. `besides`: a worker already counted."""
+        running = [r for r in await states(agent) if r.get("status") in RUNNING]
+        if besides is not None and any(r["threadId"] == besides for r in running):
+            return  # a busy worker keeps the slot it has; the message waits its turn
+        if len(running) >= agents[agent]["max_running"]:
+            raise ValueError(f"{len(running)} of your workers are still at work, which is the limit. Wait for one to finish.")
 
     @server.call_tool()
     async def call_tool(name: str, arguments: dict) -> dict:
@@ -217,20 +232,26 @@ def build(agents: dict[str, dict], threads: Threads, run=t3):
             for label, ref in (("base", base), ("branch", branch)):
                 if ref is not None and (not isinstance(ref, str) or not GIT_REF.fullmatch(ref) or ".." in ref):
                     raise ValueError(f"{label} is not a branch name.")
-            running = [r for r in await states(agent) if r.get("status") in RUNNING]
-            if len(running) >= settings["max_running"]:
-                raise ValueError(f"{len(running)} of your workers are still at work, which is the limit. Wait for one to finish.")
             args = ["start", project, "-", "--title", title, "--worktree", base] + (["--branch", branch] if branch else [])
-            started = await run(*args, stdin=message)
-            thread = started.get("threadId") if isinstance(started, dict) else None
-            if not isinstance(thread, str) or not THREAD_ID.fullmatch(thread):
-                raise ValueError("T3 Code started something but gave no thread id.")
-            threads.add(agent, thread, project, title)
+            async with locks.setdefault(agent, asyncio.Lock()):  # the count, the start and the note: one at a time
+                await room_for_one_more(agent)
+                try:
+                    threads.save()
+                except OSError:
+                    raise ValueError("The gateway cannot write its list of workers, so it started none.") from None
+                started = await run(*args, stdin=message)
+                thread = started.get("threadId") if isinstance(started, dict) else None
+                if not isinstance(thread, str) or not THREAD_ID.fullmatch(thread):
+                    raise ValueError("T3 Code started something but gave no thread id.")
+                threads.add(agent, thread, project, title)
             log.info("started agent=%s thread=%s", agent, thread)
             return {"thread": thread, "link": started.get("link")}
         if name == "message_worker":
             thread = own_thread(agent, arguments)
-            await run("send", thread, "-", stdin=text_of(arguments, "message", MESSAGE_MAX))
+            message = text_of(arguments, "message", MESSAGE_MAX)
+            async with locks.setdefault(agent, asyncio.Lock()):
+                await room_for_one_more(agent, besides=thread)  # a message wakes a worker that had finished
+                await run("send", thread, "-", stdin=message)
             log.info("messaged agent=%s thread=%s", agent, thread)
             return {"sent": True}
         if name == "read_worker":

@@ -19,7 +19,8 @@ A Boton with Workspace access runs sandboxed and cannot run `t3`. Giving it Full
 
 - Reach a project that is not in its `projects`, or a thread it did not start through the gateway (other agents', or Ovi's own).
 - Run a command, read a file, or see paths and models: answers carry the thread's state, branch, link and pull requests only.
-- Run more than `max_running` workers at once (default 3).
+- Run more than `max_running` workers at once (default 3): a start, or a message that would wake a finished worker, is refused at the limit.
+- Keep the workers of a project that was taken from it: they go out of reach with the project.
 - Send a brief over 20,000 characters.
 
 The worker itself is an ordinary T3 Code thread with that project's usual access. What the gateway limits is which projects get one and who may talk to it.
@@ -45,6 +46,6 @@ State: `~/.local/state/t3-gateway/threads.json`, the threads each agent started.
 ## Run and check
 
 ```sh
-.venv/bin/python -I check.py     # 24 checks with a made-up T3 Code: no keys, no real thread
+.venv/bin/python -I check.py     # 29 checks with a made-up T3 Code: no keys, no real thread
 ./run.sh                          # the gateway itself
 ```

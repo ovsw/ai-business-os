@@ -136,6 +136,42 @@ async def main():
             check("list_workers lists the agent's workers, newest first",
                   [w["title"] for w in listed["workers"]] == ["SIT-2", "SIT-1 Fixture"], str(listed))
 
+            # Both of pm's workers are at work. A message to a busy one waits its turn; one to a finished worker
+            # would wake a third, so it is refused until there is room.
+            first, second = thread, listed["workers"][0]["threadId"]
+            fake.threads[first]["status"] = "completed"
+            fake.threads[second]["status"] = "running"
+            await call(url, PM, "start_worker", {"project": SITE, "title": "SIT-4", "message": BRIEF})
+            _, error = await call(url, PM, "message_worker", {"thread": first, "message": "wake up"})
+            check("a message that would wake a worker past the limit is refused", error is not None and "limit" in error, str(error))
+            _, error = await call(url, PM, "message_worker", {"thread": second, "message": "one more thing"})
+            check("a message to a worker already at work goes through", error is None, str(error))
+
+            starts = len([c for c in fake.calls if c[0][0] == "start"])
+            for t in fake.threads.values():
+                t["status"] = "completed"
+            answers = await asyncio.gather(*(call(url, PM, "start_worker", {"project": SITE, "title": f"B-{i}", "message": BRIEF}) for i in range(5)))
+            check("five starts at once stay within the limit",
+                  len([c for c in fake.calls if c[0][0] == "start"]) == starts + 2 and sum(1 for _, e in answers if e) == 3,
+                  str([e for _, e in answers]))
+
+            # A project taken from the agent takes its workers along.
+            agents["pm"]["projects"] = ["/srv/fixture/new"]
+            _, error = await call(url, PM, "read_worker", {"thread": first})
+            listed_now, _ = await call(url, PM, "list_workers")
+            check("workers of a project the agent no longer has are out of reach",
+                  error is not None and "not a worker you started" in error and listed_now == {"workers": []}, str(error))
+            agents["pm"]["projects"] = [SITE]
+
+            state.parent.chmod(0o500)
+            starts = len([c for c in fake.calls if c[0][0] == "start"])
+            for t in fake.threads.values():
+                t["status"] = "completed"
+            _, error = await call(url, PM, "start_worker", {"project": SITE, "title": "no note", "message": BRIEF})
+            state.parent.chmod(0o700)
+            check("when the list of workers cannot be written, none is started",
+                  error is not None and "started none" in error and len([c for c in fake.calls if c[0][0] == "start"]) == starts, str(error))
+
             fake.fail = True
             _, error = await call(url, PM, "list_workers")
             check("a failure of T3 Code comes back in its own words", error is not None and "fixture failure" in error, str(error))
