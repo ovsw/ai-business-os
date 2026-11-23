@@ -1951,6 +1951,18 @@ def tuff_delivery(event: str, handle: str | None = "SIT-4", kind: str = "task") 
 
 
 async def tuff_claude_checks(tmp: Path):
+    before = os.environ.get("HOOK_RELAY_FIXTURE_KEY")
+    os.environ["HOOK_RELAY_FIXTURE_KEY"] = "must-not-be-passed-on"
+    try:
+        await tuff_claude_checks_with_key(tmp)
+    finally:
+        if before is None:
+            os.environ.pop("HOOK_RELAY_FIXTURE_KEY", None)
+        else:
+            os.environ["HOOK_RELAY_FIXTURE_KEY"] = before
+
+
+async def tuff_claude_checks_with_key(tmp: Path):
     folder = tmp / "tuff-claude"
     folder.mkdir()
     (folder / "hook-relay.toml").write_text(f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n" + CLAUDE_TOML)
@@ -1961,7 +1973,6 @@ async def tuff_claude_checks(tmp: Path):
     programs = FakePrograms()
     claude = app.state.relay.tuff_claudes["claude"]
     claude.run = programs
-    os.environ["HOOK_RELAY_FIXTURE_KEY"] = "must-not-be-passed-on"
 
     async def post(body, delivery=None, headers=good):
         return await http.post("/tuff/claude", json=body, headers=headers | ({"x-delivery-id": delivery} if delivery else {}))
@@ -2051,13 +2062,31 @@ async def tuff_claude_checks(tmp: Path):
         r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
         check("tuff claude: the same delivery tried again starts the worker", r.json() == {"status": "worker started"} and "SIT-7" in claude.workers, r.text)
 
+        # A worker whose thread no longer takes messages is replaced by a new one.
+        old = claude.workers["SIT-7"]
+        real_call = programs.__call__
+
+        async def send_fails(args, cwd, env, stdin, seconds):
+            if args[2] == "send":
+                programs.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
+                return 1, ""
+            return await real_call(args, cwd, env, stdin, seconds)
+
+        claude.run = send_fails
+        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
+        claude.run = programs
+        check("tuff claude: a worker that cannot be told is replaced by a new one",
+              r.json() == {"status": "worker started"} and claude.workers["SIT-7"] != old, r.text)
+
     state = json.loads((folder / "state" / "tuff-claude.json").read_text())
     check("tuff claude: the workers and seen deliveries are kept in a file only the owner reads",
           state["workers"].get("SIT-4") == claude.workers["SIT-4"] and "d-3" in state["seen"]
           and oct((folder / "state" / "tuff-claude.json").stat().st_mode)[-3:] == "600")
     again = create_app(Settings.load(env)).state.relay.tuff_claudes["claude"]
     check("tuff claude: a restart remembers each task's worker", again.workers == claude.workers)
-    os.environ.pop("HOOK_RELAY_FIXTURE_KEY", None)
+    (folder / "state" / "tuff-claude.json").write_text("not json")
+    empty = create_app(Settings.load(env)).state.relay.tuff_claudes["claude"]
+    check("tuff claude: a state file that cannot be read starts empty, not broken", empty.workers == {} and empty.seen == [])
 
     for label, toml in (("no claude path", CLAUDE_TOML.replace('claude = "/opt/fixture/claude"\n', "")),
                         ("a project key in small letters", CLAUDE_TOML.replace("SIT =", "sit =")),

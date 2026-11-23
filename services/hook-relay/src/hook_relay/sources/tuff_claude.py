@@ -150,7 +150,13 @@ class Claude:
         self.settings = settings
         self.run = run
         self.path = Path(relay.settings.state_dir) / f"tuff-{name}.json"
-        saved = json.loads(self.path.read_text()) if self.path.is_file() else {}
+        try:
+            saved = json.loads(self.path.read_text()) if self.path.is_file() else {}
+        except (OSError, ValueError):
+            saved = None
+        if not isinstance(saved, dict) or not isinstance(saved.get("workers", {}), dict) or not isinstance(saved.get("seen", []), list):
+            log.warning("state not readable, starting empty source=tuff agent=%s", name)  # workers are then started anew
+            saved = {}
         self.workers: dict[str, str] = saved.get("workers", {})  # task handle -> thread id
         self.seen: list[str] = saved.get("seen", [])  # delivery ids, newest last
         self.answering = False
@@ -177,6 +183,9 @@ class Claude:
             project = self.settings["projects"].get(HANDLE.fullmatch(task).group(1)) if task else None
             if task and task in self.workers:
                 done = await self.tell_worker(task)
+                if done is None and project:  # the thread is gone or broken: a new worker takes the task over
+                    log.warning("worker replaced source=tuff agent=%s task=%s", self.name, task)
+                    done = await self.start_worker(task, project)
             elif event == "agent.assigned" and task and project:
                 done = await self.start_worker(task, project)
             elif event == "agent.assigned" and task:
@@ -243,7 +252,11 @@ class Claude:
                         "--settings", '{"disableAllHooks":true}', "--no-session-persistence"]
                 if self.settings["model"]:
                     args += ["--model", self.settings["model"]]
-                code, _ = await self.run(args, self.settings["answer_dir"], clean_env(), None, ANSWER_SECONDS)
+                try:
+                    code, _ = await self.run(args, self.settings["answer_dir"], clean_env(), None, ANSWER_SECONDS)
+                except Exception as error:  # noqa: BLE001 (one run that breaks must not strand the ones waiting)
+                    log.warning("answer broke source=tuff agent=%s error=%s", self.name, type(error).__name__)
+                    continue
                 log.log(logging.INFO if code == 0 else logging.WARNING, "answer ended source=tuff agent=%s code=%s", self.name, code)
         finally:
             self.answering = False
