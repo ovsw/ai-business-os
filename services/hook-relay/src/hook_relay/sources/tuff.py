@@ -1,0 +1,105 @@
+"""Tuff source: POST /tuff/<agent>, the wake-up Tuff sends an agent connected as a webhook.
+
+Tuff calls it the moment the agent is given a task or mentioned. The relay then starts that
+agent's routine in Botons as a manual run, at once, and answers Tuff with the result.
+
+Why the relay stands in between: a run Botons starts from its own webhook gets no connectors
+(the call comes from outside), so an agent woken that way cannot reach Tuff. A manual run,
+started through Botons' API with a paired device's token, keeps them.
+
+Unlike the other sources, nothing goes through the forwarder: no queue, no gap, no nine-field
+event. Nothing from the delivery is passed on either: the run gets no payload, and the agent
+reads its mentions and tasks from Tuff itself. So a replayed or made-up delivery can at most
+start one more look at Tuff.
+
+Proof of the caller: the Authorization header Tuff sends, "Bearer " and HOOK_RELAY_TUFF_SECRET
+(the agent's "Authorization header" in Tuff). Tuff's own signature (x-signature) is not
+checked: it has one secret per agent, and with no payload passed on a replay does no harm.
+
+Settings: [tuff.agents] maps the name in the URL to the Botons routine's id, one line per
+agent. HOOK_RELAY_TUFF_ROUTINE_URL is the address of Botons' API (http://127.0.0.1:7777) and
+HOOK_RELAY_TUFF_ROUTINE_KEY a paired device's token.
+
+Answers: 202 when Botons took the run; 401 for a missing or wrong key; 404 for an agent not
+listed; 502 when Botons refused or could not be reached, so Tuff tries again.
+"""
+
+import hmac
+import logging
+import re
+
+import httpx
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from . import signed
+
+NAME = "tuff"
+ROUTINE = "TUFF"
+SECRET = "HOOK_RELAY_TUFF_SECRET"
+
+AGENT = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+ROUTINE_ID = re.compile(r"rt_[a-z0-9]{4,40}")
+
+log = logging.getLogger("hook-relay")
+
+
+def agents(settings) -> dict[str, str]:
+    """[tuff.agents]: the name in the URL -> the Botons routine's id. Anything else stops the start."""
+    table = settings.sources.get(NAME, {}).get("agents", {})
+    if not isinstance(table, dict):
+        raise ValueError("[tuff.agents] must be a table of agent = \"routine id\"")
+    for agent, routine in table.items():
+        if not AGENT.fullmatch(agent):
+            raise ValueError(f"[tuff.agents] {agent!r}: a name is lower-case letters, digits and dashes")
+        if not isinstance(routine, str) or not ROUTINE_ID.fullmatch(routine):
+            raise ValueError(f"[tuff.agents] {agent}: the value must be a Botons routine id, like rt_ab12cd34")
+    return dict(table)
+
+
+def configured(settings) -> bool:
+    return bool(agents(settings)) and bool(settings.secret(SECRET))
+
+
+def health(relay) -> dict:
+    return {"agents": sorted(agents(relay.settings))}
+
+
+def routes(relay) -> list[Route]:
+    listed = agents(relay.settings)
+
+    async def receive(request: Request):
+        secret = relay.settings.secret(SECRET)
+        botons = relay.settings.routine(ROUTINE)
+        if not secret or not botons:
+            return signed.unauthorized(relay, NAME, "not configured")
+        given = request.headers.get("authorization")
+        if not given:
+            return signed.unauthorized(relay, NAME, "missing key")
+        if not hmac.compare_digest(given.strip().encode(), f"Bearer {secret}".encode()):
+            return signed.unauthorized(relay, NAME, "wrong key")
+        agent = request.path_params["agent"]
+        routine = listed.get(agent)
+        if routine is None:
+            relay.forwarder.drop(NAME, "agent not listed")
+            return JSONResponse({"error": "unknown agent"}, status_code=404)
+        relay.state.touch(NAME, "last_received", signed.now())
+        url, token = botons
+        try:
+            answer = await relay.forwarder.http.post(
+                f"{url.rstrip('/')}/api/routines/{routine}/run",
+                content=b"{}",
+                headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
+            )
+        except httpx.HTTPError as error:
+            log.warning("wake failed source=%s agent=%s error=%s", NAME, agent, type(error).__name__)
+            return JSONResponse({"status": "failed"}, status_code=502)
+        if not answer.is_success:
+            log.warning("wake failed source=%s agent=%s status=%s", NAME, agent, answer.status_code)
+            return JSONResponse({"status": "failed"}, status_code=502)
+        relay.state.touch(NAME, "last_forwarded", signed.now())
+        log.info("woke source=%s agent=%s", NAME, agent)
+        return JSONResponse({"status": "started"}, status_code=202)
+
+    return [Route("/tuff/{agent}", receive, methods=["POST"])]

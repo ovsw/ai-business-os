@@ -12,6 +12,6 @@ and may define:
   merged(events) -> dict            the one event that stands for a burst of mergeable events of one project
 """
 
-from . import basecamp, calendar, generic, github, gmail, stripe, telegram, vercel
+from . import basecamp, calendar, generic, github, gmail, stripe, telegram, tuff, vercel
 
-SOURCES = [generic, basecamp, github, vercel, stripe, gmail, telegram, calendar]
+SOURCES = [generic, basecamp, github, vercel, stripe, gmail, telegram, calendar, tuff]
