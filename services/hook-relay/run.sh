@@ -10,6 +10,11 @@ get() {
   if [[ $v == \"*\" || $v == \'*\' ]]; then v=${v:1:${#v}-2}; fi
   printf '%s' "$v"
 }
+# The Tuff token of each agent whose mentions the relay rewrites: every HOOK_RELAY_TUFF_TOKEN_<NAME> line.
+tuff_tokens=()
+while IFS= read -r name; do
+  tuff_tokens+=("$name=$(get "$name")")
+done < <(grep -oE '^HOOK_RELAY_TUFF_TOKEN_[A-Z0-9_]+' /home/ovs/.config/ovs/secrets.env | sort -u)
 # Pass only what the relay needs; never other secrets. A missing key is passed empty:
 # that source is then "not configured" and drops its events.
 # XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS (not secrets) let gws reach the keyring that holds its key.
@@ -48,4 +53,5 @@ exec env -i HOME="$HOME" PATH=/usr/bin:/bin \
   HOOK_RELAY_TUFF_SECRET="$(get HOOK_RELAY_TUFF_SECRET)" \
   HOOK_RELAY_TUFF_ROUTINE_URL="$(get HOOK_RELAY_TUFF_ROUTINE_URL)" \
   HOOK_RELAY_TUFF_ROUTINE_KEY="$(get HOOK_RELAY_TUFF_ROUTINE_KEY)" \
+  "${tuff_tokens[@]}" \
   "$DIR/.venv/bin/python" -I -m hook_relay

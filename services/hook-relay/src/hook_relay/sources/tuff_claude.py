@@ -58,6 +58,9 @@ ANSWER = """You are the agent Claude in Tuff, the project manager Ovi's team use
      read_post), or the thread (read_messages). If the project names a document For agents, read it and follow it.
    - Answer where you were asked: comment with reply_to set to the comment that mentioned you, or send_message in
      the thread. Short, plain, your own view with its reasons.
+   - Mentioning: "@" and someone's id (list_people gives it) at the start of a comment. Never mention a person
+     you are answering: Tuff tells them of a reply. Mention an agent only when it waits on your answer to carry on
+     or must act on it, since an agent is not told of a reply. When in doubt, do not mention.
    - Then mark_read the mention.
 3. You may read files on this machine and search the web to answer well. You cannot change anything here, and
    you start no work. If the mention asks for work to be done, say in your answer that assigning the task to
@@ -165,6 +168,7 @@ class Claude:
         self.retry_seconds = RETRY_SECONDS
         self.answering = False
         self.waiting: list[str] = []  # prompts of the runs still to come, while one is at work
+        self.after_answer = None  # called when a background run ended, whatever its result
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -300,6 +304,8 @@ class Claude:
                     log.warning("answer broke source=tuff agent=%s error=%s", self.name, type(error).__name__)
                     code = -1
                 log.log(logging.INFO if code == 0 else logging.WARNING, "answer ended source=tuff agent=%s code=%s", self.name, code)
+                if self.after_answer:
+                    self.after_answer()
                 if code == 0:
                     failed.discard(prompt)  # a later run of the same words gets its own second try
                 elif prompt not in failed:  # else the mention would wait for some unrelated wake-up

@@ -56,6 +56,7 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_STRIPE_ROUTINE_URL`, `HOOK_RELAY_STRIPE_ROUTINE_KEY` | Lois's routine `STRIPE`. |
 | `HOOK_RELAY_TUFF_SECRET` | The key Tuff sends on `POST /tuff/<agent>`: each agent's "Authorization header" in Tuff is `Bearer ` and this value. |
 | `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (`http://127.0.0.1:7777`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only here. |
+| `HOOK_RELAY_TUFF_TOKEN_<NAME>` | Optional, one per agent: that agent's own Tuff token, with the agent's name in capitals and dashes as underscores (`HOOK_RELAY_TUFF_TOKEN_STB_R_PM`). With it, the relay turns the `@<id>` the agent writes in task comments into a mention by name. `run.sh` passes every line with this prefix. |
 
 Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
 
@@ -154,6 +155,7 @@ Google's push only says the calendar changed, never that time passed, so the rel
 - **Bursts:** before starting a run the relay reads the routine's runs from Botons. One still queued: the wake-up is skipped, since that run will read everything that arrived. One running: one more is queued behind it. So an agent has at most one run going and one waiting. If the runs cannot be read, the run is started anyway.
 - **Answers:** 202 when Botons took the run or one was already waiting, 401 for a missing or wrong key, 404 for an agent not listed, 502 when Botons refused or could not be reached (Tuff then tries again).
 - **Log:** `woke source=tuff agent=…`, `skipped … reason=a run is already waiting` or `wake failed … status=…`; never a key.
+- **Mentions by name:** Tuff's tools for agents take text only, so an agent mentions someone as `@<id>`, and Tuff shows people that bare id. For each agent whose Tuff token is in `HOOK_RELAY_TUFF_TOKEN_<NAME>`, the relay rewrites that agent's task comments through Tuff's API: same words, the id replaced by a real mention with the name. It does so on each delivery about a task and again when the woken agent's run ends. Tuff wakes nobody again for the edit and marks the comment as edited. Not touched: comments of agents with no token here (Tuff lets nobody edit another's comment), ids inside code, questions with choices, and anything outside task comments. Log: `names fixed source=tuff task=… comments=…`. `[tuff] api` sets Tuff's address (`https://usetuff.com` unless set).
 
 | Setting | What |
 | --- | --- |
