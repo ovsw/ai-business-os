@@ -12,8 +12,9 @@ event. Nothing from the delivery is passed on either: the run gets no payload, a
 reads its mentions and tasks from Tuff itself. So a replayed or made-up delivery can at most
 start one more look at Tuff.
 
-Proof of the caller: the Authorization header Tuff sends, "Bearer " and HOOK_RELAY_TUFF_SECRET
-(the agent's "Authorization header" in Tuff). Tuff's own signature (x-signature) is not
+Proof of the caller: the Authorization header Tuff sends, HOOK_RELAY_TUFF_SECRET with or
+without "Bearer " in front (the agent's "Authorization header" in Tuff, which Tuff sends as
+typed). A wrong key is logged with its shape, never its value. Tuff's own signature (x-signature) is not
 checked: it has one secret per agent, and with no payload passed on a replay does no harm.
 
 Settings: [tuff.agents] maps the name in the URL to the Botons routine's id, one line per
@@ -72,6 +73,14 @@ def health(relay) -> dict:
     return {"agents": sorted(agents(relay.settings))}
 
 
+def key_of(header: str) -> tuple[str, str]:
+    """The key in an Authorization header and how it came: after "Bearer", or bare."""
+    value = header.strip()
+    if value[:7].lower() == "bearer ":
+        return value[7:].strip(), "with Bearer"
+    return value, "without Bearer"
+
+
 async def waiting(http, url: str, headers: dict) -> bool:
     """A run of the routine is queued and not yet started. False when the runs cannot be read."""
     try:
@@ -93,8 +102,10 @@ def routes(relay) -> list[Route]:
         given = request.headers.get("authorization")
         if not given:
             return signed.unauthorized(relay, NAME, "missing key")
-        if not hmac.compare_digest(given.strip().encode(), f"Bearer {secret}".encode()):
-            return signed.unauthorized(relay, NAME, "wrong key")
+        key, shape = key_of(given)
+        if not hmac.compare_digest(key.encode(), secret.encode()):
+            same = "same" if len(key) == len(secret) else "other"
+            return signed.unauthorized(relay, NAME, f"wrong key ({shape}, {same} length)")
         agent = request.path_params["agent"]
         routine = listed.get(agent)
         if routine is None:
