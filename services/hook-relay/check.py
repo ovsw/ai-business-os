@@ -2300,6 +2300,14 @@ async def tuff_names_checks(tmp: Path):
             tuff.activity = held
             gone = await names.tidy(other)
             check("tuff names: a task no token may see, or that is gone, is nothing to do and no failure", gone == 0)
+            held_actors, names.actors = names.actors, {}
+            try:
+                await names.task(other)
+                raised = False
+            except httpx.HTTPError:
+                raised = True
+            names.actors = held_actors
+            check("tuff names: with nobody to read a task with, reading it fails so it is tried again", raised)
             names.pending = {other: 0}
             tuff.activity.insert(0, {"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T11:00:00.000Z"})
             names.activity_seconds = 0.05

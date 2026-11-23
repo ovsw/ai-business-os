@@ -126,6 +126,8 @@ class Names:
 
         Each agent sees only its own projects, and a task can be deleted, so 403 and 404 are answers, not failures.
         """
+        if not self.actors:  # nobody to read it with just now (a failed look cleared them): a failure, tried again
+            raise httpx.HTTPError("no usable token")
         for token in dict.fromkeys(self.actors.values()):
             try:
                 return await self.call("GET", f"/api/tasks/{task}", token)
