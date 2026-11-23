@@ -2049,6 +2049,48 @@ async def tuff_names_checks(tmp: Path):
             check("tuff names: when the Botons run has ended, what the agent wrote is rewritten",
                   tuff.edits[-1] == {"id": "c-pm-2", "by": PM_ID}, json.dumps(tuff.edits))
 
+            # Runs that cannot be read are not an ended run; a wake-up skipped for a queued run is watched too.
+            botons.runs = [{"status": "queued"}]
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            botons.runs = None
+            await asyncio.sleep(0.3)
+            tuff.comments.append(tuff_comment("c-pm-3", PM_ID, tuff_text(f"@{CLAUDE_ID} once more.")))
+            await asyncio.sleep(0.3)
+            check("tuff names: while the runs cannot be read nothing is rewritten",
+                  r.json() == {"status": "waiting"} and len(tuff.edits) == edits + 1, json.dumps(tuff.edits))
+            botons.runs = []
+            await until(lambda: len(tuff.edits) == edits + 2)
+            check("tuff names: a wake-up skipped for a queued run is still followed to that run's end",
+                  tuff.edits[-1] == {"id": "c-pm-3", "by": PM_ID}, json.dumps(tuff.edits))
+            edits += 1
+
+            # A second mention arrives while an answer is at work: both tasks are looked at when the last run ends.
+            programs.hold = asyncio.Event()
+            runs_before = len(programs.of("claude"))
+            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-2"})
+            await until(lambda: len(programs.of("claude")) == runs_before + 1)
+            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-3"})
+            await asyncio.sleep(0.2)
+            tuff.comments.append(tuff_comment("c-claude-2", CLAUDE_ID, tuff_text(f"@{PM_ID} second answer.")))
+            still = len(tuff.edits)
+            programs.hold.set()
+            await until(lambda: len(tuff.edits) == still + 1)
+            check("tuff names: with a run waiting behind another, the rewrite comes after the last one",
+                  len(programs.of("claude")) == runs_before + 2 and tuff.edits[-1] == {"id": "c-claude-2", "by": CLAUDE_ID}, json.dumps(tuff.edits[-2:]))
+            programs.hold = None
+            edits = len(tuff.edits) - 1
+
+            # One token Tuff refuses: the other agent's comments are still rewritten.
+            kept = dict(relay.tuff_names.tokens)
+            relay.tuff_names.tokens = {"stb-r-pm": "tok-fixture-expired", "claude": CLAUDE_TUFF_TOKEN}
+            relay.tuff_names.actors = {}
+            tuff.comments.append(tuff_comment("c-claude-3", CLAUDE_ID, tuff_text(f"@{PM_ID} third.")))
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: a token Tuff refuses does not stop the other agent's comments",
+                  tuff.edits[-1] == {"id": "c-claude-3", "by": CLAUDE_ID} and log_has("token not usable source=tuff", "agent=stb-r-pm"))
+            relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
+            edits = len(tuff.edits) - 1
+
             # Nothing to do: no edit. Not a task, or no id: Tuff is not asked.
             calls = len(tuff.calls)
             await relay.tuff_names.tidy(NAMES_TASK)

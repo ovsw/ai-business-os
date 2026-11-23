@@ -168,7 +168,7 @@ class Claude:
         self.retry_seconds = RETRY_SECONDS
         self.answering = False
         self.waiting: list[str] = []  # prompts of the runs still to come, while one is at work
-        self.after_answer = None  # called when a background run ended, whatever its result
+        self.after_answer = None  # called when the background runs have all ended, whatever their results
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -304,8 +304,6 @@ class Claude:
                     log.warning("answer broke source=tuff agent=%s error=%s", self.name, type(error).__name__)
                     code = -1
                 log.log(logging.INFO if code == 0 else logging.WARNING, "answer ended source=tuff agent=%s code=%s", self.name, code)
-                if self.after_answer:
-                    self.after_answer()
                 if code == 0:
                     failed.discard(prompt)  # a later run of the same words gets its own second try
                 elif prompt not in failed:  # else the mention would wait for some unrelated wake-up
@@ -315,3 +313,5 @@ class Claude:
                     await asyncio.sleep(self.retry_seconds)
         finally:
             self.answering = False
+            if self.after_answer:  # only now: every run that waited, and each second try, has written what it had to
+                self.after_answer()

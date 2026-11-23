@@ -85,7 +85,7 @@ class Names:
         self.relay = relay
         self.tokens = agent_tokens
         self.api = address
-        self.actors: dict[str, str] = {}  # actor id -> its token
+        self.actors: dict[str, str] = {}  # actor id -> its token, for the tokens Tuff took
         self.people: dict[str, str] = {}  # actor id -> name
         self.people_at = 0.0
         self.touched: dict[str, set[str]] = {}  # agent -> tasks to look at again when its run ends
@@ -99,12 +99,18 @@ class Names:
 
     async def learn(self) -> None:
         """Who each token is, and the names of everyone in the workspace."""
-        for token in self.tokens.values():
-            if token not in self.actors.values():
+        for agent, token in self.tokens.items():
+            if token in self.actors.values():
+                continue
+            try:  # a token Tuff refuses (expired, replaced) must not stop the other agents' comments
                 me = await self.call("GET", "/api/me", token)
                 self.actors[str(me["actor"]["id"])] = token
+            except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+                log.warning("token not usable source=tuff agent=%s error=%s", agent, type(error).__name__)
+        if not self.actors:
+            raise httpx.HTTPError("no usable token")
         if time.monotonic() - self.people_at > PEOPLE_SECONDS or not self.people:
-            listed = await self.call("GET", "/api/people", next(iter(self.tokens.values())))
+            listed = await self.call("GET", "/api/people", next(iter(self.actors.values())))
             rows = listed if isinstance(listed, list) else next((v for v in listed.values() if isinstance(v, list)), [])
             self.people = {str(p["actor_id"]): p["name"] for p in rows
                            if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("name") and p.get("actor_id")}
@@ -118,7 +124,7 @@ class Names:
         async with self.relay.lock("tuff-names"):
             try:
                 await self.learn()
-                item = await self.call("GET", f"/api/tasks/{task}", next(iter(self.tokens.values())))
+                item = await self.call("GET", f"/api/tasks/{task}", next(iter(self.actors.values())))
                 for comment in item.get("comments") or []:
                     token = self.actors.get(str(comment.get("author_id")))
                     if not token or comment.get("choices") or comment.get("asked"):

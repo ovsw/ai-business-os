@@ -97,14 +97,19 @@ def key_of(header: str) -> tuple[str, str]:
     return value, "without Bearer"
 
 
-async def waiting(http, url: str, headers: dict, statuses: tuple[str, ...] = ("queued",)) -> bool:
-    """A run of the routine is queued and not yet started. False when the runs cannot be read."""
+async def statuses(http, url: str, headers: dict) -> list | None:
+    """The status of each run of the routine. None when the runs cannot be read."""
     try:
         answer = await http.get(url, headers=headers)
-        runs = answer.json() if answer.is_success else []
+        runs = answer.json() if answer.is_success else None
     except (httpx.HTTPError, ValueError):
-        return False
-    return isinstance(runs, list) and any(isinstance(r, dict) and r.get("status") in statuses for r in runs)
+        return None
+    return [r.get("status") for r in runs if isinstance(r, dict)] if isinstance(runs, list) else None
+
+
+async def waiting(http, url: str, headers: dict) -> bool:
+    """A run of the routine is queued and not yet started. False when the runs cannot be read."""
+    return "queued" in (await statuses(http, url, headers) or [])
 
 
 def routes(relay) -> list[Route]:
@@ -119,15 +124,25 @@ def routes(relay) -> list[Route]:
     watching: set[str] = set()
 
     async def after_runs(agent: str, url: str, headers: dict) -> None:
-        """When the agent's runs in Botons have ended, look again at the tasks it was woken for."""
+        """When the agent's runs in Botons have ended, look again at the tasks it was woken for.
+
+        Runs that cannot be read count as still at work. After the last look the tasks are swept anyway:
+        that rewrites what is there by then, and any later delivery about a task looks at it again.
+        """
         try:
             for _ in range(RUN_POLLS):
                 await asyncio.sleep(relay.tuff_run_poll_seconds)
-                if not await waiting(relay.forwarder.http, url, headers, ("queued", "running")):
+                found = await statuses(relay.forwarder.http, url, headers)
+                if found is not None and "queued" not in found and "running" not in found:
                     break
         finally:
-            watching.discard(agent)
+            watching.discard(agent)  # before the sweep: a wake-up from here on gets a watcher of its own
         names.sweep(agent)
+
+    def watch(agent: str, url: str, headers: dict) -> None:
+        if names.tokens and agent not in watching:
+            watching.add(agent)
+            relay.spawn(after_runs(agent, url, headers))
 
     async def receive(request: Request):
         secret = relay.settings.secret(SECRET)
@@ -162,6 +177,7 @@ def routes(relay) -> list[Route]:
         async with relay.lock(f"tuff-{agent}"):  # two wake-ups at once must not both find nothing waiting
             if await waiting(relay.forwarder.http, f"{runs}/runs", headers):
                 log.info("skipped source=%s agent=%s reason=a run is already waiting", NAME, agent)
+                watch(agent, f"{runs}/runs", headers)  # that run may have been queued before this relay started
                 return JSONResponse({"status": "waiting"}, status_code=202)
             try:
                 answer = await relay.forwarder.http.post(f"{runs}/run", content=b"{}", headers=headers)
@@ -173,9 +189,7 @@ def routes(relay) -> list[Route]:
             return JSONResponse({"status": "failed"}, status_code=502)
         relay.state.touch(NAME, "last_forwarded", signed.now())
         log.info("woke source=%s agent=%s", NAME, agent)
-        if names.tokens and agent not in watching:
-            watching.add(agent)
-            relay.spawn(after_runs(agent, f"{runs}/runs", headers))
+        watch(agent, f"{runs}/runs", headers)
         return JSONResponse({"status": "started"}, status_code=202)
 
     return [Route("/tuff/{agent}", receive, methods=["POST"])]
