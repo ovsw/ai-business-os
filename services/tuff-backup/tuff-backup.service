@@ -1,0 +1,9 @@
+[Unit]
+Description=Tuff backup: everything the backup agent can read, as files in ~/backups/tuff
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+ExecStart=/work/dev/ovs/ai-business-os/services/tuff-backup/run.sh
