@@ -6,8 +6,11 @@ mention (the kind a person's "@Name" makes), and an agent may edit its own comme
 rewrites them: same words, the id replaced by a mention with the name. Tuff does not wake anyone
 again for an edit, and marks the comment as edited.
 
-When: on each delivery about a task (the comment that caused it is there by then), and again
-when the woken agent's run ends, for what it wrote meanwhile. Only comments on tasks.
+When: on each delivery about a task (the comment that caused it is there by then), again when
+the woken agent's run ends, for what it wrote meanwhile, and once a minute for every task Tuff's
+activity shows a new comment on. That last look is the one that always comes: Tuff sends no
+delivery when it holds a wake-up back (its limit on agents handing work to each other) or when
+the one mentioned is a person. Only comments on tasks.
 
 Whose comments: those of the agents whose Tuff token the relay holds, as
 HOOK_RELAY_TUFF_TOKEN_<NAME> (the agent's name in the URL, in capitals, dashes as underscores).
@@ -19,6 +22,7 @@ Left alone: ids of nobody in the workspace, ids inside code, and questions (a co
 choices), whose edit was not tried.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -31,6 +35,7 @@ UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 OBJECT_ID = re.compile(UUID)
 WRITTEN = re.compile(rf"@({UUID})(?![0-9a-f-])")
 PEOPLE_SECONDS = 600.0
+ACTIVITY_SECONDS = 60.0
 CODE = ("codeBlock", "code_block")
 
 log = logging.getLogger("hook-relay")
@@ -89,6 +94,8 @@ class Names:
         self.people: dict[str, str] = {}  # actor id -> name
         self.people_at = 0.0
         self.touched: dict[str, set[str]] = {}  # agent -> tasks to look at again when its run ends
+        self.activity_seconds = ACTIVITY_SECONDS
+        self.since: dict[str, str] = {}  # token -> the time of the newest activity already looked at
 
     async def call(self, method: str, path: str, token: str, body: dict | None = None):
         headers = {"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "hook-relay"}
@@ -152,3 +159,35 @@ class Names:
         """The agent's run ended: look once more at every task it was woken for."""
         for task in sorted(self.touched.pop(agent, set())):
             self.relay.spawn(self.tidy(task))
+
+    async def recent(self) -> set[str]:
+        """The tasks with a comment newer than the last look, as each token's activity shows them."""
+        tasks: set[str] = set()
+        for token in dict.fromkeys(self.tokens.values()):
+            try:
+                feed = await self.call("GET", "/api/activity", token)
+            except (httpx.HTTPError, ValueError):
+                continue  # this token next time; tidy() reports a token Tuff refuses
+            rows = feed if isinstance(feed, list) else next((v for v in feed.values() if isinstance(v, list)), []) \
+                if isinstance(feed, dict) else []
+            since, newest = self.since.get(token, ""), self.since.get(token, "")
+            for event in rows:
+                at = event.get("at") if isinstance(event, dict) else None
+                if not isinstance(at, str) or at <= since:
+                    continue
+                newest = max(newest, at)
+                task = event.get("object_id")
+                if event.get("action") == "task.comment" and isinstance(task, str) and OBJECT_ID.fullmatch(task):
+                    tasks.add(task)
+            self.since[token] = newest
+        return tasks
+
+    async def follow(self) -> None:
+        """Until the relay stops: look at Tuff's activity and rewrite the comments new since the last look."""
+        while True:
+            try:
+                for task in sorted(await self.recent()):
+                    await self.tidy(task)
+            except Exception as error:  # noqa: BLE001 (one look that breaks must not end the following)
+                log.warning("activity not followed source=tuff error=%s", type(error).__name__)
+            await asyncio.sleep(self.activity_seconds)

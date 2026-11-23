@@ -89,6 +89,12 @@ def health(relay) -> dict:
     return {"configured": ready, "agents": sorted(listed), "claude": sorted(claudes), "names": names}
 
 
+def tasks(relay) -> list:
+    """Background work: following Tuff's activity, when the relay holds an agent's Tuff token."""
+    names = getattr(relay, "tuff_names", None)
+    return [names.follow()] if names is not None and names.tokens else []
+
+
 def key_of(header: str) -> tuple[str, str]:
     """The key in an Authorization header and how it came: after "Bearer", or bare."""
     value = header.strip()

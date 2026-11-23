@@ -1930,7 +1930,9 @@ class FakeTuff:
         self.comments: list[dict] = []
         self.edits: list[dict] = []
         self.calls: list[str] = []
+        self.activity: list[dict] | None = None  # what GET /api/activity answers; None: 404
         self.app = Starlette(routes=[Route("/api/me", self.me), Route("/api/people", self.people),
+                                     Route("/api/activity", self.feed),
                                      Route("/api/tasks/{task}", self.task),
                                      Route("/api/comments/{comment}", self.edit, methods=["PATCH"])])
 
@@ -1947,6 +1949,11 @@ class FakeTuff:
             return JSONResponse({}, status_code=401)
         return JSONResponse([{"actor_id": PM_ID, "name": "Fixture PM"}, {"actor_id": CLAUDE_ID, "name": "Claude"},
                              {"actor_id": PERSON_ID, "name": "Fixture Person"}])
+
+    async def feed(self, request: Request):
+        if not self.who(request) or self.activity is None:
+            return JSONResponse({}, status_code=404)
+        return JSONResponse({"events": self.activity, "next_cursor": None})
 
     async def task(self, request: Request):
         if not self.who(request) or request.path_params["task"] != NAMES_TASK:
@@ -2096,6 +2103,29 @@ async def tuff_names_checks(tmp: Path):
             check("tuff names: after a token that worked ends, the next look works again",
                   tuff.edits[-1] == {"id": "c-claude-4", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
             relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
+            edits = len(tuff.edits) - 1
+
+            # No delivery at all (Tuff held the wake-up back): the comment is found through Tuff's activity.
+            names = relay.tuff_names
+            tuff.comments.append(tuff_comment("c-quiet", CLAUDE_ID, tuff_text(f"@{PERSON_ID} for you.")))
+            tuff.activity = [{"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T10:00:00.000Z"},
+                             {"action": "task.update", "object_id": STRANGER_ID, "at": "2026-01-01T09:00:00.000Z"},
+                             {"action": "task.comment", "object_id": "../me", "at": "2026-01-01T08:00:00.000Z"}]
+            found = await names.recent()
+            check("tuff names: the activity gives the tasks with a new comment, and only those", found == {NAMES_TASK}, str(found))
+            check("tuff names: the same activity again gives nothing", await names.recent() == set())
+            tuff.activity.insert(0, {"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T11:00:00.000Z"})
+            names.activity_seconds = 0.05
+            before_follow = len(tuff.edits)
+            following = asyncio.create_task(names.follow())
+            await until(lambda: len(tuff.edits) == before_follow + 1)
+            check("tuff names: a comment no delivery told of is rewritten by following the activity",
+                  tuff.edits[-1] == {"id": "c-quiet", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
+            tuff.activity = None
+            await asyncio.sleep(0.2)
+            check("tuff names: activity that cannot be read does not end the following", not following.done())
+            following.cancel()
+            names.activity_seconds = 60.0
             edits = len(tuff.edits) - 1
 
             # Nothing to do: no edit. Not a task, or no id: Tuff is not asked.
