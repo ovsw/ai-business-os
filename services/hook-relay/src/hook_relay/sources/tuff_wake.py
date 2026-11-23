@@ -82,19 +82,22 @@ class Wakes:
         self.limit = limit
         self.grace = GRACE_SECONDS
         self.retry_seconds = WAKE_RETRY_SECONDS
-        # (agent, task id) -> when Tuff's deliveries came; each stands for one activity, and is taken off when matched
-        self.delivered: dict[tuple[str, str], list[float]] = {}
+        # (agent, task id, kind of wake-up) -> when Tuff's deliveries came; each stands for one activity of that
+        # kind, and is taken off when matched
+        self.delivered: dict[tuple[str, str, str], list[float]] = {}
+        self.used: deque[str] = deque(maxlen=SEEN_MAX)  # comments already taken as the source of an activity
         self.undone: list[tuple[dict, int]] = []  # activity whose task could not be read, with the looks it had
         self.seen: deque[str] = deque(maxlen=SEEN_MAX)  # activity ids already looked at
         self.hops: dict[str, int] = {}  # task id -> hand-overs between agents since a person's last activity
         self.stopped: set[str] = set()  # tasks the relay said it stopped on
 
-    def note(self, agent: str, data: dict) -> None:
-        """A delivery from Tuff came for this agent."""
+    def note(self, agent: str, kind, data: dict) -> None:
+        """A delivery from Tuff came for this agent: `kind` is its event, agent.assigned or agent.mentioned."""
         task = data.get("object_id")
-        if data.get("object_type") == "task" and isinstance(task, str):
-            self.delivered.setdefault((agent, task), []).append(time.time())
-            del self.delivered[(agent, task)][:-50]
+        if data.get("object_type") == "task" and isinstance(task, str) and isinstance(kind, str):
+            came = self.delivered.setdefault((agent, task, kind), [])
+            came.append(time.time())
+            del came[:-50]
 
     def agents(self) -> dict[str, str]:
         """Actor id -> agent name, for the agents whose token Tuff took."""
@@ -112,10 +115,15 @@ class Wakes:
         elif event.get("action") == "task.comment":
             at = epoch(event["at"])
             item = await self.names.call("GET", f"/api/tasks/{task}", next(iter(self.names.actors.values())))
-            for comment in item.get("comments") or []:
-                made = epoch(str(comment.get("created_at")))
-                if str(comment.get("author_id")) == actor and at is not None and made is not None and abs(made - at) <= 3:
-                    mentioned(comment.get("body"), ids)
+            # The activity does not name its comment: it is the author's comment nearest in time that no other
+            # activity was matched to. So two comments seconds apart are not both read for each activity.
+            near = [(abs(made - at), comment) for comment in item.get("comments") or []
+                    if str(comment.get("author_id")) == actor and comment.get("id") not in self.used and at is not None
+                    and (made := epoch(str(comment.get("created_at")))) is not None and abs(made - at) <= 3]
+            if near:
+                comment = min(near, key=lambda pair: pair[0])[1]
+                self.used.append(comment.get("id"))
+                mentioned(comment.get("body"), ids)
         return kind, sorted(i for i in ids if i in agents and i != actor)
 
     async def look(self, events: list[dict]) -> None:
@@ -152,12 +160,12 @@ class Wakes:
                     continue
                 body = {"event": kind, "data": {"object_type": "task", "object_id": task, "relay": True}
                         | ({"handle": handle} if handle else {})}
-                self.relay.spawn(self.late(agents[actor_id], task, event, body))
+                self.relay.spawn(self.late(agents[actor_id], task, kind, event, body))
 
-    async def late(self, agent: str, task: str, event: dict, body: dict) -> None:
+    async def late(self, agent: str, task: str, kind: str, event: dict, body: dict) -> None:
         await asyncio.sleep(self.grace)
         at = epoch(event["at"]) or 0.0
-        came = self.delivered.get((agent, task), [])
+        came = self.delivered.get((agent, task, kind), [])
         match = next((t for t in came if t >= at - SLACK_SECONDS), None)
         if match is not None:
             came.remove(match)  # Tuff woke it itself; that delivery stands for this activity only

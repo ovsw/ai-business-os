@@ -37,6 +37,7 @@ OBJECT_ID = re.compile(UUID)
 WRITTEN = re.compile(rf"@({UUID})(?![0-9a-f-])")
 PEOPLE_SECONDS = 600.0
 ACTIVITY_SECONDS = 60.0
+NEWS_MAX = 2000
 ACTIVITY_PAGES = 20  # pages of activity read in one look, at most
 CODE = ("codeBlock", "code_block")
 
@@ -101,6 +102,7 @@ class Names:
         self.pending: set[str] = set()  # tasks whose rewrite failed: tried again at the next look
         self.fresh: list[dict] = []  # the activity new at the last look, for on_events; none from a token's first look
         self.on_events = None  # async (events): what else is done with new activity (tuff_wake.py)
+        self.news: list[dict] = []  # new activity not yet handed to on_events
 
     async def call(self, method: str, path: str, token: str, body: dict | None = None):
         headers = {"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "hook-relay"}
@@ -210,15 +212,16 @@ class Names:
         while True:
             try:
                 self.pending |= await self.recent()
-                fresh = self.fresh
-                if not self.actors:  # who each token is, also when no comment needed a rewrite yet
-                    async with self.relay.lock("tuff-names"):
-                        await self.learn()
+                self.news = (self.news + self.fresh)[-NEWS_MAX:]
                 for task in sorted(self.pending):
                     if await self.tidy(task) is not None:
                         self.pending.discard(task)
-                if self.on_events and self.actors:
-                    await self.on_events(fresh)
+                # Who each token is: asked again for a token Tuff did not take before, and after a rewrite that failed.
+                async with self.relay.lock("tuff-names"):
+                    await self.learn()
+                if self.on_events:
+                    news, self.news = self.news, []  # kept until here, so a look that broke above loses none
+                    await self.on_events(news)
             except Exception as error:  # noqa: BLE001 (one look that breaks must not end the following)
                 log.warning("activity not followed source=tuff error=%s", type(error).__name__)
             await asyncio.sleep(self.activity_seconds)

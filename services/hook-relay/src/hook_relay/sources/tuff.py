@@ -209,7 +209,7 @@ def routes(relay) -> list[Route]:
         data.pop("relay", None)  # only the relay itself says a wake-up is its own
         if agent in claudes or agent in listed:
             names.touch(agent, data)
-            wakes.note(agent, data)
+            wakes.note(agent, body.get("event"), data)
         return await wake(agent, body, request.headers.get("x-delivery-id", "").strip()[:80])
 
     return [Route("/tuff/{agent}", receive, methods=["POST"])]

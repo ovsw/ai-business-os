@@ -2064,11 +2064,30 @@ async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
     tuff.comments = [tuff_comment("w-5", PM_ID, tuff_text(f"@{CLAUDE_ID} first."), created_at=at(40)),
                      tuff_comment("w-6", PM_ID, tuff_text(f"@{CLAUDE_ID} second."), created_at=at(45))]
     count = runs()
-    wakes.delivered[("claude", NAMES_TASK)] = [(now + timedelta(seconds=40)).timestamp()]
+    wakes.delivered[("claude", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=40)).timestamp()]
     await wakes.look([tuff_event("e-9", "task.comment", PM_ID, at(40)), tuff_event("e-10", "task.comment", PM_ID, at(45))])
     await until(lambda: runs() == count + 1)
     await asyncio.sleep(0.3)
     check("tuff wake: a delivery stands for one activity, the next one is woken by the relay", runs() == count + 1, str(runs() - count))
+
+    # A delivery of another kind does not stand for this activity: a mention's delivery leaves a task given unwoken.
+    wakes.delivered.clear()
+    wakes.delivered[("stb-r-pm", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=46)).timestamp()]
+    got = len(botons.got)
+    await wakes.look([tuff_event("e-k", "task.update", CLAUDE_ID, at(46), given_ids=[PM_ID])])
+    await until(lambda: len(botons.got) == got + 1)
+    check("tuff wake: a mention's delivery does not stand for a task given", len(botons.got) == got + 1)
+
+    # Two comments seconds apart: each activity is matched to one comment, so the mention counts once.
+    tuff.comments = [tuff_comment("w-a", PM_ID, tuff_text(f"@{CLAUDE_ID} look."), created_at=at(47)),
+                     tuff_comment("w-b", PM_ID, tuff_text("status: still going"), created_at=at(48.5))]
+    wakes.hops.clear()
+    count = runs()
+    await wakes.look([tuff_event("e-a", "task.comment", PM_ID, at(47)), tuff_event("e-b", "task.comment", PM_ID, at(48.5))])
+    await until(lambda: runs() == count + 1)
+    await asyncio.sleep(0.3)
+    check("tuff wake: two comments seconds apart count the mention once",
+          wakes.hops.get(NAMES_TASK) == 1 and runs() == count + 1, f"{wakes.hops.get(NAMES_TASK)} {runs() - count}")
 
     # The task cannot be read: the activity is looked at again at the next look.
     held, tuff.comments = tuff.comments, [tuff_comment("w-7", PM_ID, tuff_text(f"@{CLAUDE_ID} third."), created_at=at(50))]
@@ -2113,6 +2132,7 @@ async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
     names.since = {}
     await names.recent()
     names.actors = {}  # nobody learnt yet: following must still find out who the agents are
+    names.news = []
     tuff.activity.insert(0, tuff_event("e-8", "task.comment", PM_ID, at(31)))
     tuff.comments.append(tuff_comment("w-4", PM_ID, tuff_text(f"@{CLAUDE_ID} and this."), created_at=at(31)))
     names.activity_seconds = 0.05
