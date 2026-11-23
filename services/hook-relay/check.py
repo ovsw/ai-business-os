@@ -1832,11 +1832,19 @@ async def tuff_checks(tmp: Path):
             check("tuff: health has the times of the last wake-up", bool(h.get("last_received")) and bool(h.get("last_forwarded")))
 
             before = len(botons.got)
+            for label, headers in (("the key without Bearer", {"authorization": TUFF_SECRET}),
+                                   ("the key after bearer in small letters and spaces", {"authorization": f"bearer   {TUFF_SECRET}"})):
+                count = len(botons.got)
+                r = await http.post("/tuff/stb-r-pm", json=delivery, headers=headers)
+                check(f"tuff: {label} starts a run", r.status_code == 202 and len(botons.got) == count + 1, str(r.status_code))
+            before = len(botons.got)
             for label, headers in (("a wrong key", {"authorization": "Bearer wrong"}), ("no key", {}),
-                                   ("the key without Bearer", {"authorization": TUFF_SECRET})):
+                                   ("the key with text after it", {"authorization": f"Bearer {TUFF_SECRET}x"})):
                 r = await http.post("/tuff/stb-r-pm", json=delivery, headers=headers)
                 check(f"tuff: {label} answers 401 and starts nothing", r.status_code == 401 and len(botons.got) == before,
                       str(r.status_code))
+            check("tuff: a wrong key is logged with its shape",
+                  log_has("dropped source=tuff", "reason=wrong key (with Bearer, other length)"))
             r = await http.post("/tuff/someone-else", json=delivery, headers=good)
             check("tuff: an agent not listed answers 404 and starts nothing", r.status_code == 404 and len(botons.got) == before,
                   str(r.status_code))

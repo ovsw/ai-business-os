@@ -150,7 +150,7 @@ Google's push only says the calendar changed, never that time passed, so the rel
 
 - **Why not Botons' own webhook:** a run Botons starts from a webhook gets no connectors, so the agent could not reach Tuff. A manual run keeps them.
 - **Nothing is passed on:** the run gets no payload. The agent reads its mentions and tasks from Tuff itself, so a replayed delivery can at most start one more look.
-- **Proof of the caller:** `Authorization: Bearer <HOOK_RELAY_TUFF_SECRET>`. Tuff's own signature is not checked.
+- **Proof of the caller:** the `Authorization` header holds `HOOK_RELAY_TUFF_SECRET`, with or without `Bearer ` in front (Tuff sends the field as typed). A wrong key is logged with its shape (`wrong key (without Bearer, other length)`), never its value. Tuff's own signature is not checked.
 - **Bursts:** before starting a run the relay reads the routine's runs from Botons. One still queued: the wake-up is skipped, since that run will read everything that arrived. One running: one more is queued behind it. So an agent has at most one run going and one waiting. If the runs cannot be read, the run is started anyway.
 - **Answers:** 202 when Botons took the run or one was already waiting, 401 for a missing or wrong key, 404 for an agent not listed, 502 when Botons refused or could not be reached (Tuff then tries again).
 - **Log:** `woke source=tuff agent=…`, `skipped … reason=a run is already waiting` or `wake failed … status=…`; never a key.
