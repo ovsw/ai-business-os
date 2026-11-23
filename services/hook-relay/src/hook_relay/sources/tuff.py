@@ -22,7 +22,8 @@ agent. HOOK_RELAY_TUFF_ROUTINE_URL is the address of Botons' API (http://127.0.0
 HOOK_RELAY_TUFF_ROUTINE_KEY a paired device's token.
 
 Names: with an agent's Tuff token in HOOK_RELAY_TUFF_TOKEN_<NAME>, the "@<id>" that agent writes
-in a task's comments becomes a mention by name (tuff_names.py).
+in a task's comments becomes a mention by name (tuff_names.py), and the relay itself wakes an
+agent that another agent gave a task or mentioned when Tuff held that wake-up back (tuff_wake.py).
 
 Bursts: before starting a run the relay asks Botons for the routine's runs. When one is
 still queued, the wake-up is skipped: that run has not started, so it will read everything
@@ -44,7 +45,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import signed, tuff_claude, tuff_names
+from . import signed, tuff_claude, tuff_names, tuff_wake
 
 NAME = "tuff"
 ROUTINE = "TUFF"
@@ -77,6 +78,7 @@ def configured(settings) -> bool:
     if both:
         raise ValueError(f"[tuff.agents] and [tuff.claude] both name {', '.join(both)}")
     tuff_names.api(settings)
+    tuff_wake.handovers(settings)
     return bool(listed or claudes) and bool(settings.secret(SECRET))
 
 
@@ -150,30 +152,17 @@ def routes(relay) -> list[Route]:
             watching.add(agent)
             relay.spawn(after_runs(agent, url, headers))
 
-    async def receive(request: Request):
-        secret = relay.settings.secret(SECRET)
+    async def wake(agent: str, body: dict, delivery_id: str) -> JSONResponse:
+        """Wake one agent: for a delivery from Tuff, and for a wake-up the relay makes itself."""
         botons = relay.settings.routine(ROUTINE)
-        agent = request.path_params["agent"]
-        if not secret or (not botons and agent not in claudes):
-            return signed.unauthorized(relay, NAME, "not configured")
-        given = request.headers.get("authorization")
-        if not given:
-            return signed.unauthorized(relay, NAME, "missing key")
-        key, shape = key_of(given)
-        if not hmac.compare_digest(key.encode(), secret.encode()):
-            same = "same" if len(key) == len(secret) else "other"
-            return signed.unauthorized(relay, NAME, f"wrong key ({shape}, {same} length)")
-        body = signed.json_object(await request.body()) or {}
-        if agent in claudes or agent in listed:
-            names.touch(agent, body.get("data") if isinstance(body.get("data"), dict) else {})
         if agent in claudes:
             relay.state.touch(NAME, "last_received", signed.now())
-            answer = await claudes[agent].handle(request.headers.get("x-delivery-id", "").strip()[:80], body)
+            answer = await claudes[agent].handle(delivery_id, body)
             if answer.status_code == 202:
                 relay.state.touch(NAME, "last_forwarded", signed.now())
             return answer
         routine = listed.get(agent)
-        if routine is None:
+        if routine is None or not botons:
             relay.forwarder.drop(NAME, "agent not listed")
             return JSONResponse({"error": "unknown agent"}, status_code=404)
         relay.state.touch(NAME, "last_received", signed.now())
@@ -197,5 +186,30 @@ def routes(relay) -> list[Route]:
         log.info("woke source=%s agent=%s", NAME, agent)
         watch(agent, f"{runs}/runs", headers)
         return JSONResponse({"status": "started"}, status_code=202)
+
+    wakes = tuff_wake.Wakes(relay, names, wake, tuff_wake.handovers(relay.settings))
+    relay.tuff_wakes = wakes  # for the checks
+    names.on_events = wakes.look
+
+    async def receive(request: Request):
+        secret = relay.settings.secret(SECRET)
+        botons = relay.settings.routine(ROUTINE)
+        agent = request.path_params["agent"]
+        if not secret or (not botons and agent not in claudes):
+            return signed.unauthorized(relay, NAME, "not configured")
+        given = request.headers.get("authorization")
+        if not given:
+            return signed.unauthorized(relay, NAME, "missing key")
+        key, shape = key_of(given)
+        if not hmac.compare_digest(key.encode(), secret.encode()):
+            same = "same" if len(key) == len(secret) else "other"
+            return signed.unauthorized(relay, NAME, f"wrong key ({shape}, {same} length)")
+        body = signed.json_object(await request.body()) or {}
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        data.pop("relay", None)  # only the relay itself says a wake-up is its own
+        if agent in claudes or agent in listed:
+            names.touch(agent, data)
+            wakes.note(agent, data)
+        return await wake(agent, body, request.headers.get("x-delivery-id", "").strip()[:80])
 
     return [Route("/tuff/{agent}", receive, methods=["POST"])]

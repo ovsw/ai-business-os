@@ -28,6 +28,7 @@ import re
 import time
 
 import httpx
+from urllib.parse import quote
 
 API = "https://usetuff.com"
 TOKEN = "HOOK_RELAY_TUFF_TOKEN_"
@@ -36,6 +37,7 @@ OBJECT_ID = re.compile(UUID)
 WRITTEN = re.compile(rf"@({UUID})(?![0-9a-f-])")
 PEOPLE_SECONDS = 600.0
 ACTIVITY_SECONDS = 60.0
+ACTIVITY_PAGES = 20  # pages of activity read in one look, at most
 CODE = ("codeBlock", "code_block")
 
 log = logging.getLogger("hook-relay")
@@ -96,6 +98,9 @@ class Names:
         self.touched: dict[str, set[str]] = {}  # agent -> tasks to look at again when its run ends
         self.activity_seconds = ACTIVITY_SECONDS
         self.since: dict[str, str] = {}  # token -> the time of the newest activity already looked at
+        self.pending: set[str] = set()  # tasks whose rewrite failed: tried again at the next look
+        self.fresh: list[dict] = []  # the activity new at the last look, for on_events; none from a token's first look
+        self.on_events = None  # async (events): what else is done with new activity (tuff_wake.py)
 
     async def call(self, method: str, path: str, token: str, body: dict | None = None):
         headers = {"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "hook-relay"}
@@ -123,11 +128,11 @@ class Names:
                            if isinstance(p, dict) and isinstance(p.get("name"), str) and p.get("name") and p.get("actor_id")}
             self.people_at = time.monotonic()
 
-    async def tidy(self, task: str) -> int:
-        """Rewrite the agents' comments on one task. Returns how many were changed."""
+    async def tidy(self, task: str) -> int | None:
+        """Rewrite the agents' comments on one task. Returns how many were changed, or None when it could not be done."""
         if not self.tokens or not OBJECT_ID.fullmatch(task):
             return 0
-        done = 0
+        done, failed = 0, False
         async with self.relay.lock("tuff-names"):
             try:
                 await self.learn()
@@ -143,9 +148,10 @@ class Names:
             except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as error:
                 log.warning("names not fixed source=tuff task=%s error=%s", task, type(error).__name__)
                 self.actors.clear()  # a token Tuff took earlier may have ended: the next look asks who each one is again
+                failed = True
         if done:
             log.info("names fixed source=tuff task=%s comments=%s", task, done)
-        return done
+        return None if failed else done
 
     def touch(self, agent: str, data: dict) -> None:
         """A delivery for `agent`: look at its task now, and again when the agent's run ends."""
@@ -161,33 +167,52 @@ class Names:
             self.relay.spawn(self.tidy(task))
 
     async def recent(self) -> set[str]:
-        """The tasks with a comment newer than the last look, as each token's activity shows them."""
+        """The tasks with a comment newer than the last look, as each token's activity shows them.
+
+        The activity comes newest first, in pages. Pages are read until one reaches the last look. The very first
+        look reads one page only: the relay does not go through the workspace's whole history. A token whose
+        pages cannot all be read keeps its last look, so nothing between is skipped.
+        """
         tasks: set[str] = set()
+        self.fresh = []
         for token in dict.fromkeys(self.tokens.values()):
+            since = self.since.get(token, "")
+            newest, found, cursor, events = since, set(), None, []
             try:
-                feed = await self.call("GET", "/api/activity", token)
+                for _ in range(ACTIVITY_PAGES if since else 1):
+                    feed = await self.call("GET", "/api/activity" + (f"?cursor={quote(cursor, safe='')}" if cursor else ""), token)
+                    rows = feed.get("events") if isinstance(feed, dict) else feed
+                    rows = [e for e in rows if isinstance(e, dict) and isinstance(e.get("at"), str)] if isinstance(rows, list) else []
+                    for event in rows:
+                        if event["at"] <= since:
+                            continue
+                        newest = max(newest, event["at"])
+                        events.append(event)
+                        task = event.get("object_id")
+                        if event.get("action") == "task.comment" and isinstance(task, str) and OBJECT_ID.fullmatch(task):
+                            found.add(task)
+                    cursor = feed.get("next_cursor") if isinstance(feed, dict) else None
+                    if not rows or min(e["at"] for e in rows) <= since or not isinstance(cursor, str) or not cursor:
+                        break
             except (httpx.HTTPError, ValueError):
-                continue  # this token next time; tidy() reports a token Tuff refuses
-            rows = feed if isinstance(feed, list) else next((v for v in feed.values() if isinstance(v, list)), []) \
-                if isinstance(feed, dict) else []
-            since, newest = self.since.get(token, ""), self.since.get(token, "")
-            for event in rows:
-                at = event.get("at") if isinstance(event, dict) else None
-                if not isinstance(at, str) or at <= since:
-                    continue
-                newest = max(newest, at)
-                task = event.get("object_id")
-                if event.get("action") == "task.comment" and isinstance(task, str) and OBJECT_ID.fullmatch(task):
-                    tasks.add(task)
+                continue  # this token next time, from the same last look; tidy() reports a token Tuff refuses
             self.since[token] = newest
+            tasks |= found
+            if since:  # what was there before the relay started is history, not news
+                self.fresh += events
         return tasks
 
     async def follow(self) -> None:
         """Until the relay stops: look at Tuff's activity and rewrite the comments new since the last look."""
         while True:
             try:
-                for task in sorted(await self.recent()):
-                    await self.tidy(task)
+                self.pending |= await self.recent()
+                fresh = self.fresh
+                for task in sorted(self.pending):
+                    if await self.tidy(task) is not None:
+                        self.pending.discard(task)
+                if self.on_events and fresh and self.actors:
+                    await self.on_events(fresh)
             except Exception as error:  # noqa: BLE001 (one look that breaks must not end the following)
                 log.warning("activity not followed source=tuff error=%s", type(error).__name__)
             await asyncio.sleep(self.activity_seconds)
