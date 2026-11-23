@@ -2069,6 +2069,9 @@ async def tuff_claude_checks_with_key(tmp: Path):
         starts = len([c for c in programs.of("t3") if c["args"][2] == "start"])
         r = await post(tuff_delivery("agent.assigned", "SIT-8"), "d-lost")
         programs.listed = []
+        brief = programs.of("t3")[-1]
+        check("tuff claude: an adopted thread is given the brief, in case its start was cut off before it",
+              brief["args"][1:4] == ["thread", "send", lost] and "Do the task SIT-8" in brief["stdin"], str(brief["args"]))
         check("tuff claude: a young thread already titled with the task is adopted, an old one is not",
               r.json() == {"status": "worker started"} and claude.workers.get("SIT-8") == lost
               and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == starts, r.text)
@@ -2105,10 +2108,12 @@ async def tuff_claude_checks_with_key(tmp: Path):
                 return 1, ""
             return await real_call(args, cwd, env, stdin, seconds)
 
+        programs.listed = [{"threadId": old, "title": "SIT-7", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")}]
         claude.run = send_fails
         r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
         claude.run = programs
-        check("tuff claude: a worker that cannot be told is replaced by a new one",
+        programs.listed = []
+        check("tuff claude: a worker that cannot be told is replaced by a new one, never by itself",
               r.json() == {"status": "worker started"} and claude.workers["SIT-7"] != old, r.text)
 
     state = json.loads((folder / "state" / "tuff-claude.json").read_text())

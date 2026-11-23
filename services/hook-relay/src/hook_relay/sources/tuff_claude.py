@@ -189,7 +189,7 @@ class Claude:
                 done = await self.tell_worker(task)
                 if done is None and project:  # the thread is gone or broken: a new worker takes the task over
                     log.warning("worker replaced source=tuff agent=%s task=%s", self.name, task)
-                    done = await self.start_worker(task, project)
+                    done = await self.start_worker(task, project, replacing=self.workers[task])
             elif event == "agent.assigned" and task and project:
                 done = await self.start_worker(task, project)
             elif event == "agent.assigned" and task:
@@ -207,7 +207,7 @@ class Claude:
     def t3_env(self) -> dict:
         return clean_env({"T3CODE_HOME": self.settings["t3_home"]} if self.settings["t3_home"] else None)
 
-    async def started_just_now(self, task: str, project: dict) -> str | None:
+    async def started_just_now(self, task: str, project: dict, besides: str | None = None) -> str | None:
         """A thread T3 Code already has for this task from the last minutes: a start whose answer got lost.
 
         Without this, Tuff's next try of the same delivery would start a second worker on the task.
@@ -222,6 +222,8 @@ class Claude:
         for thread in threads if isinstance(threads, list) else []:
             if not isinstance(thread, dict) or thread.get("title") != task or not isinstance(thread.get("threadId"), str):
                 continue
+            if thread["threadId"] == besides:  # the worker being replaced must not be taken back
+                continue
             try:
                 age = (now - datetime.fromisoformat(str(thread.get("createdAt")).replace("Z", "+00:00"))).total_seconds()
             except ValueError:
@@ -230,9 +232,15 @@ class Claude:
                 return thread["threadId"]
         return None
 
-    async def start_worker(self, task: str, project: dict) -> str | None:
-        found = await self.started_just_now(task, project)
+    async def start_worker(self, task: str, project: dict, replacing: str | None = None) -> str | None:
+        found = await self.started_just_now(task, project, besides=replacing)
         if found:
+            # Its start may have been cut off before the brief was taken, so it gets the brief (again): twice does no harm.
+            code, _ = await self.run([self.settings["t3"], "thread", "send", found, "-", "--json"], None, self.t3_env(),
+                                     WORK.format(handle=task), 120)
+            if code != 0:
+                log.warning("worker not adopted source=tuff agent=%s task=%s code=%s", self.name, task, code)
+                return None
             self.workers[task] = found
             self.save()
             log.info("worker adopted source=tuff agent=%s task=%s thread=%s", self.name, task, found)
