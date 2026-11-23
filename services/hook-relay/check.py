@@ -24,7 +24,7 @@ import httpx
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 from hook_relay.app import create_app, server_config, setup_logging
@@ -1773,13 +1773,25 @@ class FakeBotons:
     def __init__(self):
         self.got: list[dict] = []
         self.fail = False
-        self.app = Starlette(routes=[Route("/api/routines/{routine}/run", self.run, methods=["POST"])])
+        self.queue_on_run = False
+        self.runs: list[dict] | str | None = []  # what GET .../runs answers; None: it fails; a str: not JSON
+        self.app = Starlette(routes=[Route("/api/routines/{routine}/run", self.run, methods=["POST"]),
+                                     Route("/api/routines/{routine}/runs", self.list_runs, methods=["GET"])])
+
+    async def list_runs(self, request: Request):
+        if self.runs is None:
+            return JSONResponse({"error": "busy"}, status_code=503)
+        if isinstance(self.runs, str):
+            return PlainTextResponse(self.runs)
+        return JSONResponse(self.runs)
 
     async def run(self, request: Request):
         if self.fail:
             return JSONResponse({"error": "busy"}, status_code=503)
         self.got.append({"routine": request.path_params["routine"], "auth": request.headers.get("authorization"),
                          "type": request.headers.get("content-type"), "body": await request.body()})
+        if self.queue_on_run:  # like Botons: the new run shows as queued until its turn starts
+            self.runs = [{"status": "queued"}]
         return JSONResponse({"id": "run_fixture"}, status_code=202)
 
 
@@ -1828,6 +1840,28 @@ async def tuff_checks(tmp: Path):
             r = await http.post("/tuff/someone-else", json=delivery, headers=good)
             check("tuff: an agent not listed answers 404 and starts nothing", r.status_code == 404 and len(botons.got) == before,
                   str(r.status_code))
+
+            # Bursts: a queued run stands for the wake-ups behind it; a running one gets one more behind it.
+            botons.runs = [{"status": "succeeded"}, {"status": "queued"}, {"status": "running"}]
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            check("tuff: with a run already queued the wake-up answers 202 and starts nothing",
+                  r.status_code == 202 and r.json() == {"status": "waiting"} and len(botons.got) == before, r.text)
+            check("tuff: the skipped wake-up is logged", log_has("skipped source=tuff", "agent=stb-r-pm"))
+            for label, runs in (("a run in progress and none queued", [{"status": "running"}, {"status": "failed"}]),
+                                ("the runs not readable", None), ("the runs not JSON", "nope")):
+                botons.runs = runs
+                count = len(botons.got)
+                r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+                check(f"tuff: with {label} the wake-up starts a run",
+                      r.status_code == 202 and len(botons.got) == count + 1, f"{r.status_code} {len(botons.got) - count}")
+            botons.runs = []
+            count = len(botons.got)
+            botons.queue_on_run = True
+            answers = await asyncio.gather(*(http.post("/tuff/stb-r-pm", json=delivery, headers=good) for _ in range(5)))
+            check("tuff: five wake-ups at once start one run",
+                  len(botons.got) == count + 1 and all(a.status_code == 202 for a in answers), str(len(botons.got) - count))
+            botons.queue_on_run = False
+            botons.runs = []
 
             botons.fail = True
             r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)

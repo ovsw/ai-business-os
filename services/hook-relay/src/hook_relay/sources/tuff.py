@@ -20,7 +20,13 @@ Settings: [tuff.agents] maps the name in the URL to the Botons routine's id, one
 agent. HOOK_RELAY_TUFF_ROUTINE_URL is the address of Botons' API (http://127.0.0.1:7777) and
 HOOK_RELAY_TUFF_ROUTINE_KEY a paired device's token.
 
-Answers: 202 when Botons took the run; 401 for a missing or wrong key; 404 for an agent not
+Bursts: before starting a run the relay asks Botons for the routine's runs. When one is
+still queued, the wake-up is skipped: that run has not started, so it will read everything
+that arrived. When one is running, one more is queued behind it for what arrived mid-run.
+So an agent has at most one run going and one waiting, however many wake-ups arrive. If the
+runs cannot be read, the run is started anyway: a spare run costs less than a missed one.
+
+Answers: 202 when Botons took the run or one was already waiting; 401 for a missing or wrong key; 404 for an agent not
 listed; 502 when Botons refused or could not be reached, so Tuff tries again.
 """
 
@@ -66,6 +72,16 @@ def health(relay) -> dict:
     return {"agents": sorted(agents(relay.settings))}
 
 
+async def waiting(http, url: str, headers: dict) -> bool:
+    """A run of the routine is queued and not yet started. False when the runs cannot be read."""
+    try:
+        answer = await http.get(url, headers=headers)
+        runs = answer.json() if answer.is_success else []
+    except (httpx.HTTPError, ValueError):
+        return False
+    return isinstance(runs, list) and any(isinstance(r, dict) and r.get("status") == "queued" for r in runs)
+
+
 def routes(relay) -> list[Route]:
     listed = agents(relay.settings)
 
@@ -86,15 +102,17 @@ def routes(relay) -> list[Route]:
             return JSONResponse({"error": "unknown agent"}, status_code=404)
         relay.state.touch(NAME, "last_received", signed.now())
         url, token = botons
-        try:
-            answer = await relay.forwarder.http.post(
-                f"{url.rstrip('/')}/api/routines/{routine}/run",
-                content=b"{}",
-                headers={"authorization": f"Bearer {token}", "content-type": "application/json"},
-            )
-        except httpx.HTTPError as error:
-            log.warning("wake failed source=%s agent=%s error=%s", NAME, agent, type(error).__name__)
-            return JSONResponse({"status": "failed"}, status_code=502)
+        runs = f"{url.rstrip('/')}/api/routines/{routine}"
+        headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
+        async with relay.lock(f"tuff-{agent}"):  # two wake-ups at once must not both find nothing waiting
+            if await waiting(relay.forwarder.http, f"{runs}/runs", headers):
+                log.info("skipped source=%s agent=%s reason=a run is already waiting", NAME, agent)
+                return JSONResponse({"status": "waiting"}, status_code=202)
+            try:
+                answer = await relay.forwarder.http.post(f"{runs}/run", content=b"{}", headers=headers)
+            except httpx.HTTPError as error:
+                log.warning("wake failed source=%s agent=%s error=%s", NAME, agent, type(error).__name__)
+                return JSONResponse({"status": "failed"}, status_code=502)
         if not answer.is_success:
             log.warning("wake failed source=%s agent=%s status=%s", NAME, agent, answer.status_code)
             return JSONResponse({"status": "failed"}, status_code=502)
