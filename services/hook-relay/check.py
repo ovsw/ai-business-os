@@ -1929,11 +1929,14 @@ class FakePrograms:
     def __init__(self):
         self.calls: list[dict] = []
         self.fail_t3 = False
+        self.listed: list[dict] = []  # what `t3 thread list` answers
         self.hold: asyncio.Event | None = None  # a claude run waits on this, to look like one at work
 
     async def __call__(self, args, cwd, env, stdin, seconds):
         self.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
         if args[0].endswith("/t3"):
+            if args[2] == "list":
+                return 0, json.dumps(self.listed)
             if self.fail_t3:
                 return 1, ""
             return 0, json.dumps({"threadId": f"mcp:00000000-0000-4000-8000-{len(self.calls):012d}"})
@@ -2033,7 +2036,7 @@ async def tuff_claude_checks_with_key(tmp: Path):
 
         # An assignment: a T3 Code worker in a new worktree of the project's folder, pointed at the task.
         r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-3")
-        start = programs.of("t3")[-1] if programs.of("t3") else {"args": [], "stdin": "", "env": {}}
+        start = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]
         args = start["args"]
         check("tuff claude: an assignment starts a worker", r.status_code == 202 and r.json() == {"status": "worker started"}, r.text)
         check("tuff claude: the worker runs in a new worktree of the project's folder, titled with the handle",
@@ -2043,7 +2046,7 @@ async def tuff_claude_checks_with_key(tmp: Path):
               "SIT-4" in start["stdin"] and PAYLOAD_TEXT not in start["stdin"] and start["env"].get("T3CODE_HOME") == "/opt/fixture/t3home"
               and not [k for k in start["env"] if k.startswith("HOOK_RELAY_")])
         await post(tuff_delivery("agent.assigned", "OPS-1"), "d-4")
-        args = programs.of("t3")[-1]["args"]
+        args = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]["args"]
         check("tuff claude: a project's own base branch is used", args[3] == "/srv/fixture/ops" and args[args.index("--worktree") + 1] == "trunk", str(args))
 
         # Anything later on a task that has a worker goes to that worker.
@@ -2057,6 +2060,18 @@ async def tuff_claude_checks_with_key(tmp: Path):
         r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-6")
         check("tuff claude: a second assignment of the same task starts no second worker",
               r.json() == {"status": "worker told"} and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == 2, r.text)
+
+        # A start whose answer got lost left a thread behind: Tuff's next try adopts it and starts no second worker.
+        lost = "mcp:00000000-0000-4000-8000-00000000abcd"
+        programs.listed = [{"threadId": "mcp:00000000-0000-4000-8000-00000000aaaa", "title": "SIT-8", "createdAt": "2026-01-01T00:00:00Z"},
+                           {"threadId": lost, "title": "SIT-8", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")},
+                           {"threadId": "mcp:00000000-0000-4000-8000-00000000bbbb", "title": "Something else", "createdAt": "x"}]
+        starts = len([c for c in programs.of("t3") if c["args"][2] == "start"])
+        r = await post(tuff_delivery("agent.assigned", "SIT-8"), "d-lost")
+        programs.listed = []
+        check("tuff claude: a young thread already titled with the task is adopted, an old one is not",
+              r.json() == {"status": "worker started"} and claude.workers.get("SIT-8") == lost
+              and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == starts, r.text)
 
         # No folder for the project: a background run says so on the task. A mention in a room: a background answer.
         r = await post(tuff_delivery("agent.assigned", "NEW-9"), "d-7")

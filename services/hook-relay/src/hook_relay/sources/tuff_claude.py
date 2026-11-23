@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 from starlette.responses import JSONResponse
@@ -45,6 +46,7 @@ THREAD_ID = re.compile(r"(?:[a-z0-9]{1,16}:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}
 GIT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,120}")
 ANSWER_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch"  # nothing that changes the machine
 ANSWER_SECONDS = 900
+ADOPT_SECONDS = 900  # a thread titled with the task's handle and this young is the worker of a start whose answer was lost
 RETRY_SECONDS = 60.0  # a background run that failed is tried once more after this long
 SEEN_MAX = 300
 
@@ -205,7 +207,36 @@ class Claude:
     def t3_env(self) -> dict:
         return clean_env({"T3CODE_HOME": self.settings["t3_home"]} if self.settings["t3_home"] else None)
 
+    async def started_just_now(self, task: str, project: dict) -> str | None:
+        """A thread T3 Code already has for this task from the last minutes: a start whose answer got lost.
+
+        Without this, Tuff's next try of the same delivery would start a second worker on the task.
+        """
+        code, out = await self.run([self.settings["t3"], "thread", "list", "--project", project["folder"], "--json"],
+                                   None, self.t3_env(), None, 60)
+        try:
+            threads = json.loads(out) if code == 0 else []
+        except ValueError:
+            threads = []
+        now = datetime.now(UTC)
+        for thread in threads if isinstance(threads, list) else []:
+            if not isinstance(thread, dict) or thread.get("title") != task or not isinstance(thread.get("threadId"), str):
+                continue
+            try:
+                age = (now - datetime.fromisoformat(str(thread.get("createdAt")).replace("Z", "+00:00"))).total_seconds()
+            except ValueError:
+                continue
+            if 0 <= age <= ADOPT_SECONDS and THREAD_ID.fullmatch(thread["threadId"]):
+                return thread["threadId"]
+        return None
+
     async def start_worker(self, task: str, project: dict) -> str | None:
+        found = await self.started_just_now(task, project)
+        if found:
+            self.workers[task] = found
+            self.save()
+            log.info("worker adopted source=tuff agent=%s task=%s thread=%s", self.name, task, found)
+            return "worker started"
         args = [self.settings["t3"], "thread", "start", project["folder"], "-", "--title", task,
                 "--worktree", project["base"], "--json"]
         code, out = await self.run(args, None, self.t3_env(), WORK.format(handle=task), 120)
@@ -261,7 +292,9 @@ class Claude:
                     log.warning("answer broke source=tuff agent=%s error=%s", self.name, type(error).__name__)
                     code = -1
                 log.log(logging.INFO if code == 0 else logging.WARNING, "answer ended source=tuff agent=%s code=%s", self.name, code)
-                if code != 0 and prompt not in failed:  # else the mention would wait for some unrelated wake-up
+                if code == 0:
+                    failed.discard(prompt)  # a later run of the same words gets its own second try
+                elif prompt not in failed:  # else the mention would wait for some unrelated wake-up
                     failed.add(prompt)
                     if prompt not in self.waiting:
                         self.waiting.append(prompt)
