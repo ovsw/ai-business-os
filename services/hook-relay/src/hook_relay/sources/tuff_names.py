@@ -41,7 +41,17 @@ NEWS_MAX = 2000
 ACTIVITY_PAGES = 20  # pages of activity read in one look, at most
 CODE = ("codeBlock", "code_block")
 
+PENDING_TRIES = 5  # looks at one task whose rewrite keeps failing
+
 log = logging.getLogger("hook-relay")
+
+
+class Refused(httpx.HTTPError):
+    """Tuff answered with a status that is no success."""
+
+    def __init__(self, status: int):
+        super().__init__(f"status {status}")
+        self.status = status
 
 
 def api(settings) -> str:
@@ -99,7 +109,7 @@ class Names:
         self.touched: dict[str, set[str]] = {}  # agent -> tasks to look at again when its run ends
         self.activity_seconds = ACTIVITY_SECONDS
         self.since: dict[str, str] = {}  # token -> the time of the newest activity already looked at
-        self.pending: set[str] = set()  # tasks whose rewrite failed: tried again at the next look
+        self.pending: dict[str, int] = {}  # tasks whose rewrite failed, with the looks they had: tried again at the next look
         self.fresh: list[dict] = []  # the activity new at the last look, for on_events; none from a token's first look
         self.on_events = None  # async (events): what else is done with new activity (tuff_wake.py)
         self.news: list[dict] = []  # new activity not yet handed to on_events
@@ -108,8 +118,21 @@ class Names:
         headers = {"authorization": f"Bearer {token}", "accept": "application/json", "user-agent": "hook-relay"}
         answer = await self.relay.forwarder.http.request(method, self.api + path, headers=headers, json=body)
         if not answer.is_success:
-            raise httpx.HTTPError(f"status {answer.status_code}")
+            raise Refused(answer.status_code)
         return answer.json()
+
+    async def task(self, task: str) -> dict | None:
+        """One task with its comments, read with the first token that may see it. None: no token may, or it is gone.
+
+        Each agent sees only its own projects, and a task can be deleted, so 403 and 404 are answers, not failures.
+        """
+        for token in dict.fromkeys(self.actors.values()):
+            try:
+                return await self.call("GET", f"/api/tasks/{task}", token)
+            except Refused as error:
+                if error.status not in (403, 404):
+                    raise
+        return None
 
     async def learn(self) -> None:
         """Who each token is, and the names of everyone in the workspace."""
@@ -138,8 +161,8 @@ class Names:
         async with self.relay.lock("tuff-names"):
             try:
                 await self.learn()
-                item = await self.call("GET", f"/api/tasks/{task}", next(iter(self.actors.values())))
-                for comment in item.get("comments") or []:
+                item = await self.task(task)
+                for comment in (item or {}).get("comments") or []:
                     token = self.actors.get(str(comment.get("author_id")))
                     if not token or comment.get("choices") or comment.get("asked"):
                         continue
@@ -211,11 +234,17 @@ class Names:
         """Until the relay stops: look at Tuff's activity and rewrite the comments new since the last look."""
         while True:
             try:
-                self.pending |= await self.recent()
+                for task in await self.recent():
+                    self.pending.setdefault(task, 0)
                 self.news = (self.news + self.fresh)[-NEWS_MAX:]
                 for task in sorted(self.pending):
                     if await self.tidy(task) is not None:
-                        self.pending.discard(task)
+                        del self.pending[task]
+                    elif self.pending[task] + 1 >= PENDING_TRIES:
+                        log.warning("names given up source=tuff task=%s tries=%s", task, PENDING_TRIES)
+                        del self.pending[task]
+                    else:
+                        self.pending[task] += 1
                 # Who each token is: asked again for a token Tuff did not take before, and after a rewrite that failed.
                 async with self.relay.lock("tuff-names"):
                     await self.learn()
