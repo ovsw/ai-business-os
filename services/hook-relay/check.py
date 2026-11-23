@@ -2036,6 +2036,11 @@ async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
     await until(lambda: len(botons.got) == started + 1)
     check("tuff wake: a task one agent gives another starts that agent's routine",
           len(botons.got) == started + 1 and botons.got[-1]["body"] == b"{}", str(len(botons.got) - started))
+    await wakes.look([tuff_event("e-3c", "task.create", CLAUDE_ID, at(2.5), given_ids=[PM_ID])])
+    await until(lambda: len(botons.got) == started + 2)
+    check("tuff wake: a task one agent makes already given to another starts that agent's routine", len(botons.got) == started + 2)
+    await wakes.look([tuff_event("e-3d", "task.create", CLAUDE_ID, at(2.6))])
+    started += 1
     await wakes.look([tuff_event("e-4", "task.update", CLAUDE_ID, at(3), moved_to="In Review"),
                       tuff_event("e-5", "task.comment", PERSON_ID, at(3)),
                       {"id": "e-6", "action": "file.update", "object_type": "file", "object_id": NAMES_TASK, "actor_id": CLAUDE_ID, "at": at(3)}])

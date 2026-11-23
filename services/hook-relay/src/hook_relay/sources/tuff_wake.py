@@ -109,7 +109,7 @@ class Wakes:
         actor, task = event["actor_id"], event["object_id"]
         ids: set[str] = set()
         kind = "agent.mentioned"
-        if event.get("action") == "task.update":
+        if event.get("action") in ("task.update", "task.create"):  # given to someone later, or made already given
             given = event.get("meta", {}).get("given_ids") if isinstance(event.get("meta"), dict) else None
             ids, kind = {str(i) for i in given} if isinstance(given, list) else set(), "agent.assigned"
         elif event.get("action") == "task.comment":
