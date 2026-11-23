@@ -1929,9 +1929,14 @@ class FakeTuff:
     def __init__(self):
         self.comments: list[dict] = []
         self.edits: list[dict] = []
+        self.said: list[dict] = []
+        self.down = False  # a task cannot be read
         self.calls: list[str] = []
+        self.activity: list[dict] | None = None  # what GET /api/activity answers; None: 404
         self.app = Starlette(routes=[Route("/api/me", self.me), Route("/api/people", self.people),
+                                     Route("/api/activity", self.feed),
                                      Route("/api/tasks/{task}", self.task),
+                                     Route("/api/tasks/{task}/comments", self.say, methods=["POST"]),
                                      Route("/api/comments/{comment}", self.edit, methods=["PATCH"])])
 
     def who(self, request: Request) -> str | None:
@@ -1948,10 +1953,26 @@ class FakeTuff:
         return JSONResponse([{"actor_id": PM_ID, "name": "Fixture PM"}, {"actor_id": CLAUDE_ID, "name": "Claude"},
                              {"actor_id": PERSON_ID, "name": "Fixture Person"}])
 
+    async def feed(self, request: Request):
+        if not self.who(request) or self.activity is None:
+            return JSONResponse({}, status_code=404)
+        at = int(request.query_params.get("cursor") or 0)  # two events a page, the cursor is where the next page starts
+        more = str(at + 2) if at + 2 < len(self.activity) else None
+        return JSONResponse({"events": self.activity[at:at + 2], "next_cursor": more})
+
     async def task(self, request: Request):
+        if self.down:
+            return JSONResponse({}, status_code=503)
         if not self.who(request) or request.path_params["task"] != NAMES_TASK:
             return JSONResponse({}, status_code=404)
         return JSONResponse({"task": {"id": NAMES_TASK}, "comments": self.comments})
+
+    async def say(self, request: Request):
+        actor = self.who(request)
+        if not actor:
+            return JSONResponse({}, status_code=401)
+        self.said.append({"task": request.path_params["task"], "by": actor, "body": json.dumps((await request.json())["body"])})
+        return JSONResponse({"id": "c-said"}, status_code=201)
 
     async def edit(self, request: Request):
         actor = self.who(request)
@@ -1961,6 +1982,167 @@ class FakeTuff:
         comment["body"] = (await request.json())["body"]
         self.edits.append({"id": comment["id"], "by": actor})
         return JSONResponse({"ok": True})
+
+
+def tuff_event(event_id: str, action: str, actor: str, at: str, **meta) -> dict:
+    return {"id": event_id, "action": action, "object_type": "task", "object_id": NAMES_TASK, "actor_id": actor, "at": at,
+            "project_key": "SIT", "object_number": 4, "meta": meta}
+
+
+async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
+    """Wake-ups the relay makes for hand-overs between agents that Tuff held back."""
+    wakes = relay.tuff_wakes
+    wakes.grace = 0.05
+    wakes.delivered.clear()  # the deliveries of the checks before this one
+    await relay.tuff_names.learn()
+    now = datetime.now(UTC)
+
+    def at(seconds: float = 0.0) -> str:
+        return (now + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+    def runs() -> int:
+        return len(programs.of("claude"))
+
+    # The PM mentions Claude in a comment and Tuff sends nothing: the relay wakes Claude with the task's handle.
+    tuff.comments = [tuff_comment("w-1", PM_ID, tuff_text(f"@{CLAUDE_ID} what do you think?"), created_at=at()),
+                     tuff_comment("w-old", PM_ID, tuff_text(f"@{PERSON_ID} earlier."), created_at=at(-600))]
+    before, started = runs(), len(botons.got)
+    await wakes.look([tuff_event("e-1", "task.comment", PM_ID, at())])
+    await until(lambda: runs() == before + 1)
+    prompt = programs.of("claude")[-1]["args"][2] if runs() > before else ""
+    check("tuff wake: a mention between agents that Tuff did not deliver wakes the agent, with the task's handle",
+          runs() == before + 1 and "SIT-4" in prompt and "my_mentions" not in prompt and PAYLOAD_TEXT not in prompt, prompt[:80])
+    check("tuff wake: the wake-up is logged", log_has("wake-up made source=tuff", "agent=claude", f"task={NAMES_TASK}"))
+    check("tuff wake: the author of the comment is not woken by it", len(botons.got) == started)
+    await wakes.look([tuff_event("e-1", "task.comment", PM_ID, at())])
+    await asyncio.sleep(0.3)
+    check("tuff wake: the same activity again wakes nobody", runs() == before + 1)
+
+    # Tuff delivered it itself: the relay adds nothing.
+    tuff.comments = [tuff_comment("w-2", PM_ID, tuff_text("again "), {"type": "mention", "attrs": {"id": CLAUDE_ID, "label": "Claude"}},
+                                  created_at=at(1))]
+    delivery = {"event": "agent.mentioned", "data": {"object_type": "task", "object_id": NAMES_TASK, "handle": "SIT-4", "relay": True}}
+    await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "w-d-1"})
+    await until(lambda: runs() == before + 2)
+    prompt = programs.of("claude")[-1]["args"][2]
+    check("tuff wake: a delivery that claims to be the relay's own is treated as Tuff's", "my_mentions" in prompt, prompt[:80])
+    await wakes.look([tuff_event("e-2", "task.comment", PM_ID, at(1))])
+    await asyncio.sleep(0.3)
+    check("tuff wake: a mention Tuff delivered itself gets no second wake-up", runs() == before + 2, str(runs() - before))
+
+    # Claude gives the task to the PM: the PM's routine is started in Botons.
+    botons.runs = []
+    await wakes.look([tuff_event("e-3", "task.update", CLAUDE_ID, at(2), given_ids=[PM_ID, PERSON_ID])])
+    await until(lambda: len(botons.got) == started + 1)
+    check("tuff wake: a task one agent gives another starts that agent's routine",
+          len(botons.got) == started + 1 and botons.got[-1]["body"] == b"{}", str(len(botons.got) - started))
+    await wakes.look([tuff_event("e-4", "task.update", CLAUDE_ID, at(3), moved_to="In Review"),
+                      tuff_event("e-5", "task.comment", PERSON_ID, at(3)),
+                      {"id": "e-6", "action": "file.update", "object_type": "file", "object_id": NAMES_TASK, "actor_id": CLAUDE_ID, "at": at(3)}])
+    await asyncio.sleep(0.3)
+    check("tuff wake: a move, a person's comment and activity outside tasks wake nobody",
+          len(botons.got) == started + 1 and runs() == before + 2)
+
+    # The relay's own limit: one hand-over too many is not woken and is said once on the task; a person starts the count again.
+    wakes.limit, wakes.hops[NAMES_TASK] = 2, 0
+    for n in range(4):
+        await wakes.look([tuff_event(f"e-l{n}", "task.update", CLAUDE_ID, at(10 + n), given_ids=[PM_ID])])
+    await until(lambda: len(botons.got) == started + 3)
+    await asyncio.sleep(0.3)
+    check("tuff wake: past the limit of hand-overs nobody is woken", len(botons.got) == started + 3, str(len(botons.got) - started))
+    check("tuff wake: the stop is said once on the task and logged",
+          len(tuff.said) == 1 and tuff.said[0]["task"] == NAMES_TASK and "2 hand-overs" in tuff.said[0]["body"]
+          and log_has("hand-overs stopped source=tuff", f"task={NAMES_TASK}"), json.dumps(tuff.said)[:200])
+    await wakes.look([tuff_event("e-p", "task.comment", PERSON_ID, at(20)),
+                      tuff_event("e-l9", "task.update", CLAUDE_ID, at(21), given_ids=[PM_ID])])
+    await until(lambda: len(botons.got) == started + 4)
+    check("tuff wake: after a person's activity on the task the agents are woken again", len(botons.got) == started + 4)
+    wakes.limit = 20
+
+    # One delivery stands for one activity: a second mention right after a delivered one is still woken.
+    wakes.delivered.clear()
+    tuff.comments = [tuff_comment("w-5", PM_ID, tuff_text(f"@{CLAUDE_ID} first."), created_at=at(40)),
+                     tuff_comment("w-6", PM_ID, tuff_text(f"@{CLAUDE_ID} second."), created_at=at(45))]
+    count = runs()
+    wakes.delivered[("claude", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=40)).timestamp()]
+    await wakes.look([tuff_event("e-9", "task.comment", PM_ID, at(40)), tuff_event("e-10", "task.comment", PM_ID, at(45))])
+    await until(lambda: runs() == count + 1)
+    await asyncio.sleep(0.3)
+    check("tuff wake: a delivery stands for one activity, the next one is woken by the relay", runs() == count + 1, str(runs() - count))
+
+    # A delivery of another kind does not stand for this activity: a mention's delivery leaves a task given unwoken.
+    wakes.delivered.clear()
+    wakes.delivered[("stb-r-pm", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=46)).timestamp()]
+    got = len(botons.got)
+    await wakes.look([tuff_event("e-k", "task.update", CLAUDE_ID, at(46), given_ids=[PM_ID])])
+    await until(lambda: len(botons.got) == got + 1)
+    check("tuff wake: a mention's delivery does not stand for a task given", len(botons.got) == got + 1)
+
+    # Two comments seconds apart: each activity is matched to one comment, so the mention counts once.
+    tuff.comments = [tuff_comment("w-a", PM_ID, tuff_text(f"@{CLAUDE_ID} look."), created_at=at(47)),
+                     tuff_comment("w-b", PM_ID, tuff_text("status: still going"), created_at=at(48.5))]
+    wakes.hops.clear()
+    count = runs()
+    await wakes.look([tuff_event("e-a", "task.comment", PM_ID, at(47)), tuff_event("e-b", "task.comment", PM_ID, at(48.5))])
+    await until(lambda: runs() == count + 1)
+    await asyncio.sleep(0.3)
+    check("tuff wake: two comments seconds apart count the mention once",
+          wakes.hops.get(NAMES_TASK) == 1 and runs() == count + 1, f"{wakes.hops.get(NAMES_TASK)} {runs() - count}")
+
+    # The task cannot be read: the activity is looked at again at the next look.
+    held, tuff.comments = tuff.comments, [tuff_comment("w-7", PM_ID, tuff_text(f"@{CLAUDE_ID} third."), created_at=at(50))]
+    tuff.down = True
+    count = runs()
+    await wakes.look([tuff_event("e-11", "task.comment", PM_ID, at(50))])
+    check("tuff wake: an activity whose task cannot be read is kept", len(wakes.undone) == 1 and runs() == count)
+    tuff.down = False
+    await wakes.look([])
+    await until(lambda: runs() == count + 1)
+    check("tuff wake: the kept activity wakes the agent at the next look", runs() == count + 1 and not wakes.undone)
+
+    # Botons refuses the wake-up: it is made again.
+    wakes.retry_seconds = 0.4
+    botons.fail, got = True, len(botons.got)
+    await wakes.look([tuff_event("e-12", "task.update", CLAUDE_ID, at(60), given_ids=[PM_ID])])
+    await asyncio.sleep(0.2)
+    botons.fail = False
+    await until(lambda: len(botons.got) == got + 1)
+    check("tuff wake: a wake-up the agent's side refuses is made again", len(botons.got) == got + 1)
+    wakes.retry_seconds = 0.05
+    botons.fail = True
+    await wakes.look([tuff_event("e-13", "task.update", CLAUDE_ID, at(61), given_ids=[PM_ID])])
+    await until(lambda: log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
+    check("tuff wake: after its tries a refused wake-up is given up and logged", log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
+    botons.fail = False
+    wakes.hops.clear()
+
+    # End to end: the activity a look brings in reaches the wake-ups; a token's first look wakes nobody.
+    names = relay.tuff_names
+    tuff.comments = [tuff_comment("w-3", PM_ID, tuff_text(f"@{CLAUDE_ID} over to you."), created_at=at(30))]
+    tuff.activity = [tuff_event("e-7", "task.comment", PM_ID, at(30))]
+    names.since = {}
+    await names.recent()
+    check("tuff wake: what a token's first look finds is history, not news", names.fresh == [])
+    held_activity, tuff.activity = tuff.activity, []
+    names.since = {}
+    await names.recent()
+    tuff.activity = held_activity
+    await names.recent()
+    check("tuff wake: after a first look that found nothing, the next one brings news", {e["id"] for e in names.fresh} == {"e-7"}, str(names.fresh)[:120])
+    names.since = {}
+    await names.recent()
+    names.actors = {}  # nobody learnt yet: following must still find out who the agents are
+    names.news = []
+    tuff.activity.insert(0, tuff_event("e-8", "task.comment", PM_ID, at(31)))
+    tuff.comments.append(tuff_comment("w-4", PM_ID, tuff_text(f"@{CLAUDE_ID} and this."), created_at=at(31)))
+    names.activity_seconds = 0.05
+    count = runs()
+    following = asyncio.create_task(names.follow())
+    await until(lambda: runs() == count + 1)
+    following.cancel()
+    names.activity_seconds = 60.0
+    check("tuff wake: new activity found by following wakes the agent it names", runs() == count + 1, str(runs() - count))
+    names.since, tuff.activity, tuff.comments = {}, None, []
 
 
 async def tuff_names_checks(tmp: Path):
@@ -2096,6 +2278,45 @@ async def tuff_names_checks(tmp: Path):
             check("tuff names: after a token that worked ends, the next look works again",
                   tuff.edits[-1] == {"id": "c-claude-4", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
             relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
+            edits = len(tuff.edits) - 1
+
+            # No delivery at all (Tuff held the wake-up back): the comment is found through Tuff's activity.
+            names = relay.tuff_names
+            tuff.comments.append(tuff_comment("c-quiet", CLAUDE_ID, tuff_text(f"@{PERSON_ID} for you.")))
+            tuff.activity = [{"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T10:00:00.000Z"},
+                             {"action": "task.update", "object_id": STRANGER_ID, "at": "2026-01-01T09:00:00.000Z"},
+                             {"action": "task.comment", "object_id": "../me", "at": "2026-01-01T08:00:00.000Z"}]
+            found = await names.recent()
+            check("tuff names: the activity gives the tasks with a new comment, and only those", found == {NAMES_TASK}, str(found))
+            check("tuff names: the same activity again gives nothing", await names.recent() == set())
+            other = "0000000b-0000-7000-8000-000000000000"
+            tuff.activity = [{"action": "task.update", "object_id": STRANGER_ID, "at": f"2026-01-01T10:3{n}:00.000Z"} for n in "543"] + [
+                {"action": "task.comment", "object_id": other, "at": "2026-01-01T10:20:00.000Z"}] + tuff.activity
+            check("tuff names: a comment on a later page of the activity is found", await names.recent() == {other})
+            kept = dict(names.since)
+            tuff.activity, held = None, tuff.activity
+            await names.recent()
+            check("tuff names: activity that cannot be read keeps the last look", names.since == kept)
+            tuff.activity = held
+            names.pending = {other}  # a task Tuff does not give: its rewrite fails and it stays for the next look
+            tuff.activity.insert(0, {"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T11:00:00.000Z"})
+            names.activity_seconds = 0.05
+            before_follow = len(tuff.edits)
+            following = asyncio.create_task(names.follow())
+            await until(lambda: len(tuff.edits) == before_follow + 1)
+            check("tuff names: a comment no delivery told of is rewritten by following the activity",
+                  tuff.edits[-1] == {"id": "c-quiet", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
+            tuff.activity = None
+            await asyncio.sleep(0.2)
+            check("tuff names: activity that cannot be read does not end the following", not following.done())
+            check("tuff names: a task whose rewrite failed stays for the next look, the others are done",
+                  names.pending == {other} and log_has("names not fixed source=tuff", f"task={other}"), str(names.pending))
+            names.pending = set()
+            following.cancel()
+            names.activity_seconds = 60.0
+            edits = len(tuff.edits) - 1
+
+            await tuff_wake_checks(relay, tuff, botons, programs, http, good)
             edits = len(tuff.edits) - 1
 
             # Nothing to do: no edit. Not a task, or no id: Tuff is not asked.
