@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import tuff_backup  # noqa: E402
+import tuff_backup
 
 TOKEN = "tk-fixture-51c0de"
 BODY = {"type": "doc", "content": [{"type": "heading", "content": [{"type": "text", "text": "Fixture heading"}]},
@@ -26,8 +26,10 @@ def check(name, ok, detail=""):
 
 
 class Fake(BaseHTTPRequestHandler):
-    broken: set[str] = set()  # paths that answer 500
+    broken: set[str] = set()  # paths that answer 500  # noqa: RUF012
     port = 0
+    upload_size = 13
+    blob_auth = None
 
     def log_message(self, *args):
         pass
@@ -44,6 +46,7 @@ class Fake(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         path = url.path
         if path == "/blob/photo":
+            Fake.blob_auth = self.headers.get("authorization")
             return self.send(b"fixture-bytes", raw=True)
         if self.headers.get("authorization") != f"Bearer {TOKEN}":
             return self.send({"error": {"code": "unauthorized"}}, 401)
@@ -66,10 +69,12 @@ class Fake(BaseHTTPRequestHandler):
             "/api/tasks/t1/comments": {"comments": [{"id": "old", "body": "early"}], "next_cursor": None},
             "/api/projects/p1/files": {"files": [{"id": "d1", "number": 1, "name": "Brief", "is_document": True},
                                                 {"id": "u1", "number": 2, "name": "photo one.png", "is_document": False,
-                                                 "content_type": "image/png", "size_bytes": 13}]},
+                                                 "content_type": "image/png", "size_bytes": self.upload_size},
+                                                {"id": "l1", "number": 4, "name": "A link", "is_document": False}]},
+            "/api/files/l1": {"file": {"name": "A link", "url": "https://example.test/page"}, "comments": []},
             "/api/files/d1": {"file": {"name": "Brief", "body": BODY, "url": None}, "comments": []},
             "/api/files/u1": {"file": {"name": "photo one.png", "url": "signed"}, "comments": []},
-            "/api/files/u1/url": {"url": f"http://127.0.0.1:{self.port}/blob/photo"},
+            "/api/files/u1/url": {"url": "/blob/photo"},
             "/api/projects/p1/posts": {"posts": [{"id": "n1", "number": 3}]},
             "/api/posts/n1": {"post": {"title": "News"}, "comments": []},
         }
@@ -101,7 +106,7 @@ def main():
         manifest = json.loads((out / "2026-11-23" / "manifest.json").read_text())
         check("a clean run exits 0 and leaves no .partial folder", code == 0 and not (out / "2026-11-23.partial").exists(), str(code))
         check("the manifest counts what was copied",
-              manifest["projects"] == {"site": {"tasks": 2, "files": 2, "uploads": 1, "posts": 1}} and manifest["failed"] == [],
+              manifest["projects"] == {"site": {"tasks": 2, "files": 3, "uploads": 1, "posts": 1}} and manifest["failed"] == [],
               json.dumps(manifest))
         check("a listing is followed over its pages", (day / "tasks" / "SIT-2.json").is_file())
         task = json.loads((day / "tasks" / "SIT-1.json").read_text())
@@ -110,7 +115,13 @@ def main():
         text = (day / "tasks" / "SIT-1.md").read_text()
         check("a task's words are readable as text", "# SIT-1 Fixture task" in text and "Fixture words Otter-2291" in text and "early" in text, text)
         check("a document's words are readable as text", "Fixture heading\n" in (day / "files" / "1.md").read_text())
-        check("an upload's bytes are copied", (day / "files" / "2-photo-one.png").read_bytes() == b"fixture-bytes")
+        check("an upload's bytes are copied, from a link relative to Tuff", (day / "files" / "2-photo-one.png").read_bytes() == b"fixture-bytes")
+        check("a download from Tuff's own address carries the token", Fake.blob_auth == f"Bearer {TOKEN}")
+        other = tuff_backup.Tuff("http://other.example.test", TOKEN, pause=0)
+        check("a link elsewhere gets no token", "authorization" not in other._headers(f"{base}/blob/photo"))
+        check("an upload's link is dropped, a link item's destination is kept",
+              "url" not in json.loads((day / "files" / "2.json").read_text())["file"]
+              and json.loads((day / "files" / "4.json").read_text())["file"]["url"] == "https://example.test/page")
         check("the conversation has its messages",
               json.loads((out / "2026-11-23" / "conversations" / "c1.json").read_text())["messages"] == [{"id": "m1"}])
         check("a clean run removes folders older than the days kept, and nothing else",
@@ -125,7 +136,33 @@ def main():
               code == 1 and [f["what"] for f in manifest["failed"]] == ["task SIT-2"], f"{code} {manifest['failed']}")
         check("the rest is still written", (out / "2026-11-24" / "projects" / "site" / "tasks" / "SIT-1.json").is_file())
         check("an incomplete run removes nothing older", (out / "2026-01-02").exists())
+
+        # The same day again, failing: the finished folder stays, the new attempt goes beside it.
+        code = tuff_backup.run(tuff_backup.Tuff(base, TOKEN, pause=0), out, 30, "2026-11-23")
+        kept = json.loads((out / "2026-11-23" / "manifest.json").read_text())
+        check("a failing run on a day that has a folder is kept beside it as .incomplete",
+              code == 1 and kept["failed"] == [] and (out / "2026-11-23.incomplete" / "manifest.json").is_file(), str(code))
         Fake.broken = set()
+
+        Fake.upload_size = 99  # Tuff says 99 bytes, 13 arrive
+        code = tuff_backup.run(tuff_backup.Tuff(base, TOKEN, pause=0), out, 30, "2026-11-26")
+        manifest = json.loads((out / "2026-11-26" / "manifest.json").read_text())
+        check("an upload that comes short is not kept and is in the manifest",
+              code == 1 and not (out / "2026-11-26" / "projects" / "site" / "files" / "2-photo-one.png").exists()
+              and "13 bytes arrived" in json.dumps(manifest["failed"]), json.dumps(manifest["failed"]))
+        Fake.upload_size = 13
+
+        limit, tuff_backup.PAGE_LIMIT = tuff_backup.PAGE_LIMIT, 1
+        reader = tuff_backup.Tuff(base, TOKEN, pause=0)
+        rows = reader.pages("/api/projects/p1/tasks", "tasks", "tasks")
+        tuff_backup.PAGE_LIMIT = limit
+        check("a listing cut off at the page limit counts as failed", len(rows) == 1 and len(reader.failed) == 1, str(reader.failed))
+
+        import fcntl
+        with (out / ".lock").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code = tuff_backup.run(tuff_backup.Tuff(base, TOKEN, pause=0), out, 30, "2026-11-27")
+        check("a second run at the same time exits 2 and writes nothing", code == 2 and not (out / "2026-11-27").exists(), str(code))
 
         code = tuff_backup.run(tuff_backup.Tuff(base, "wrong", pause=0), out, 30, "2026-11-25")
         check("a wrong token exits 2 and writes no folder",

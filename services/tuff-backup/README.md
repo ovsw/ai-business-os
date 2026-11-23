@@ -30,7 +30,8 @@ The `.json` files are what Tuff's API answered, so nothing is lost in between; t
 ## How a run ends
 
 - The folder is written as `<date>.partial` and renamed when done: a folder without that ending is a finished run.
-- A read that fails is tried three times, then named in the manifest; the run goes on and exits 1. Such a run removes no older folder.
+- A read that fails is tried three times, then named in the manifest; the run goes on and exits 1. Such a run removes no older folder, and when that day already has a folder it is kept beside it as `<date>.incomplete`.
+- One run at a time: a second one in the same folder exits 2 and touches nothing.
 - No token, a wrong one, or Tuff down: exit 2 and no folder.
 
 ## Setup
@@ -48,7 +49,7 @@ systemctl --user daemon-reload && systemctl --user enable --now tuff-backup.time
 
 ```sh
 cd services/tuff-backup
-python3 -I check.py        # 14 checks against a made-up Tuff on a local port: no network, no keys
+python3 -I check.py        # 21 checks against a made-up Tuff on a local port: no network, no keys
 ./run.sh                   # one backup now, with the token from secrets.env
 systemctl --user start tuff-backup.service && journalctl --user -u tuff-backup -n 5
 ```

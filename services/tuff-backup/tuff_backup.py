@@ -20,12 +20,16 @@ backup: the manifest lists the projects that are.
 
 The folder is written as <date>.partial and renamed when done, so a folder without that ending
 is a finished run. A read that fails is retried, then written to the manifest; the run goes on
-and ends with exit code 1. Folders older than --keep days are removed after a clean run.
+and ends with exit code 1. When that day already has a folder, such a run is kept beside it as
+<date>.incomplete and the earlier one stays. Folders older than --keep days are removed after
+a clean run. One run at a time: a second one in the same folder exits 2 and touches nothing.
 
 Only the standard library. Settings come from the command line; the token from TUFF_BACKUP_TOKEN.
 """
 
 import argparse
+import fcntl
+import http.client
 import json
 import os
 import re
@@ -54,27 +58,42 @@ class Tuff:
         self.calls = 0
         self.failed: list[dict] = []
 
-    def _open(self, url: str, headers: dict):
+    def _fetch(self, url: str, headers: dict, target: Path | None = None) -> bytes | int:
+        """The body behind `url`, read inside the tries: its bytes, or with `target` its size on disk."""
         last = None
         for attempt in range(3):
             time.sleep(self.pause if attempt == 0 else self.pause + 2 * attempt)
             self.calls += 1
             try:
-                return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60)  # noqa: S310
+                with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+                    if target is None:
+                        return r.read()
+                    with target.open("wb") as out:
+                        shutil.copyfileobj(r, out)
+                    declared = r.headers.get("content-length")
+                    size = target.stat().st_size
+                    if declared is not None and declared.isdigit() and int(declared) != size:
+                        raise http.client.IncompleteRead(b"", int(declared) - size)
+                    return size
             except urllib.error.HTTPError as error:
                 last = f"status {error.code}"
                 if error.code not in (429, 500, 502, 503, 504):
                     break
-            except (urllib.error.URLError, TimeoutError, OSError) as error:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as error:
                 last = type(error).__name__
         raise OSError(last or "failed")
 
+    def _headers(self, url: str) -> dict:
+        """The client name, and the token only for Tuff's own address: a storage link gets none."""
+        there, here = urllib.parse.urlsplit(url), urllib.parse.urlsplit(self.base)
+        own = (there.scheme, there.netloc) == (here.scheme, here.netloc)
+        return {"user-agent": AGENT} | ({"authorization": f"Bearer {self.token}"} if own else {})
+
     def get(self, path: str, what: str):
         """The JSON at `path`, or None with the failure noted under `what`."""
+        url = self.base + path
         try:
-            headers = {"authorization": f"Bearer {self.token}", "accept": "application/json", "user-agent": AGENT}
-            with self._open(self.base + path, headers) as r:
-                return json.load(r)
+            return json.loads(self._fetch(url, self._headers(url) | {"accept": "application/json"}))
         except (OSError, ValueError) as error:
             self.failed.append({"what": what, "error": str(error)})
             return None
@@ -86,19 +105,22 @@ class Tuff:
             sep = "&" if "?" in path else "?"
             page = self.get(path + (f"{sep}{cursor_name}={urllib.parse.quote(cursor)}" if cursor else ""), what)
             if not isinstance(page, dict):
-                break
+                return items
             items += page.get(key) or []
             cursor = page.get("next_cursor")
             if not cursor:
-                break
+                return items
+        self.failed.append({"what": what, "error": f"more than {PAGE_LIMIT} pages: the rest was not read"})
         return items
 
-    def download(self, url: str, target: Path, what: str) -> int | None:
-        """Bytes behind a signed link (no token: the signature is the key). None when it failed."""
+    def download(self, link: str, target: Path, what: str, expected: int | None = None) -> int | None:
+        """Bytes behind a file's link (absolute, or relative to Tuff). None when it failed or came short."""
+        url = urllib.parse.urljoin(self.base + "/", link)
         try:
-            with self._open(url, {"user-agent": AGENT}) as r, target.open("wb") as out:
-                shutil.copyfileobj(r, out)
-            return target.stat().st_size
+            size = self._fetch(url, self._headers(url), target)
+            if expected and size != expected:
+                raise OSError(f"{size} bytes arrived, {expected} expected")
+            return size
         except OSError as error:
             target.unlink(missing_ok=True)
             self.failed.append({"what": what, "error": str(error)})
@@ -140,9 +162,12 @@ def with_comments(tuff: Tuff, kind: str, item_id: str, data: dict, what: str) ->
             break
         page = tuff.get(f"/api/{kind}/{item_id}/comments?before={urllib.parse.quote(str(earlier))}", what)
         if not isinstance(page, dict):
+            earlier = None
             break
         data["comments"] = (page.get("comments") or []) + (data.get("comments") or [])
         earlier = page.get("next_cursor")
+    if earlier:
+        tuff.failed.append({"what": what, "error": f"more than {PAGE_LIMIT} pages: the rest was not read"})
     data.pop("comments_earlier", None)
     return data
 
@@ -183,7 +208,8 @@ def backup_project(tuff: Tuff, project: dict, folder: Path) -> dict:
             continue
         data = with_comments(tuff, "files", row["id"], data, f"file {number} comments")
         file = data.get("file") or {}
-        file.pop("url", None)
+        if row.get("is_document") or row.get("content_type"):
+            file.pop("url", None)  # a signed link, dead within hours; a link item's url is where it points, and stays
         write(folder / "files" / f"{number}.json", data)
         counts["files"] += 1
         if row.get("is_document"):
@@ -196,7 +222,8 @@ def backup_project(tuff: Tuff, project: dict, folder: Path) -> dict:
                 continue
             link = tuff.get(f"/api/files/{row['id']}/url", label)
             if isinstance(link, dict) and link.get("url"):
-                if tuff.download(link["url"], folder / "files" / f"{number}-{safe(row.get('name') or '')}", label) is not None:
+                target = folder / "files" / f"{number}-{safe(row.get('name') or '')}"
+                if tuff.download(link["url"], target, label, size or None) is not None:
                     counts["uploads"] += 1
 
     for row in tuff.pages(f"/api/projects/{pid}/posts", "posts", f"{what} posts"):
@@ -210,6 +237,16 @@ def backup_project(tuff: Tuff, project: dict, folder: Path) -> dict:
 def run(tuff: Tuff, out: Path, keep_days: int, today: str) -> int:
     out.mkdir(parents=True, exist_ok=True)
     out.chmod(0o700)
+    with (out / ".lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("tuff-backup: another run is at work in this folder; nothing touched", file=sys.stderr)
+            return 2
+        return locked_run(tuff, out, keep_days, today)
+
+
+def locked_run(tuff: Tuff, out: Path, keep_days: int, today: str) -> int:
     partial = out / f"{today}.partial"
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir()
@@ -243,6 +280,8 @@ def run(tuff: Tuff, out: Path, keep_days: int, today: str) -> int:
         "failed": tuff.failed,
     })
     final = out / today
+    if tuff.failed and final.exists():  # an earlier run today is kept; this one goes beside it
+        final = out / f"{today}.incomplete"
     shutil.rmtree(final, ignore_errors=True)
     partial.rename(final)
     total = {k: sum(c[k] for c in counts.values()) for k in ("tasks", "files", "uploads", "posts")}
