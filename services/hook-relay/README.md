@@ -161,6 +161,34 @@ Google's push only says the calendar changed, never that time passed, so the rel
 
 Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Tuff the agent's Webhook URL `<public_base_url>/tuff/<name>` with the same Authorization header.
 
+### Claude as a Tuff agent
+
+A second kind of agent on the same route, `POST /tuff/<agent>`: one that has no Boton and that the relay runs itself (`sources/tuff_claude.py`). It lets Ovi work with Claude straight from Tuff, without a PM in between.
+
+| What Tuff says | What the relay does |
+| --- | --- |
+| The agent was **mentioned** (a question, an opinion) | One Claude Code run in the background: it reads its mentions, answers each in a comment, and ends. No T3 Code thread. It has Tuff's tools and `Read`, `Grep`, `Glob`, `WebSearch`, `WebFetch`: it can change nothing on forge. |
+| The agent was **assigned** a task whose project has a folder | A T3 Code worker thread in a new git worktree of that folder, told to read the task and do it. |
+| Anything on a task that already has a worker | A message to that worker, so it keeps its context. |
+| It was assigned a task whose project has no folder | A background run that says so on the task. |
+
+- **Nothing people wrote is passed on.** A run or a worker gets fixed words and, for a worker, the task's handle (checked: capitals, digits, one dash). They read the rest from Tuff themselves.
+- **One background run at a time.** A run reads every open mention, so mentions that arrive during one cost one more run after it, however many they are.
+- **A delivery is handled once:** Tuff's `x-delivery-id` is remembered. When T3 Code fails the answer is 502 and the delivery is not remembered, so Tuff's next try starts the worker.
+- **Started programs get none of the relay's keys** in their environment.
+- **State:** `<state_dir>/tuff-<agent>.json`, the worker thread of each task and the last deliveries seen.
+
+| Setting (`[tuff.claude.<agent>]`) | What |
+| --- | --- |
+| `claude` | The Claude Code program, full path. |
+| `mcp_config` | An MCP settings file holding only Tuff's server, with the agent's token. Mode `0600`. |
+| `answer_dir` | Where a background answer runs. |
+| `t3`, `t3_home` | The T3 Code program, and `T3CODE_HOME` (optional). |
+| `model` | Model for background answers (optional). |
+| `projects` | Tuff project key = the project's folder, or `{ folder = "…", base = "…" }` for a base branch other than `main`. |
+
+A name may be in `[tuff.agents]` or in `[tuff.claude]`, not both. In Tuff the agent is of type Webhook, with the URL `<public_base_url>/tuff/<agent>` and the same Authorization header as the others.
+
 ## Adding a source
 
 One module in `src/hook_relay/sources/`, added to `SOURCES` in `sources/__init__.py`. It defines `NAME`, `ROUTINE`, `configured(settings)` and `routes(relay)`, and may define `tasks(relay)` (background work started and stopped with the relay, like a poller) and `health(relay)` (extra fields for its health entry); a source keeps its cursors with `relay.state.get` / `put`; its routes verify the source, build the nine-field event and call `relay.forwarder.submit(NAME, event)`. Its settings go in its own table of the TOML file (`settings.sources["<name>"]`), its public URL from `settings.public_url(path)`. See `sources/generic.py`.
