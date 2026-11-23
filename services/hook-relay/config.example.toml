@@ -83,3 +83,16 @@ renew_seconds = 86400
 # One line per Tuff agent connected as a webhook: the name in its URL (POST /tuff/<name>) and the id of the
 # Botons routine a wake-up starts (examples).
 example-pm = "rt_ab12cd34"
+
+# An agent the relay runs itself (see README, "Claude as a Tuff agent"): a mention gets a background answer, an
+# assignment a T3 Code worker. Example paths.
+[tuff.claude.example-claude]
+claude = "/home/example/.local/bin/claude"
+mcp_config = "/home/example/.config/ovs/tuff-claude-mcp.json"
+answer_dir = "/work/dev"
+t3 = "/home/example/.t3/bin/t3"
+t3_home = "/work/dev/.t3"
+model = "sonnet"
+[tuff.claude.example-claude.projects]
+EXA = "/work/dev/example/site"
+OPS = { folder = "/work/dev/example/ops", base = "trunk" }

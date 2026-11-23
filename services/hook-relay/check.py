@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import hmac
 import json
+import os
 import logging
 import shutil
 import subprocess
@@ -407,6 +408,7 @@ async def run_checks(tmp: Path):
         # 9. The signed sources: GitHub, Vercel, Stripe.
         await signed_source_checks(tmp, lois, lois_url)
         await tuff_checks(tmp)
+        await tuff_claude_checks(tmp)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -1905,6 +1907,243 @@ async def tuff_checks(tmp: Path):
     missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]")
                if n not in readme]
     check("README describes the Tuff route, its settings and secret names", not missing, ", ".join(missing))
+
+
+CLAUDE_TOML = """
+[tuff.claude.claude]
+claude = "/opt/fixture/claude"
+mcp_config = "/opt/fixture/mcp.json"
+answer_dir = "/opt/fixture"
+t3 = "/opt/fixture/t3"
+t3_home = "/opt/fixture/t3home"
+model = "fixture-model"
+[tuff.claude.claude.projects]
+SIT = "/srv/fixture/site"
+OPS = { folder = "/srv/fixture/ops", base = "trunk" }
+"""
+
+
+class FakePrograms:
+    """Stands in for the programs the relay starts: remembers each call, answers like t3 or claude."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.fail_t3 = False
+        self.listed: list[dict] = []  # what `t3 thread list` answers
+        self.hold: asyncio.Event | None = None  # a claude run waits on this, to look like one at work
+
+    async def __call__(self, args, cwd, env, stdin, seconds):
+        self.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
+        if args[0].endswith("/t3"):
+            if args[2] == "list":
+                return 0, json.dumps(self.listed)
+            if self.fail_t3:
+                return 1, ""
+            return 0, json.dumps({"threadId": f"mcp:00000000-0000-4000-8000-{len(self.calls):012d}"})
+        if self.hold is not None:
+            await self.hold.wait()
+        return 0, "done"
+
+    def of(self, program: str) -> list[dict]:
+        return [c for c in self.calls if c["args"][0].endswith("/" + program)]
+
+
+def tuff_delivery(event: str, handle: str | None = "SIT-4", kind: str = "task") -> dict:
+    data = {"object_type": kind, "title": PAYLOAD_TEXT, "by_name": "Fixture Person", "what": PAYLOAD_TEXT}
+    return {"event": event, "data": data | ({"handle": handle} if handle else {})}
+
+
+async def tuff_claude_checks(tmp: Path):
+    before = os.environ.get("HOOK_RELAY_FIXTURE_KEY")
+    os.environ["HOOK_RELAY_FIXTURE_KEY"] = "must-not-be-passed-on"
+    try:
+        await tuff_claude_checks_with_key(tmp)
+    finally:
+        if before is None:
+            os.environ.pop("HOOK_RELAY_FIXTURE_KEY", None)
+        else:
+            os.environ["HOOK_RELAY_FIXTURE_KEY"] = before
+
+
+async def tuff_claude_checks_with_key(tmp: Path):
+    folder = tmp / "tuff-claude"
+    folder.mkdir()
+    (folder / "hook-relay.toml").write_text(f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n" + CLAUDE_TOML)
+    env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
+           "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET}
+    good = {"authorization": f"Bearer {TUFF_SECRET}"}
+    app = create_app(Settings.load(env))
+    programs = FakePrograms()
+    claude = app.state.relay.tuff_claudes["claude"]
+    claude.run = programs
+
+    async def post(body, delivery=None, headers=good):
+        return await http.post("/tuff/claude", json=body, headers=headers | ({"x-delivery-id": delivery} if delivery else {}))
+
+    async with serve(app) as url, httpx.AsyncClient(base_url=url) as http:
+        h = (await health(http)).json()["sources"]["tuff"]
+        check("tuff claude: health lists the agent, configured with no Botons address", h.get("configured") is True and h.get("claude") == ["claude"],
+              json.dumps(h))
+        r = await post(tuff_delivery("agent.mentioned"), headers={"authorization": "Bearer nope"})
+        check("tuff claude: a wrong key answers 401 and starts nothing", r.status_code == 401 and not programs.calls, str(r.status_code))
+
+        # A mention: one background run, with Tuff's tools and read-only tools, and nothing of the delivery.
+        r = await post(tuff_delivery("agent.mentioned"), "d-1")
+        await until(lambda: len(programs.of("claude")) == 1)
+        run = programs.of("claude")[0] if programs.of("claude") else {"args": [], "env": {}}
+        args = run["args"]
+        check("tuff claude: a mention answers 202 and starts one background run, no T3 Code thread",
+              r.status_code == 202 and r.json() == {"status": "answering"} and len(programs.of("claude")) == 1 and not programs.of("t3"), r.text)
+        check("tuff claude: the run has only Tuff's server and tools that change nothing",
+              "--strict-mcp-config" in args and args[args.index("--mcp-config") + 1] == "/opt/fixture/mcp.json"
+              and args[args.index("--tools") + 1] == "Read,Grep,Glob,WebSearch,WebFetch"
+              and args[args.index("--allowedTools") + 1] == "mcp__tuff-agent" and args[args.index("--model") + 1] == "fixture-model", str(args[3:]))
+        check("tuff claude: the run gets fixed words, nothing people wrote, and none of the relay's keys",
+              PAYLOAD_TEXT not in json.dumps(args) and "my_mentions" in args[2] and run["cwd"] == "/opt/fixture"
+              and not [k for k in run["env"] if k.startswith("HOOK_RELAY_")], str([k for k in run["env"] if k.startswith("HOOK_RELAY_")]))
+        r = await post(tuff_delivery("agent.mentioned"), "d-1")
+        check("tuff claude: the same delivery again starts nothing", r.json() == {"status": "seen"} and len(programs.of("claude")) == 1, r.text)
+
+        # Mentions while a run is at work: one more run after it, however many arrive.
+        programs.hold = asyncio.Event()
+        await post(tuff_delivery("agent.mentioned"), "d-2")
+        await until(lambda: len(programs.of("claude")) == 2)
+        answers = [await post(tuff_delivery("agent.mentioned"), f"d-busy-{i}") for i in range(3)]
+        check("tuff claude: mentions during a run wait for it", all(a.json() == {"status": "answer waits"} for a in answers)
+              and len(programs.of("claude")) == 2, str([a.text for a in answers]))
+        programs.hold.set()
+        await until(lambda: len(programs.of("claude")) == 3)
+        await asyncio.sleep(0.1)
+        check("tuff claude: one more run stands for all of them", len(programs.of("claude")) == 3, str(len(programs.of("claude"))))
+        programs.hold = None
+
+        # A background run that fails is tried once more, and only once.
+        claude.retry_seconds = 0.01
+        count = len(programs.of("claude"))
+        real = programs.__call__
+
+        async def claude_fails(args, cwd, env, stdin, seconds):
+            await real(args, cwd, env, stdin, seconds)
+            return (1, "") if args[0].endswith("/claude") else (0, "{}")
+
+        claude.run = claude_fails
+        await post(tuff_delivery("agent.mentioned"), "d-fail")
+        await until(lambda: len(programs.of("claude")) == count + 2)
+        await asyncio.sleep(0.2)
+        claude.run = programs
+        check("tuff claude: a background run that fails is tried once more, and only once",
+              len(programs.of("claude")) == count + 2 and not claude.answering, str(len(programs.of("claude")) - count))
+
+        # An assignment: a T3 Code worker in a new worktree of the project's folder, pointed at the task.
+        r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-3")
+        start = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]
+        args = start["args"]
+        check("tuff claude: an assignment starts a worker", r.status_code == 202 and r.json() == {"status": "worker started"}, r.text)
+        check("tuff claude: the worker runs in a new worktree of the project's folder, titled with the handle",
+              args[1:5] == ["thread", "start", "/srv/fixture/site", "-"] and args[args.index("--worktree") + 1] == "main"
+              and args[args.index("--title") + 1] == "SIT-4", str(args))
+        check("tuff claude: the worker is told the handle and nothing people wrote",
+              "SIT-4" in start["stdin"] and PAYLOAD_TEXT not in start["stdin"] and start["env"].get("T3CODE_HOME") == "/opt/fixture/t3home"
+              and not [k for k in start["env"] if k.startswith("HOOK_RELAY_")])
+        await post(tuff_delivery("agent.assigned", "OPS-1"), "d-4")
+        args = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]["args"]
+        check("tuff claude: a project's own base branch is used", args[3] == "/srv/fixture/ops" and args[args.index("--worktree") + 1] == "trunk", str(args))
+
+        # Anything later on a task that has a worker goes to that worker.
+        threads = len(programs.of("t3"))
+        runs = len(programs.of("claude"))
+        r = await post(tuff_delivery("agent.mentioned", "SIT-4"), "d-5")
+        args = programs.of("t3")[-1]["args"]
+        check("tuff claude: a mention on a task with a worker is sent to that worker, not answered apart",
+              r.json() == {"status": "worker told"} and args[1:3] == ["thread", "send"] and args[3] == claude.workers["SIT-4"]
+              and len(programs.of("t3")) == threads + 1 and len(programs.of("claude")) == runs, r.text)
+        r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-6")
+        check("tuff claude: a second assignment of the same task starts no second worker",
+              r.json() == {"status": "worker told"} and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == 2, r.text)
+
+        # A start whose answer got lost left a thread behind: Tuff's next try adopts it and starts no second worker.
+        lost = "mcp:00000000-0000-4000-8000-00000000abcd"
+        programs.listed = [{"threadId": "mcp:00000000-0000-4000-8000-00000000aaaa", "title": "SIT-8", "createdAt": "2026-01-01T00:00:00Z"},
+                           {"threadId": lost, "title": "SIT-8", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")},
+                           {"threadId": "mcp:00000000-0000-4000-8000-00000000bbbb", "title": "Something else", "createdAt": "x"}]
+        starts = len([c for c in programs.of("t3") if c["args"][2] == "start"])
+        r = await post(tuff_delivery("agent.assigned", "SIT-8"), "d-lost")
+        programs.listed = []
+        brief = programs.of("t3")[-1]
+        check("tuff claude: an adopted thread is given the brief, in case its start was cut off before it",
+              brief["args"][1:4] == ["thread", "send", lost] and "Do the task SIT-8" in brief["stdin"], str(brief["args"]))
+        check("tuff claude: a young thread already titled with the task is adopted, an old one is not",
+              r.json() == {"status": "worker started"} and claude.workers.get("SIT-8") == lost
+              and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == starts, r.text)
+
+        # No folder for the project: a background run says so on the task. A mention in a room: a background answer.
+        r = await post(tuff_delivery("agent.assigned", "NEW-9"), "d-7")
+        await until(lambda: len(programs.of("claude")) == runs + 1)
+        check("tuff claude: an assignment in a project with no folder starts a run that says so",
+              r.json() == {"status": "answering"} and "NEW-9" in programs.of("claude")[-1]["args"][2]
+              and "no code" in programs.of("claude")[-1]["args"][2], r.text)
+        r = await post(tuff_delivery("agent.mentioned", None, "conversation"), "d-8")
+        await until(lambda: len(programs.of("claude")) == runs + 2)
+        check("tuff claude: a mention in a room is answered in the background", r.status_code == 202 and len(programs.of("claude")) == runs + 2, r.text)
+        r = await post(tuff_delivery("agent.assigned", "SIT-5; rm -rf"), "d-9")
+        await asyncio.sleep(0.1)
+        check("tuff claude: a handle that is no handle never reaches a program",
+              r.status_code == 202 and "rm -rf" not in json.dumps([c["args"] for c in programs.calls]) + json.dumps([c["stdin"] for c in programs.calls]))
+
+        # T3 Code failing: 502, the delivery is not noted, and Tuff's next try starts the worker.
+        programs.fail_t3 = True
+        r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
+        check("tuff claude: T3 Code failing answers 502", r.status_code == 502 and "SIT-7" not in claude.workers, r.text)
+        programs.fail_t3 = False
+        r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
+        check("tuff claude: the same delivery tried again starts the worker", r.json() == {"status": "worker started"} and "SIT-7" in claude.workers, r.text)
+
+        # A worker whose thread no longer takes messages is replaced by a new one.
+        old = claude.workers["SIT-7"]
+        real_call = programs.__call__
+
+        async def send_fails(args, cwd, env, stdin, seconds):
+            if args[2] == "send":
+                programs.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
+                return 1, ""
+            return await real_call(args, cwd, env, stdin, seconds)
+
+        programs.listed = [{"threadId": old, "title": "SIT-7", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")}]
+        claude.run = send_fails
+        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
+        claude.run = programs
+        programs.listed = []
+        check("tuff claude: a worker that cannot be told is replaced by a new one, never by itself",
+              r.json() == {"status": "worker started"} and claude.workers["SIT-7"] != old, r.text)
+
+    state = json.loads((folder / "state" / "tuff-claude.json").read_text())
+    check("tuff claude: the workers and seen deliveries are kept in a file only the owner reads",
+          state["workers"].get("SIT-4") == claude.workers["SIT-4"] and "d-3" in state["seen"]
+          and oct((folder / "state" / "tuff-claude.json").stat().st_mode)[-3:] == "600")
+    again = create_app(Settings.load(env)).state.relay.tuff_claudes["claude"]
+    check("tuff claude: a restart remembers each task's worker", again.workers == claude.workers)
+    (folder / "state" / "tuff-claude.json").write_text("not json")
+    empty = create_app(Settings.load(env)).state.relay.tuff_claudes["claude"]
+    check("tuff claude: a state file that cannot be read starts empty, not broken", empty.workers == {} and empty.seen == [])
+
+    for label, toml in (("no claude path", CLAUDE_TOML.replace('claude = "/opt/fixture/claude"\n', "")),
+                        ("a project key in small letters", CLAUDE_TOML.replace("SIT =", "sit =")),
+                        ("a relative folder", CLAUDE_TOML.replace('"/srv/fixture/site"', '"site"')),
+                        ("the same name as a Botons agent", CLAUDE_TOML + '[tuff.agents]\nclaude = "rt_fixture01"\n')):
+        bad = tmp / f"tuff-claude-bad-{abs(hash(label))}.toml"
+        bad.write_text(toml)
+        try:
+            create_app(Settings.load({"HOOK_RELAY_CONFIG": str(bad), "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET}))
+            refused = False
+        except ValueError:
+            refused = True
+        check(f"tuff claude: settings with {label} are refused", refused)
+    text = LOG.text()
+    check("tuff claude: the log names the task and the thread, never what people wrote",
+          log_has("worker started source=tuff", "task=SIT-4") and PAYLOAD_TEXT not in text and TUFF_SECRET not in text)
+    readme = (HERE / "README.md").read_text()
+    missing = [n for n in ("[tuff.claude", "POST /tuff/<agent>", "mcp_config") if n not in readme]
+    check("README describes Claude as a Tuff agent", not missing, ", ".join(missing))
 
 
 def changed_files() -> list[str] | None:

@@ -40,7 +40,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import signed
+from . import signed, tuff_claude
 
 NAME = "tuff"
 ROUTINE = "TUFF"
@@ -66,11 +66,19 @@ def agents(settings) -> dict[str, str]:
 
 
 def configured(settings) -> bool:
-    return bool(agents(settings)) and bool(settings.secret(SECRET))
+    listed, claudes = agents(settings), tuff_claude.load(settings)
+    both = sorted(set(listed) & set(claudes))
+    if both:
+        raise ValueError(f"[tuff.agents] and [tuff.claude] both name {', '.join(both)}")
+    return bool(listed or claudes) and bool(settings.secret(SECRET))
 
 
 def health(relay) -> dict:
-    return {"agents": sorted(agents(relay.settings))}
+    """Configured: the key Tuff sends, and either Botons agents with Botons' address or agents the relay runs itself."""
+    listed, claudes = agents(relay.settings), tuff_claude.load(relay.settings)
+    botons = bool(listed) and relay.settings.routine(ROUTINE) is not None
+    ready = bool(relay.settings.secret(SECRET)) and (botons or bool(claudes))
+    return {"configured": ready, "agents": sorted(listed), "claude": sorted(claudes)}
 
 
 def key_of(header: str) -> tuple[str, str]:
@@ -93,11 +101,14 @@ async def waiting(http, url: str, headers: dict) -> bool:
 
 def routes(relay) -> list[Route]:
     listed = agents(relay.settings)
+    claudes = {name: tuff_claude.Claude(relay, name, s) for name, s in tuff_claude.load(relay.settings).items()}
+    relay.tuff_claudes = claudes  # for the checks
 
     async def receive(request: Request):
         secret = relay.settings.secret(SECRET)
         botons = relay.settings.routine(ROUTINE)
-        if not secret or not botons:
+        agent = request.path_params["agent"]
+        if not secret or (not botons and agent not in claudes):
             return signed.unauthorized(relay, NAME, "not configured")
         given = request.headers.get("authorization")
         if not given:
@@ -106,7 +117,13 @@ def routes(relay) -> list[Route]:
         if not hmac.compare_digest(key.encode(), secret.encode()):
             same = "same" if len(key) == len(secret) else "other"
             return signed.unauthorized(relay, NAME, f"wrong key ({shape}, {same} length)")
-        agent = request.path_params["agent"]
+        if agent in claudes:
+            relay.state.touch(NAME, "last_received", signed.now())
+            answer = await claudes[agent].handle(request.headers.get("x-delivery-id", "").strip()[:80],
+                                                 signed.json_object(await request.body()) or {})
+            if answer.status_code == 202:
+                relay.state.touch(NAME, "last_forwarded", signed.now())
+            return answer
         routine = listed.get(agent)
         if routine is None:
             relay.forwarder.drop(NAME, "agent not listed")
