@@ -20,6 +20,9 @@ The relay's own limit: [tuff] handovers (20 unless set) hand-overs between agent
 with no person's activity on it in between. One more is not woken; the relay says so once in a
 comment on the task. Any activity by a person on the task starts the count again.
 
+Tries: an activity whose task cannot be read is looked at again at the next looks, and a wake-up
+the agent's side refuses is made again, each a few times before it is given up and logged.
+
 Not covered: activity older than the relay's start, and anything outside tasks.
 """
 
@@ -35,6 +38,9 @@ HANDOVERS = 20
 GRACE_SECONDS = 8.0  # how long Tuff's own delivery is waited for
 SLACK_SECONDS = 10.0  # a delivery this long before the activity's time still counts as its delivery
 SEEN_MAX = 2000
+TRIES = 5  # looks at one activity whose task cannot be read
+WAKE_TRIES = 3
+WAKE_RETRY_SECONDS = 30.0
 
 STOPPED = ("The relay stopped waking agents on this task: {count} hand-overs between agents in a row with no person "
            "in between. Any comment from a person lets them carry on.")
@@ -75,7 +81,10 @@ class Wakes:
         self.wake = wake  # async (agent, body, delivery id) -> response, the same a delivery from Tuff goes through
         self.limit = limit
         self.grace = GRACE_SECONDS
-        self.delivered: dict[tuple[str, str], float] = {}  # (agent, task id) -> when Tuff's last delivery came
+        self.retry_seconds = WAKE_RETRY_SECONDS
+        # (agent, task id) -> when Tuff's deliveries came; each stands for one activity, and is taken off when matched
+        self.delivered: dict[tuple[str, str], list[float]] = {}
+        self.undone: list[tuple[dict, int]] = []  # activity whose task could not be read, with the looks it had
         self.seen: deque[str] = deque(maxlen=SEEN_MAX)  # activity ids already looked at
         self.hops: dict[str, int] = {}  # task id -> hand-overs between agents since a person's last activity
         self.stopped: set[str] = set()  # tasks the relay said it stopped on
@@ -84,7 +93,8 @@ class Wakes:
         """A delivery from Tuff came for this agent."""
         task = data.get("object_id")
         if data.get("object_type") == "task" and isinstance(task, str):
-            self.delivered[(agent, task)] = time.time()
+            self.delivered.setdefault((agent, task), []).append(time.time())
+            del self.delivered[(agent, task)][:-50]
 
     def agents(self) -> dict[str, str]:
         """Actor id -> agent name, for the agents whose token Tuff took."""
@@ -111,12 +121,16 @@ class Wakes:
     async def look(self, events: list[dict]) -> None:
         """New activity, oldest first: count the hand-overs between agents and wake who Tuff did not."""
         agents = self.agents()
-        for event in sorted(events, key=lambda e: e["at"]):
+        tried = {id(e): tries for e, tries in self.undone}
+        todo, self.undone = [e for e, _ in self.undone] + list(events), []
+        for event in sorted(todo, key=lambda e: e["at"]):
             task, actor, number = event.get("object_id"), event.get("actor_id"), event.get("object_number")
-            if event.get("id") in self.seen or event.get("object_type") != "task" or not isinstance(task, str) \
+            first = id(event) not in tried
+            if (first and event.get("id") in self.seen) or event.get("object_type") != "task" or not isinstance(task, str) \
                     or not tuff_names.OBJECT_ID.fullmatch(task) or not isinstance(actor, str):
                 continue
-            self.seen.append(event.get("id"))
+            if first:
+                self.seen.append(event.get("id"))
             if actor not in agents:  # a person did something on the task: the agents may carry on
                 self.hops.pop(task, None)
                 self.stopped.discard(task)
@@ -124,7 +138,11 @@ class Wakes:
             try:
                 kind, ids = await self.targets(event, agents)
             except Exception as error:  # noqa: BLE001 (one activity that cannot be read must not stop the others)
-                log.warning("activity not read source=tuff task=%s error=%s", task, type(error).__name__)
+                tries = tried.get(id(event), 0) + 1
+                if tries < TRIES:
+                    self.undone.append((event, tries))  # looked at again at the next look
+                else:
+                    log.warning("activity given up source=tuff task=%s error=%s", task, type(error).__name__)
                 continue
             handle = f"{event.get('project_key')}-{number}" if isinstance(number, int) else None
             for actor_id in ids:
@@ -139,10 +157,19 @@ class Wakes:
     async def late(self, agent: str, task: str, event: dict, body: dict) -> None:
         await asyncio.sleep(self.grace)
         at = epoch(event["at"]) or 0.0
-        if self.delivered.get((agent, task), 0.0) >= at - SLACK_SECONDS:
-            return  # Tuff woke it itself
+        came = self.delivered.get((agent, task), [])
+        match = next((t for t in came if t >= at - SLACK_SECONDS), None)
+        if match is not None:
+            came.remove(match)  # Tuff woke it itself; that delivery stands for this activity only
+            return
         log.info("wake-up made source=tuff agent=%s task=%s reason=none came from Tuff", agent, task)
-        await self.wake(agent, body, f"relay-{event.get('id')}")
+        for attempt in range(WAKE_TRIES):
+            answer = await self.wake(agent, body, f"relay-{event.get('id')}")
+            if answer.status_code < 500:
+                return
+            if attempt + 1 < WAKE_TRIES:
+                await asyncio.sleep(self.retry_seconds)
+        log.warning("wake-up given up source=tuff agent=%s task=%s tries=%s", agent, task, WAKE_TRIES)
 
     async def stop(self, task: str) -> None:
         if task in self.stopped:

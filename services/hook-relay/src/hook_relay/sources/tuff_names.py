@@ -194,9 +194,12 @@ class Names:
                     cursor = feed.get("next_cursor") if isinstance(feed, dict) else None
                     if not rows or min(e["at"] for e in rows) <= since or not isinstance(cursor, str) or not cursor:
                         break
+                else:
+                    if since:  # more activity in one minute than the pages hold: the rest is let go, and said
+                        log.warning("activity longer than one look reads source=tuff pages=%s", ACTIVITY_PAGES)
             except (httpx.HTTPError, ValueError):
                 continue  # this token next time, from the same last look; tidy() reports a token Tuff refuses
-            self.since[token] = newest
+            self.since[token] = newest or "0"  # "0": the first look is done, even when it found nothing
             tasks |= found
             if since:  # what was there before the relay started is history, not news
                 self.fresh += events
@@ -208,10 +211,13 @@ class Names:
             try:
                 self.pending |= await self.recent()
                 fresh = self.fresh
+                if not self.actors:  # who each token is, also when no comment needed a rewrite yet
+                    async with self.relay.lock("tuff-names"):
+                        await self.learn()
                 for task in sorted(self.pending):
                     if await self.tidy(task) is not None:
                         self.pending.discard(task)
-                if self.on_events and fresh and self.actors:
+                if self.on_events and self.actors:
                     await self.on_events(fresh)
             except Exception as error:  # noqa: BLE001 (one look that breaks must not end the following)
                 log.warning("activity not followed source=tuff error=%s", type(error).__name__)

@@ -1930,6 +1930,7 @@ class FakeTuff:
         self.comments: list[dict] = []
         self.edits: list[dict] = []
         self.said: list[dict] = []
+        self.down = False  # a task cannot be read
         self.calls: list[str] = []
         self.activity: list[dict] | None = None  # what GET /api/activity answers; None: 404
         self.app = Starlette(routes=[Route("/api/me", self.me), Route("/api/people", self.people),
@@ -1960,6 +1961,8 @@ class FakeTuff:
         return JSONResponse({"events": self.activity[at:at + 2], "next_cursor": more})
 
     async def task(self, request: Request):
+        if self.down:
+            return JSONResponse({}, status_code=503)
         if not self.who(request) or request.path_params["task"] != NAMES_TASK:
             return JSONResponse({}, status_code=404)
         return JSONResponse({"task": {"id": NAMES_TASK}, "comments": self.comments})
@@ -2056,6 +2059,44 @@ async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
     check("tuff wake: after a person's activity on the task the agents are woken again", len(botons.got) == started + 4)
     wakes.limit = 20
 
+    # One delivery stands for one activity: a second mention right after a delivered one is still woken.
+    wakes.delivered.clear()
+    tuff.comments = [tuff_comment("w-5", PM_ID, tuff_text(f"@{CLAUDE_ID} first."), created_at=at(40)),
+                     tuff_comment("w-6", PM_ID, tuff_text(f"@{CLAUDE_ID} second."), created_at=at(45))]
+    count = runs()
+    wakes.delivered[("claude", NAMES_TASK)] = [(now + timedelta(seconds=40)).timestamp()]
+    await wakes.look([tuff_event("e-9", "task.comment", PM_ID, at(40)), tuff_event("e-10", "task.comment", PM_ID, at(45))])
+    await until(lambda: runs() == count + 1)
+    await asyncio.sleep(0.3)
+    check("tuff wake: a delivery stands for one activity, the next one is woken by the relay", runs() == count + 1, str(runs() - count))
+
+    # The task cannot be read: the activity is looked at again at the next look.
+    held, tuff.comments = tuff.comments, [tuff_comment("w-7", PM_ID, tuff_text(f"@{CLAUDE_ID} third."), created_at=at(50))]
+    tuff.down = True
+    count = runs()
+    await wakes.look([tuff_event("e-11", "task.comment", PM_ID, at(50))])
+    check("tuff wake: an activity whose task cannot be read is kept", len(wakes.undone) == 1 and runs() == count)
+    tuff.down = False
+    await wakes.look([])
+    await until(lambda: runs() == count + 1)
+    check("tuff wake: the kept activity wakes the agent at the next look", runs() == count + 1 and not wakes.undone)
+
+    # Botons refuses the wake-up: it is made again.
+    wakes.retry_seconds = 0.4
+    botons.fail, got = True, len(botons.got)
+    await wakes.look([tuff_event("e-12", "task.update", CLAUDE_ID, at(60), given_ids=[PM_ID])])
+    await asyncio.sleep(0.2)
+    botons.fail = False
+    await until(lambda: len(botons.got) == got + 1)
+    check("tuff wake: a wake-up the agent's side refuses is made again", len(botons.got) == got + 1)
+    wakes.retry_seconds = 0.05
+    botons.fail = True
+    await wakes.look([tuff_event("e-13", "task.update", CLAUDE_ID, at(61), given_ids=[PM_ID])])
+    await until(lambda: log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
+    check("tuff wake: after its tries a refused wake-up is given up and logged", log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
+    botons.fail = False
+    wakes.hops.clear()
+
     # End to end: the activity a look brings in reaches the wake-ups; a token's first look wakes nobody.
     names = relay.tuff_names
     tuff.comments = [tuff_comment("w-3", PM_ID, tuff_text(f"@{CLAUDE_ID} over to you."), created_at=at(30))]
@@ -2063,6 +2104,15 @@ async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
     names.since = {}
     await names.recent()
     check("tuff wake: what a token's first look finds is history, not news", names.fresh == [])
+    held_activity, tuff.activity = tuff.activity, []
+    names.since = {}
+    await names.recent()
+    tuff.activity = held_activity
+    await names.recent()
+    check("tuff wake: after a first look that found nothing, the next one brings news", {e["id"] for e in names.fresh} == {"e-7"}, str(names.fresh)[:120])
+    names.since = {}
+    await names.recent()
+    names.actors = {}  # nobody learnt yet: following must still find out who the agents are
     tuff.activity.insert(0, tuff_event("e-8", "task.comment", PM_ID, at(31)))
     tuff.comments.append(tuff_comment("w-4", PM_ID, tuff_text(f"@{CLAUDE_ID} and this."), created_at=at(31)))
     names.activity_seconds = 0.05
