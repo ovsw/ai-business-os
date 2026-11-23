@@ -2298,7 +2298,17 @@ async def tuff_names_checks(tmp: Path):
             await names.recent()
             check("tuff names: activity that cannot be read keeps the last look", names.since == kept)
             tuff.activity = held
-            names.pending = {other}  # a task Tuff does not give: its rewrite fails and it stays for the next look
+            gone = await names.tidy(other)
+            check("tuff names: a task no token may see, or that is gone, is nothing to do and no failure", gone == 0)
+            held_actors, names.actors = names.actors, {}
+            try:
+                await names.task(other)
+                raised = False
+            except httpx.HTTPError:
+                raised = True
+            names.actors = held_actors
+            check("tuff names: with nobody to read a task with, reading it fails so it is tried again", raised)
+            names.pending = {other: 0}
             tuff.activity.insert(0, {"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T11:00:00.000Z"})
             names.activity_seconds = 0.05
             before_follow = len(tuff.edits)
@@ -2309,9 +2319,17 @@ async def tuff_names_checks(tmp: Path):
             tuff.activity = None
             await asyncio.sleep(0.2)
             check("tuff names: activity that cannot be read does not end the following", not following.done())
-            check("tuff names: a task whose rewrite failed stays for the next look, the others are done",
-                  names.pending == {other} and log_has("names not fixed source=tuff", f"task={other}"), str(names.pending))
-            names.pending = set()
+            check("tuff names: a task that is gone does not stay for the next look", other not in names.pending, str(names.pending))
+            tuff.down = True
+            names.pending = {NAMES_TASK: 0}
+            await until(lambda: names.pending.get(NAMES_TASK, 0) >= 1)
+            check("tuff names: a task whose rewrite failed stays for the next look",
+                  log_has("names not fixed source=tuff", f"task={NAMES_TASK}"), str(names.pending))
+            await until(lambda: NAMES_TASK not in names.pending)
+            check("tuff names: after its tries a task that keeps failing is given up and logged",
+                  log_has("names given up source=tuff", f"task={NAMES_TASK}"))
+            tuff.down = False
+            names.pending = {}
             following.cancel()
             names.activity_seconds = 60.0
             edits = len(tuff.edits) - 1
@@ -2336,7 +2354,7 @@ async def tuff_names_checks(tmp: Path):
             relay.tuff_names.tokens = {"stb-r-pm": CLAUDE_TUFF_TOKEN}
             await relay.tuff_names.tidy(NAMES_TASK)
             check("tuff names: an edit Tuff refuses is logged and changes nothing",
-                  log_has("names not fixed source=tuff", "error=HTTPError") and "mention" not in json.dumps(tuff.comments[0]["body"]))
+                  log_has("names not fixed source=tuff", "error=Refused") and "mention" not in json.dumps(tuff.comments[0]["body"]))
 
     # No token at all: nothing is asked of Tuff.
     tuff = FakeTuff()

@@ -114,7 +114,7 @@ class Wakes:
             ids, kind = {str(i) for i in given} if isinstance(given, list) else set(), "agent.assigned"
         elif event.get("action") == "task.comment":
             at = epoch(event["at"])
-            item = await self.names.call("GET", f"/api/tasks/{task}", next(iter(self.names.actors.values())))
+            item = await self.names.task(task) or {}
             # The activity does not name its comment: it is the author's comment nearest in time that no other
             # activity was matched to. So two comments seconds apart are not both read for each activity.
             near = [(abs(made - at), comment) for comment in item.get("comments") or []
