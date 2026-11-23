@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Tuff backup
+
+[Timer]
+OnCalendar=*-*-* 03:45:00
+# If forge was off or asleep at 03:45, back up as soon as it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
