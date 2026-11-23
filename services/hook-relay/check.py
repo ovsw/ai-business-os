@@ -32,7 +32,7 @@ from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
 from hook_relay.sources import stripe as stripe_source
-from hook_relay.sources import basecamp, calendar, gmail, telegram
+from hook_relay.sources import basecamp, calendar, gmail, telegram, tuff_names
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -409,6 +409,7 @@ async def run_checks(tmp: Path):
         await signed_source_checks(tmp, lois, lois_url)
         await tuff_checks(tmp)
         await tuff_claude_checks(tmp)
+        await tuff_names_checks(tmp)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -1904,9 +1905,243 @@ async def tuff_checks(tmp: Path):
     leaks = [v for v in (TUFF_SECRET, BOTONS_TOKEN) if v in text]
     check("tuff: log holds neither key", not leaks, ", ".join(leaks))
     readme = (HERE / "README.md").read_text()
-    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]")
+    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]", "HOOK_RELAY_TUFF_TOKEN_<NAME>")
                if n not in readme]
     check("README describes the Tuff route, its settings and secret names", not missing, ", ".join(missing))
+
+
+PM_ID, CLAUDE_ID, PERSON_ID, STRANGER_ID = (f"0000000{n}-0000-7000-8000-000000000000" for n in "1234")
+PM_TUFF_TOKEN, CLAUDE_TUFF_TOKEN = "tok-fixture-pm-51c2", "tok-fixture-claude-77e0"
+NAMES_TASK = "0000000a-0000-7000-8000-000000000000"
+
+
+def tuff_text(text: str, **more) -> dict:
+    return {"type": "text", "text": text} | more
+
+
+def tuff_comment(comment_id: str, author: str, *nodes, **more) -> dict:
+    return {"id": comment_id, "author_id": author, "body": {"type": "doc", "content": [{"type": "paragraph", "content": list(nodes)}]}} | more
+
+
+class FakeTuff:
+    """Tuff's API, as far as mentions by name need it: who a token is, the people, one task, editing a comment."""
+
+    def __init__(self):
+        self.comments: list[dict] = []
+        self.edits: list[dict] = []
+        self.calls: list[str] = []
+        self.app = Starlette(routes=[Route("/api/me", self.me), Route("/api/people", self.people),
+                                     Route("/api/tasks/{task}", self.task),
+                                     Route("/api/comments/{comment}", self.edit, methods=["PATCH"])])
+
+    def who(self, request: Request) -> str | None:
+        self.calls.append(f"{request.method} {request.url.path}")
+        return {f"Bearer {PM_TUFF_TOKEN}": PM_ID, f"Bearer {CLAUDE_TUFF_TOKEN}": CLAUDE_ID}.get(request.headers.get("authorization"))
+
+    async def me(self, request: Request):
+        actor = self.who(request)
+        return JSONResponse({"actor": {"id": actor}}) if actor else JSONResponse({}, status_code=401)
+
+    async def people(self, request: Request):
+        if not self.who(request):
+            return JSONResponse({}, status_code=401)
+        return JSONResponse([{"actor_id": PM_ID, "name": "Fixture PM"}, {"actor_id": CLAUDE_ID, "name": "Claude"},
+                             {"actor_id": PERSON_ID, "name": "Fixture Person"}])
+
+    async def task(self, request: Request):
+        if not self.who(request) or request.path_params["task"] != NAMES_TASK:
+            return JSONResponse({}, status_code=404)
+        return JSONResponse({"task": {"id": NAMES_TASK}, "comments": self.comments})
+
+    async def edit(self, request: Request):
+        actor = self.who(request)
+        comment = next((c for c in self.comments if c["id"] == request.path_params["comment"]), None)
+        if comment is None or comment["author_id"] != actor:
+            return JSONResponse({"error": {"code": "forbidden"}}, status_code=403)
+        comment["body"] = (await request.json())["body"]
+        self.edits.append({"id": comment["id"], "by": actor})
+        return JSONResponse({"ok": True})
+
+
+async def tuff_names_checks(tmp: Path):
+    text = tuff_names.with_names
+    people = {PM_ID: "Fixture PM", PERSON_ID: "Fixture Person"}
+    mention = {"type": "mention", "attrs": {"id": PM_ID, "label": "Fixture PM"}}
+    doc = tuff_comment("c", CLAUDE_ID, tuff_text(f"@{PM_ID} look at "), tuff_text("this", marks=[{"type": "bold"}]),
+                       tuff_text(f", then @{PERSON_ID}."))["body"]
+    new, changed = text(doc, people)
+    para = new["content"][0]["content"]
+    check("tuff names: a written mention becomes a real one with the name, the other words kept",
+          changed and para == [mention, tuff_text(" look at "), tuff_text("this", marks=[{"type": "bold"}]), tuff_text(", then "),
+                               {"type": "mention", "attrs": {"id": PERSON_ID, "label": "Fixture Person"}}, tuff_text(".")], json.dumps(para))
+    check("tuff names: the comment given is not changed in place", doc["content"][0]["content"][0]["text"].startswith("@"))
+    for label, node in (("an id of nobody here", tuff_text(f"@{STRANGER_ID} hello")),
+                        ("an id inside code", tuff_text(f"@{PM_ID}", marks=[{"type": "code"}])),
+                        ("an id with no @", tuff_text(f"{PM_ID} hello")),
+                        ("an id with more after it", tuff_text(f"@{PM_ID}0 hello"))):
+        same, changed = text({"type": "doc", "content": [{"type": "paragraph", "content": [node]}]}, people)
+        check(f"tuff names: {label} is left alone", not changed and same["content"][0]["content"] == [node])
+    block = {"type": "doc", "content": [{"type": "codeBlock", "content": [tuff_text(f"@{PM_ID}")]}]}
+    check("tuff names: a code block is left alone", not text(block, people)[1])
+    nested = {"type": "doc", "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [
+        {"type": "paragraph", "content": [tuff_text(f"ask @{PM_ID}")]}]}]}]}
+    new, changed = text(nested, people)
+    check("tuff names: a mention inside a list is found",
+          changed and new["content"][0]["content"][0]["content"][0]["content"] == [tuff_text("ask "), mention])
+
+    tuff, botons, programs = FakeTuff(), FakeBotons(), FakePrograms()
+    good = {"authorization": f"Bearer {TUFF_SECRET}"}
+    delivery = {"event": "agent.mentioned", "data": {"object_type": "task", "object_id": NAMES_TASK, "handle": "SIT-4", "what": PAYLOAD_TEXT}}
+    async with serve(tuff.app) as tuff_url, serve(botons.app) as botons_url:
+        folder = tmp / "tuff-names"
+        folder.mkdir()
+        (folder / "hook-relay.toml").write_text(
+            f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff]\napi = {json.dumps(tuff_url)}\n"
+            f"[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\nno-token = \"{TUFF_ROUTINE}\"\n" + CLAUDE_TOML)
+        env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
+               "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET, "HOOK_RELAY_TUFF_ROUTINE_URL": botons_url,
+               "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN, "HOOK_RELAY_TUFF_TOKEN_STB_R_PM": PM_TUFF_TOKEN,
+               "HOOK_RELAY_TUFF_TOKEN_CLAUDE": CLAUDE_TUFF_TOKEN}
+        app = create_app(Settings.load(env))
+        relay = app.state.relay
+        relay.tuff_claudes["claude"].run = programs
+        relay.tuff_run_poll_seconds = 0.05
+        async with serve(app) as url, httpx.AsyncClient(base_url=url) as http:
+            h = (await health(http)).json()["sources"]["tuff"]
+            check("tuff names: health names the agents whose token the relay holds", h.get("names") == ["claude", "stb-r-pm"], json.dumps(h))
+
+            # The PM mentioned Claude: the delivery to Claude makes the relay rewrite the PM's comment with the PM's token.
+            tuff.comments = [
+                tuff_comment("c-pm", PM_ID, tuff_text(f"@{CLAUDE_ID} which list?")),
+                tuff_comment("c-person", PERSON_ID, tuff_text(f"@{CLAUDE_ID} typed by hand")),
+                tuff_comment("c-ask", PM_ID, tuff_text(f"@{PERSON_ID} which one?"), choices=["a", "b"]),
+                tuff_comment("c-plain", CLAUDE_ID, tuff_text("no mention here")),
+            ]
+            programs.hold = asyncio.Event()
+            r = await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-1"})
+            await until(lambda: len(tuff.edits) == 1)
+            first = tuff.comments[0]["body"]["content"][0]["content"]
+            check("tuff names: a delivery about a task rewrites the agent's comment with that agent's token",
+                  r.status_code == 202 and tuff.edits == [{"id": "c-pm", "by": PM_ID}]
+                  and first == [{"type": "mention", "attrs": {"id": CLAUDE_ID, "label": "Claude"}}, tuff_text(" which list?")], json.dumps(tuff.edits))
+            check("tuff names: a person's comment, a question and a comment with no mention are left alone",
+                  [c["id"] for c in tuff.comments if json.dumps(c["body"]).count('"mention"')] == ["c-pm"])
+            check("tuff names: the rewrite is logged with the count, no text", log_has("names fixed source=tuff", f"task={NAMES_TASK}", "comments=1"))
+
+            # Claude answers meanwhile; when its run ends the relay looks again.
+            tuff.comments.append(tuff_comment("c-claude", CLAUDE_ID, tuff_text(f"@{PM_ID} it is in Done.")))
+            programs.hold.set()
+            await until(lambda: len(tuff.edits) == 2)
+            check("tuff names: when the answer run ends, what the agent wrote meanwhile is rewritten",
+                  tuff.edits[-1] == {"id": "c-claude", "by": CLAUDE_ID}, json.dumps(tuff.edits))
+            programs.hold = None
+
+            # A Botons agent: looked at on the delivery, and again when its run in Botons has ended.
+            botons.runs = [{"status": "running"}]
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            await asyncio.sleep(0.3)
+            tuff.comments.append(tuff_comment("c-pm-2", PM_ID, tuff_text(f"Done. @{CLAUDE_ID} over to you.")))
+            edits = len(tuff.edits)
+            await asyncio.sleep(0.3)
+            check("tuff names: while the Botons run is at work nothing more is rewritten", r.status_code == 202 and len(tuff.edits) == edits)
+            botons.runs = [{"status": "succeeded"}]
+            await until(lambda: len(tuff.edits) == edits + 1)
+            check("tuff names: when the Botons run has ended, what the agent wrote is rewritten",
+                  tuff.edits[-1] == {"id": "c-pm-2", "by": PM_ID}, json.dumps(tuff.edits))
+
+            # Runs that cannot be read are not an ended run; a wake-up skipped for a queued run is watched too.
+            botons.runs = [{"status": "queued"}]
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            botons.runs = None
+            await asyncio.sleep(0.3)
+            tuff.comments.append(tuff_comment("c-pm-3", PM_ID, tuff_text(f"@{CLAUDE_ID} once more.")))
+            await asyncio.sleep(0.3)
+            check("tuff names: while the runs cannot be read nothing is rewritten",
+                  r.json() == {"status": "waiting"} and len(tuff.edits) == edits + 1, json.dumps(tuff.edits))
+            botons.runs = []
+            await until(lambda: len(tuff.edits) == edits + 2)
+            check("tuff names: a wake-up skipped for a queued run is still followed to that run's end",
+                  tuff.edits[-1] == {"id": "c-pm-3", "by": PM_ID}, json.dumps(tuff.edits))
+            edits += 1
+
+            # A second mention arrives while an answer is at work: both tasks are looked at when the last run ends.
+            programs.hold = asyncio.Event()
+            runs_before = len(programs.of("claude"))
+            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-2"})
+            await until(lambda: len(programs.of("claude")) == runs_before + 1)
+            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-3"})
+            await asyncio.sleep(0.2)
+            tuff.comments.append(tuff_comment("c-claude-2", CLAUDE_ID, tuff_text(f"@{PM_ID} second answer.")))
+            still = len(tuff.edits)
+            programs.hold.set()
+            await until(lambda: len(tuff.edits) == still + 1)
+            check("tuff names: with a run waiting behind another, the rewrite comes after the last one",
+                  len(programs.of("claude")) == runs_before + 2 and tuff.edits[-1] == {"id": "c-claude-2", "by": CLAUDE_ID}, json.dumps(tuff.edits[-2:]))
+            programs.hold = None
+            edits = len(tuff.edits) - 1
+
+            # One token Tuff refuses: the other agent's comments are still rewritten.
+            kept = dict(relay.tuff_names.tokens)
+            relay.tuff_names.tokens = {"stb-r-pm": "tok-fixture-expired", "claude": CLAUDE_TUFF_TOKEN}
+            relay.tuff_names.actors = {}
+            tuff.comments.append(tuff_comment("c-claude-3", CLAUDE_ID, tuff_text(f"@{PM_ID} third.")))
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: a token Tuff refuses does not stop the other agent's comments",
+                  tuff.edits[-1] == {"id": "c-claude-3", "by": CLAUDE_ID} and log_has("token not usable source=tuff", "agent=stb-r-pm"))
+            # A token Tuff took earlier ends: one look fails, the next one works with the token that is left.
+            relay.tuff_names.actors = {PM_ID: "tok-fixture-expired", CLAUDE_ID: CLAUDE_TUFF_TOKEN}
+            tuff.comments.append(tuff_comment("c-claude-4", CLAUDE_ID, tuff_text(f"@{PM_ID} fourth.")))
+            await relay.tuff_names.tidy(NAMES_TASK)
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: after a token that worked ends, the next look works again",
+                  tuff.edits[-1] == {"id": "c-claude-4", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
+            relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
+            edits = len(tuff.edits) - 1
+
+            # Nothing to do: no edit. Not a task, or no id: Tuff is not asked.
+            calls = len(tuff.calls)
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: a task with nothing left to rewrite gets no edit", len(tuff.edits) == edits + 1)
+            calls = len(tuff.calls)
+            for data in ({"object_type": "post", "object_id": NAMES_TASK}, {"object_type": "task", "object_id": "../me"}, {"object_type": "task"}):
+                await http.post("/tuff/claude", json={"event": "agent.mentioned", "data": data}, headers=good)
+            await asyncio.sleep(0.2)
+            check("tuff names: a delivery that is no task, or has no proper id, asks Tuff nothing", len(tuff.calls) == calls, str(tuff.calls[calls:]))
+
+            # Tuff refusing: logged, and the relay still answers.
+            tuff.comments = [tuff_comment("c-other", PM_ID, tuff_text(f"@{CLAUDE_ID} again"))]
+            tuff.comments[0]["author_id"] = PM_ID
+            relay.tuff_names.actors = {PM_ID: CLAUDE_TUFF_TOKEN}  # as if the token were not the author's
+            relay.tuff_names.tokens = {"stb-r-pm": CLAUDE_TUFF_TOKEN}
+            await relay.tuff_names.tidy(NAMES_TASK)
+            check("tuff names: an edit Tuff refuses is logged and changes nothing",
+                  log_has("names not fixed source=tuff", "error=HTTPError") and "mention" not in json.dumps(tuff.comments[0]["body"]))
+
+    # No token at all: nothing is asked of Tuff.
+    tuff = FakeTuff()
+    async with serve(tuff.app) as tuff_url, serve(botons.app) as botons_url:
+        folder = tmp / "tuff-names-none"
+        folder.mkdir()
+        (folder / "hook-relay.toml").write_text(
+            f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff]\napi = {json.dumps(tuff_url)}\n"
+            f"[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\n")
+        env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
+               "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET, "HOOK_RELAY_TUFF_ROUTINE_URL": botons_url, "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}
+        async with serve(create_app(Settings.load(env))) as url, httpx.AsyncClient(base_url=url) as http:
+            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
+            await asyncio.sleep(0.2)
+            check("tuff names: with no agent's token the wake-up works and Tuff is not asked", r.status_code == 202 and not tuff.calls, str(tuff.calls))
+    try:
+        folder = tmp / "tuff-names-bad"
+        folder.mkdir()
+        (folder / "hook-relay.toml").write_text(f"[tuff]\napi = \"https://usetuff.com/x?y\"\n[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\n")
+        create_app(Settings.load({"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET}))
+        refused = False
+    except ValueError:
+        refused = True
+    check("tuff names: [tuff] api that is no plain address is refused", refused)
+    leaks = [v for v in (PM_TUFF_TOKEN, CLAUDE_TUFF_TOKEN) if v in LOG.text()]
+    check("tuff names: log holds no agent's token", not leaks, ", ".join(leaks))
 
 
 CLAUDE_TOML = """

@@ -21,6 +21,9 @@ Settings: [tuff.agents] maps the name in the URL to the Botons routine's id, one
 agent. HOOK_RELAY_TUFF_ROUTINE_URL is the address of Botons' API (http://127.0.0.1:7777) and
 HOOK_RELAY_TUFF_ROUTINE_KEY a paired device's token.
 
+Names: with an agent's Tuff token in HOOK_RELAY_TUFF_TOKEN_<NAME>, the "@<id>" that agent writes
+in a task's comments becomes a mention by name (tuff_names.py).
+
 Bursts: before starting a run the relay asks Botons for the routine's runs. When one is
 still queued, the wake-up is skipped: that run has not started, so it will read everything
 that arrived. When one is running, one more is queued behind it for what arrived mid-run.
@@ -31,6 +34,7 @@ Answers: 202 when Botons took the run or one was already waiting; 401 for a miss
 listed; 502 when Botons refused or could not be reached, so Tuff tries again.
 """
 
+import asyncio
 import hmac
 import logging
 import re
@@ -40,7 +44,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import signed, tuff_claude
+from . import signed, tuff_claude, tuff_names
 
 NAME = "tuff"
 ROUTINE = "TUFF"
@@ -48,6 +52,8 @@ SECRET = "HOOK_RELAY_TUFF_SECRET"
 
 AGENT = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 ROUTINE_ID = re.compile(r"rt_[a-z0-9]{4,40}")
+RUN_POLL_SECONDS = 20.0  # how often a started run is looked at, to know when it ended
+RUN_POLLS = 90
 
 log = logging.getLogger("hook-relay")
 
@@ -70,6 +76,7 @@ def configured(settings) -> bool:
     both = sorted(set(listed) & set(claudes))
     if both:
         raise ValueError(f"[tuff.agents] and [tuff.claude] both name {', '.join(both)}")
+    tuff_names.api(settings)
     return bool(listed or claudes) and bool(settings.secret(SECRET))
 
 
@@ -78,7 +85,8 @@ def health(relay) -> dict:
     listed, claudes = agents(relay.settings), tuff_claude.load(relay.settings)
     botons = bool(listed) and relay.settings.routine(ROUTINE) is not None
     ready = bool(relay.settings.secret(SECRET)) and (botons or bool(claudes))
-    return {"configured": ready, "agents": sorted(listed), "claude": sorted(claudes)}
+    names = sorted(tuff_names.tokens(relay.settings, [*listed, *claudes]))
+    return {"configured": ready, "agents": sorted(listed), "claude": sorted(claudes), "names": names}
 
 
 def key_of(header: str) -> tuple[str, str]:
@@ -89,20 +97,52 @@ def key_of(header: str) -> tuple[str, str]:
     return value, "without Bearer"
 
 
-async def waiting(http, url: str, headers: dict) -> bool:
-    """A run of the routine is queued and not yet started. False when the runs cannot be read."""
+async def statuses(http, url: str, headers: dict) -> list | None:
+    """The status of each run of the routine. None when the runs cannot be read."""
     try:
         answer = await http.get(url, headers=headers)
-        runs = answer.json() if answer.is_success else []
+        runs = answer.json() if answer.is_success else None
     except (httpx.HTTPError, ValueError):
-        return False
-    return isinstance(runs, list) and any(isinstance(r, dict) and r.get("status") == "queued" for r in runs)
+        return None
+    return [r.get("status") for r in runs if isinstance(r, dict)] if isinstance(runs, list) else None
+
+
+async def waiting(http, url: str, headers: dict) -> bool:
+    """A run of the routine is queued and not yet started. False when the runs cannot be read."""
+    return "queued" in (await statuses(http, url, headers) or [])
 
 
 def routes(relay) -> list[Route]:
     listed = agents(relay.settings)
     claudes = {name: tuff_claude.Claude(relay, name, s) for name, s in tuff_claude.load(relay.settings).items()}
     relay.tuff_claudes = claudes  # for the checks
+    names = tuff_names.Names(relay, tuff_names.tokens(relay.settings, [*listed, *claudes]), tuff_names.api(relay.settings))
+    relay.tuff_names = names  # for the checks
+    relay.tuff_run_poll_seconds = RUN_POLL_SECONDS
+    for name, claude in claudes.items():
+        claude.after_answer = lambda name=name: names.sweep(name)
+    watching: set[str] = set()
+
+    async def after_runs(agent: str, url: str, headers: dict) -> None:
+        """When the agent's runs in Botons have ended, look again at the tasks it was woken for.
+
+        Runs that cannot be read count as still at work. After the last look the tasks are swept anyway:
+        that rewrites what is there by then, and any later delivery about a task looks at it again.
+        """
+        try:
+            for _ in range(RUN_POLLS):
+                await asyncio.sleep(relay.tuff_run_poll_seconds)
+                found = await statuses(relay.forwarder.http, url, headers)
+                if found is not None and "queued" not in found and "running" not in found:
+                    break
+        finally:
+            watching.discard(agent)  # before the sweep: a wake-up from here on gets a watcher of its own
+        names.sweep(agent)
+
+    def watch(agent: str, url: str, headers: dict) -> None:
+        if names.tokens and agent not in watching:
+            watching.add(agent)
+            relay.spawn(after_runs(agent, url, headers))
 
     async def receive(request: Request):
         secret = relay.settings.secret(SECRET)
@@ -117,10 +157,12 @@ def routes(relay) -> list[Route]:
         if not hmac.compare_digest(key.encode(), secret.encode()):
             same = "same" if len(key) == len(secret) else "other"
             return signed.unauthorized(relay, NAME, f"wrong key ({shape}, {same} length)")
+        body = signed.json_object(await request.body()) or {}
+        if agent in claudes or agent in listed:
+            names.touch(agent, body.get("data") if isinstance(body.get("data"), dict) else {})
         if agent in claudes:
             relay.state.touch(NAME, "last_received", signed.now())
-            answer = await claudes[agent].handle(request.headers.get("x-delivery-id", "").strip()[:80],
-                                                 signed.json_object(await request.body()) or {})
+            answer = await claudes[agent].handle(request.headers.get("x-delivery-id", "").strip()[:80], body)
             if answer.status_code == 202:
                 relay.state.touch(NAME, "last_forwarded", signed.now())
             return answer
@@ -135,6 +177,7 @@ def routes(relay) -> list[Route]:
         async with relay.lock(f"tuff-{agent}"):  # two wake-ups at once must not both find nothing waiting
             if await waiting(relay.forwarder.http, f"{runs}/runs", headers):
                 log.info("skipped source=%s agent=%s reason=a run is already waiting", NAME, agent)
+                watch(agent, f"{runs}/runs", headers)  # that run may have been queued before this relay started
                 return JSONResponse({"status": "waiting"}, status_code=202)
             try:
                 answer = await relay.forwarder.http.post(f"{runs}/run", content=b"{}", headers=headers)
@@ -146,6 +189,7 @@ def routes(relay) -> list[Route]:
             return JSONResponse({"status": "failed"}, status_code=502)
         relay.state.touch(NAME, "last_forwarded", signed.now())
         log.info("woke source=%s agent=%s", NAME, agent)
+        watch(agent, f"{runs}/runs", headers)
         return JSONResponse({"status": "started"}, status_code=202)
 
     return [Route("/tuff/{agent}", receive, methods=["POST"])]
