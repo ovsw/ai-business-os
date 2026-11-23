@@ -173,6 +173,7 @@ A second kind of agent on the same route, `POST /tuff/<agent>`: one that has no 
 | It was assigned a task whose project has no folder | A background run that says so on the task. |
 
 - **Nothing people wrote is passed on.** A run or a worker gets fixed words and, for a worker, the task's handle (checked: capitals, digits, one dash). They read the rest from Tuff themselves.
+- **A background run that fails** is tried once more after a minute.
 - **One background run at a time.** A run reads every open mention, so mentions that arrive during one cost one more run after it, however many they are.
 - **A delivery is handled once:** Tuff's `x-delivery-id` is remembered. When T3 Code fails the answer is 502 and the delivery is not remembered, so Tuff's next try starts the worker.
 - **Started programs get none of the relay's keys** in their environment.

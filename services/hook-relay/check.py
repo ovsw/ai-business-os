@@ -1979,7 +1979,8 @@ async def tuff_claude_checks_with_key(tmp: Path):
 
     async with serve(app) as url, httpx.AsyncClient(base_url=url) as http:
         h = (await health(http)).json()["sources"]["tuff"]
-        check("tuff claude: health lists the agent", h.get("claude") == ["claude"], json.dumps(h))
+        check("tuff claude: health lists the agent, configured with no Botons address", h.get("configured") is True and h.get("claude") == ["claude"],
+              json.dumps(h))
         r = await post(tuff_delivery("agent.mentioned"), headers={"authorization": "Bearer nope"})
         check("tuff claude: a wrong key answers 401 and starts nothing", r.status_code == 401 and not programs.calls, str(r.status_code))
 
@@ -2012,6 +2013,23 @@ async def tuff_claude_checks_with_key(tmp: Path):
         await asyncio.sleep(0.1)
         check("tuff claude: one more run stands for all of them", len(programs.of("claude")) == 3, str(len(programs.of("claude"))))
         programs.hold = None
+
+        # A background run that fails is tried once more, and only once.
+        claude.retry_seconds = 0.01
+        count = len(programs.of("claude"))
+        real = programs.__call__
+
+        async def claude_fails(args, cwd, env, stdin, seconds):
+            await real(args, cwd, env, stdin, seconds)
+            return (1, "") if args[0].endswith("/claude") else (0, "{}")
+
+        claude.run = claude_fails
+        await post(tuff_delivery("agent.mentioned"), "d-fail")
+        await until(lambda: len(programs.of("claude")) == count + 2)
+        await asyncio.sleep(0.2)
+        claude.run = programs
+        check("tuff claude: a background run that fails is tried once more, and only once",
+              len(programs.of("claude")) == count + 2 and not claude.answering, str(len(programs.of("claude")) - count))
 
         # An assignment: a T3 Code worker in a new worktree of the project's folder, pointed at the task.
         r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-3")

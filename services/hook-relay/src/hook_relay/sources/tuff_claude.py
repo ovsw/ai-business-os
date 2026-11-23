@@ -45,6 +45,7 @@ THREAD_ID = re.compile(r"(?:[a-z0-9]{1,16}:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}
 GIT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,120}")
 ANSWER_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch"  # nothing that changes the machine
 ANSWER_SECONDS = 900
+RETRY_SECONDS = 60.0  # a background run that failed is tried once more after this long
 SEEN_MAX = 300
 
 ANSWER = """You are the agent Claude in Tuff, the project manager Ovi's team uses. Someone mentioned you.
@@ -159,6 +160,7 @@ class Claude:
             saved = {}
         self.workers: dict[str, str] = saved.get("workers", {})  # task handle -> thread id
         self.seen: list[str] = saved.get("seen", [])  # delivery ids, newest last
+        self.retry_seconds = RETRY_SECONDS
         self.answering = False
         self.waiting: list[str] = []  # prompts of the runs still to come, while one is at work
 
@@ -245,6 +247,7 @@ class Claude:
     async def answers(self) -> None:
         """Background runs, one after another, until none waits."""
         try:
+            failed: set[str] = set()  # prompts already tried again
             while self.waiting:
                 prompt = self.waiting.pop(0)
                 args = [self.settings["claude"], "-p", prompt, "--strict-mcp-config", "--mcp-config", self.settings["mcp_config"],
@@ -256,7 +259,12 @@ class Claude:
                     code, _ = await self.run(args, self.settings["answer_dir"], clean_env(), None, ANSWER_SECONDS)
                 except Exception as error:  # noqa: BLE001 (one run that breaks must not strand the ones waiting)
                     log.warning("answer broke source=tuff agent=%s error=%s", self.name, type(error).__name__)
-                    continue
+                    code = -1
                 log.log(logging.INFO if code == 0 else logging.WARNING, "answer ended source=tuff agent=%s code=%s", self.name, code)
+                if code != 0 and prompt not in failed:  # else the mention would wait for some unrelated wake-up
+                    failed.add(prompt)
+                    if prompt not in self.waiting:
+                        self.waiting.append(prompt)
+                    await asyncio.sleep(self.retry_seconds)
         finally:
             self.answering = False

@@ -74,7 +74,11 @@ def configured(settings) -> bool:
 
 
 def health(relay) -> dict:
-    return {"agents": sorted(agents(relay.settings)), "claude": sorted(tuff_claude.load(relay.settings))}
+    """Configured: the key Tuff sends, and either Botons agents with Botons' address or agents the relay runs itself."""
+    listed, claudes = agents(relay.settings), tuff_claude.load(relay.settings)
+    botons = bool(listed) and relay.settings.routine(ROUTINE) is not None
+    ready = bool(relay.settings.secret(SECRET)) and (botons or bool(claudes))
+    return {"configured": ready, "agents": sorted(listed), "claude": sorted(claudes)}
 
 
 def key_of(header: str) -> tuple[str, str]:
