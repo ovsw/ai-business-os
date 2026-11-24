@@ -1,0 +1,9 @@
+[Unit]
+Description=Magoris backup: the server's database, uploads and settings, copied to ~/backups/magoris
+After=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+ExecStart=/work/dev/ovs/ai-business-os/services/magoris/magoris-backup.sh
