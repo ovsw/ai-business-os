@@ -215,7 +215,10 @@ def backup_project(tuff: Tuff, project: dict, folder: Path) -> dict:
         if row.get("is_document"):
             write(folder / "files" / f"{number}.md", f"# {file.get('name', '')}\n\n{words(file.get('body'))}{comment_lines(data)}")
         elif row.get("content_type"):  # an upload; a link has neither a body nor a type
-            size = row.get("size_bytes") or 0
+            try:  # Tuff sends the size as text for some uploads
+                size = int(row.get("size_bytes") or 0)
+            except (TypeError, ValueError):
+                size = 0
             label = f"upload {number} {row.get('name')}"
             if size > MAX_UPLOAD:
                 tuff.failed.append({"what": label, "error": f"not copied: {size} bytes is over the limit"})

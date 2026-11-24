@@ -69,7 +69,7 @@ class Fake(BaseHTTPRequestHandler):
             "/api/tasks/t1/comments": {"comments": [{"id": "old", "body": "early"}], "next_cursor": None},
             "/api/projects/p1/files": {"files": [{"id": "d1", "number": 1, "name": "Brief", "is_document": True},
                                                 {"id": "u1", "number": 2, "name": "photo one.png", "is_document": False,
-                                                 "content_type": "image/png", "size_bytes": self.upload_size},
+                                                 "content_type": "image/png", "size_bytes": str(self.upload_size)},
                                                 {"id": "l1", "number": 4, "name": "A link", "is_document": False}]},
             "/api/files/l1": {"file": {"name": "A link", "url": "https://example.test/page"}, "comments": []},
             "/api/files/d1": {"file": {"name": "Brief", "body": BODY, "url": None}, "comments": []},
