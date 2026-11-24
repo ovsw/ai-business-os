@@ -15,6 +15,8 @@
 #   botons.service, botons-backup.service/.timer   systemd units, user botons
 # On an update the service is stopped and Botons backs itself up before the code changes.
 set -eu
+# The service user must be able to read and run what root puts in /srv/botons, whatever root's umask is.
+umask 022
 
 VERSION="${1:?usage: botons-server-install.sh <botons version> [<claude code version>]}"
 CLAUDE_VERSION="${2:-2.1.331}"
@@ -81,7 +83,12 @@ was_active=no
 if systemctl is-active --quiet botons; then was_active=yes; fi
 systemctl stop botons 2>/dev/null || true
 if [ -f "$DATA/botons.db" ] && [ -e "$ROOT/current" ]; then
-  runuser -u "$USER_NAME" -- env HOME="$HOME_DIR" BOTONS_HOME="$DATA" "$ROOT/node/bin/node" "$ROOT/current/scripts/backup.ts"
+  if ! runuser -u "$USER_NAME" -- env HOME="$HOME_DIR" BOTONS_HOME="$DATA" "$ROOT/node/bin/node" "$ROOT/current/scripts/backup.ts"; then
+    # Nothing has changed yet: put the running version back and stop here.
+    if [ "$was_active" = yes ]; then systemctl start botons; fi
+    echo "Botons' backup failed; nothing switched (the service is as it was)" >&2
+    exit 1
+  fi
 fi
 ln -sfn "$ROOT/releases/$VERSION" "$ROOT/current.new" && mv -T "$ROOT/current.new" "$ROOT/current"
 

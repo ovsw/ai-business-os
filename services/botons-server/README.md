@@ -2,9 +2,10 @@
 
 Botons (npm package [`getbotons`](https://www.npmjs.com/package/getbotons), MIT, from
 [boundsj/botons](https://github.com/boundsj/botons)) is where the PM agents live: the STB-R PM, and Lois's
-Boton. It moved from forge to the Magoris server on 2026-11-24 (#83), so the PM answers in Magoris with forge
-off. It only plans and comments: it has no code checkout, and coding goes to T3 Code workers on a coding
-machine through the fleet gateway (`services/t3-fleet-gateway`, #85).
+Boton. It moved from forge to the Magoris server on 2026-11-24 (#83). The relay that wakes it still runs on
+forge, so the PM answers with forge off only once the relay moves too (#84; test below, still to do). It
+only plans and comments: it has no code checkout, and coding goes to T3 Code workers on a coding machine
+through the fleet gateway (`services/t3-fleet-gateway`, #85).
 
 ## What runs where
 
@@ -85,6 +86,7 @@ From forge, copy this folder to the server and run the script with the Botons ve
 Claude Code version):
 
 ```sh
+ssh root@159.195.35.169 mkdir -p /root/botons-deploy
 scp services/botons-server/* root@159.195.35.169:/root/botons-deploy/
 ssh root@159.195.35.169 /root/botons-deploy/botons-server-install.sh 0.1.1 2.1.331
 ```
@@ -109,7 +111,7 @@ is deleted, the current data moves to `before-restore-<time>/`):
 
 ```sh
 scp -r ~/backups/magoris/<date>/botons root@159.195.35.169:/root/botons-restore
-ssh root@159.195.35.169 'systemctl stop botons && chown -R botons:botons /root/botons-restore && mv /root/botons-restore /var/lib/botons/restore-me && cd /srv/botons/current && runuser -u botons -- env HOME=/var/lib/botons /srv/botons/node/bin/node scripts/restore.ts --env-path /etc/botons/env /var/lib/botons/restore-me --yes && systemctl start botons'
+ssh root@159.195.35.169 'systemctl stop botons && chown -R botons:botons /root/botons-restore && d=/var/lib/botons/restore-$(date -u +%Y%m%dT%H%M%SZ) && mv /root/botons-restore "$d" && cd /srv/botons/current && runuser -u botons -- env HOME=/var/lib/botons /srv/botons/node/bin/node scripts/restore.ts --env-path /etc/botons/env "$d" --yes && systemctl start botons'
 ```
 
 A backup holds the database and the workspaces, not Claude Code's sessions (`cli/claude`): after a restore each
