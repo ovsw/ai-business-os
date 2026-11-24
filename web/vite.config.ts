@@ -3,27 +3,42 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { parseEnv } from 'node:util'
 import { inlineScripts, pageHeaders } from '../shared-schema/src/headers.js'
+
+/*
+ * Where the server is. The port a development server was given in
+ * `.env.dev`, when there is one; `PORT` in the shell wins, and 8787 is what
+ * the server takes when nobody said. Fixed at 8787, this proxy sent a
+ * developer's every call to whatever else stood there — on a machine with
+ * the app installed, the installed app and its database. The built app the
+ * browser tests run against does not read the file: `pnpm check` starts its
+ * own server, on `PORT` or 8787.
+ */
+const devEnv = new URL('../.env.dev', import.meta.url)
+const devPort = existsSync(devEnv) ? parseEnv(readFileSync(devEnv, 'utf8')).PORT : undefined
+const shipped = `http://localhost:${process.env.PORT ?? 8787}`
+const developed = `http://localhost:${process.env.PORT ?? devPort ?? 8787}`
 
 // Proxy to the server so that there is no CORS and cookies and headers behave
 // the same as they do in production behind one domain.
-const proxy = {
-  '/api': 'http://localhost:8787',
-  '/ws': { target: 'ws://localhost:8787', ws: true },
-  '/auth': 'http://localhost:8787',
+const proxyTo = (api: string) => ({
+  '/api': api,
+  '/ws': { target: api.replace('http', 'ws'), ws: true },
+  '/auth': api,
   /* An agent signing in from elsewhere, and its MCP server — the page that
      asks, `/oauth/authorize`, is the app's and not proxied. */
-  '/oauth/register': 'http://localhost:8787',
-  '/oauth/token': 'http://localhost:8787',
-  '/.well-known/oauth': 'http://localhost:8787',
-  '/mcp': 'http://localhost:8787',
+  '/oauth/register': api,
+  '/oauth/token': api,
+  '/.well-known/oauth': api,
+  '/mcp': api,
   /* A board's own MCP server; the board's page is the app's. */
-  '^/b/[0-9A-Za-z]+/mcp$': 'http://localhost:8787',
+  '^/b/[0-9A-Za-z]+/mcp$': api,
   /* The link at the foot of a digest — `docs/specs/notifications.md`. */
-  '/digest/off': 'http://localhost:8787',
+  '/digest/off': api,
   /* A room's incoming webhooks, at the address its settings show. */
-  '/hooks/rooms': 'http://localhost:8787',
-}
+  '/hooks/rooms': api,
+})
 
 /*
  * The headers production sends, on the built app the browser tests run
@@ -65,7 +80,7 @@ function ownServerPage(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), ownServerPage()],
-  server: { port: 5180, proxy },
+  server: { port: 5180, proxy: proxyTo(developed) },
   /*
    * The built app, on the same port and behind the same proxy.
    *
@@ -76,5 +91,5 @@ export default defineConfig({
    * requests that never came back. Tests of what ships should run against
    * what ships.
    */
-  preview: { port: 5180, proxy, headers: guarded() },
+  preview: { port: 5180, proxy: proxyTo(shipped), headers: guarded() },
 })

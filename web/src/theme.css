@@ -1124,6 +1124,21 @@
     background-size: 12px 8px !important;
   }
 
+  /*
+   * The open list takes the theme's floating ground and ink.
+   *
+   * A select is drawn on a transparent ground in the theme's ink, and the
+   * list it opens inherits that ink but not a ground: the platform fills it
+   * white, so in the dark theme light words sat on white and the options
+   * not under the pointer could hardly be read. Named here, the list is a
+   * floating surface like every other menu, in either theme.
+   */
+  option,
+  optgroup {
+    background-color: var(--float);
+    color: var(--ink);
+  }
+
   /* Inside a `Popover` the face is a button and the select is the invisible
      layer over it that takes the press — it has a glyph of its own already,
      and a second one would be drawn over the first. */

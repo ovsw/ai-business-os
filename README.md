@@ -35,6 +35,44 @@ pnpm lint
 pnpm test        # the server's tests need a Postgres database
 ```
 
+### Developing on your own machine
+
+The code runs against a database of its own, never the one an installed
+Magoris uses. Its settings live in `.env.dev` at the root of the checkout,
+which is not committed:
+
+```bash
+PORT=8788                             # 8787 is where an installed Magoris listens
+APP_URL=http://localhost:5180
+DATABASE_URL=postgres://<owner>:<password>@127.0.0.1:5432/magoris_dev
+DATABASE_URL_APP=postgres://tracker_app:<password>@127.0.0.1:5432/magoris_dev
+DATABASE_URL_WORKER=postgres://tracker_worker:<password>@127.0.0.1:5432/magoris_dev
+JWT_SECRET=<openssl rand -hex 32>
+# Your own sign-in for the demo workspace; without these it is
+# dev@example.com / correct-horse-battery-staple.
+DEV_EMAIL=
+DEV_PASSWORD=
+```
+
+Once, after `create database magoris_dev` in your Postgres:
+
+```bash
+pnpm migrate       # the tables
+pnpm dev:account   # the demo workspace, Studio; run again to put it back as it was
+```
+
+Then, each in a terminal of its own:
+
+```bash
+pnpm dev           # the server, on PORT, restarted on change
+pnpm web           # the app, at http://localhost:5180
+```
+
+`pnpm dev`, `pnpm migrate`, `pnpm dev:account` and
+`pnpm --filter @tracker/server worker` read `.env.dev`; a variable already
+set in the shell wins. The app's dev server sends its calls to the `PORT`
+named there. The worker is only needed for mail, webhooks and the digest.
+
 `docs/self-hosting.md`, the `scripts/` folder, the `Dockerfile` and the compose
 files are still Tuff's, unchanged: they describe Tuff's Docker install and
 Tuff's published images, and have not been adapted to Magoris yet.

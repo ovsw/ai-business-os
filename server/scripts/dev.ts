@@ -28,11 +28,14 @@ import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../src/db.js'
 import { registerUser, issueApiToken } from '../src/auth/flows.js'
+import { hashPassword } from '../src/auth/crypto.js'
 import { asOwner, actorFor, makeOperator, ownWorkspace } from './owner.js'
 import { Right, STARTING_LISTS } from '@tracker/shared-schema'
 
-const EMAIL = 'dev@example.com'
-const PASSWORD = 'correct-horse-battery-staple'
+/* Your own address and a password of yours, from `.env.dev`, when you would
+   rather sign in as yourself than as a made-up person. */
+const EMAIL = process.env.DEV_EMAIL || 'dev@example.com'
+const PASSWORD = process.env.DEV_PASSWORD || 'correct-horse-battery-staple'
 const SLUG = 'studio'
 
 // ------------------------------------------------------------------ helpers
@@ -106,6 +109,9 @@ let dev: string
 if (existing) {
   dev = existing
   ws = (await ownWorkspace(owner, dev, SLUG, 'Studio')).id
+  /* The password too: the script prints it as the way in, and an account
+     that outlived the studio would keep whatever it was made with. */
+  await owner`update app_user set password_hash = ${await hashPassword(PASSWORD)} where actor_id = ${dev}`
 } else {
   const session = await registerUser({
     email: EMAIL,
