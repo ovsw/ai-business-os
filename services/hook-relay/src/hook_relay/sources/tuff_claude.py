@@ -65,6 +65,8 @@ ANSWER_TOOLS = "WebSearch,WebFetch"  # nothing that reads or changes the machine
 ANSWER_SECONDS = 900
 FLEET_SECONDS = 60.0
 RETRY_SECONDS = 60.0  # a background run that failed is tried once more after this long
+READ_TRIES = 3  # marking a task's mentions read: tries, RETRY_SECONDS apart
+REFUSED = object()  # call_fleet's answer when the gateway refused the call (not when its outcome is unknown)
 SEEN_MAX = 300
 
 ANSWER = """You are the agent Claude in Magoris, the project manager Ovi's team uses. Someone mentioned you.
@@ -176,8 +178,10 @@ async def run_program(args: list[str], cwd: str | None, env: dict, stdin: str | 
     return process.returncode or 0, out.decode(errors="replace")
 
 
-async def call_fleet(url: str, token: str, tool: str, arguments: dict) -> dict | None:
-    """One tool of the fleet gateway: its structured answer. None when the call failed or was refused."""
+async def call_fleet(url: str, token: str, tool: str, arguments: dict) -> dict | object | None:
+    """One tool of the fleet gateway: its structured answer. REFUSED when the gateway refused the call (for
+    work_continue: the job ended or is unknown); None when it failed and its outcome is unknown, which the
+    gateway says is safe to try again with the same requestId."""
     from mcp import ClientSession
     from mcp.client.streamable_http import streamablehttp_client
 
@@ -192,7 +196,7 @@ async def call_fleet(url: str, token: str, tool: str, arguments: dict) -> dict |
         return None
     if result.isError:
         log.warning("fleet call refused source=tuff tool=%s", tool)
-        return None
+        return REFUSED
     if isinstance(result.structuredContent, dict):
         return result.structuredContent
     for part in result.content or []:
@@ -276,9 +280,11 @@ class Claude:
             delivery = delivery_id or uuid.uuid4().hex
             if task and task in self.workers:
                 done = await self.tell_worker(task, task_id, delivery)
-                if done is None and project:  # the job is gone or ended: a new worker takes the task over
+                if done == "job gone" and project:  # the job ended or is unknown: a new worker takes the task over
                     log.warning("worker replaced source=tuff agent=%s task=%s", self.name, task)
                     done = await self.start_worker(task, task_id, project, delivery)
+                elif done == "job gone":
+                    done = None
             elif event == "agent.assigned" and task and project:
                 done = await self.start_worker(task, task_id, project, delivery)
             elif event == "agent.assigned" and task:
@@ -312,11 +318,17 @@ class Claude:
 
     async def tell_worker(self, task: str, task_id: str | None, delivery: str) -> str | None:
         job = self.workers[task]
-        answer = None
-        if self.fleet_token:
-            answer = await self.fleet(self.settings["fleet"], self.fleet_token, "work_continue", {
-                "jobId": job, "message": AGAIN.format(handle=task), "requestId": request_id(self.name, task, delivery, "c")})
-        if answer is None:
+        if not self.fleet_token:
+            log.warning("worker not told source=tuff agent=%s task=%s job=%s reason=no fleet token", self.name, task, job)
+            return None
+        answer = await self.fleet(self.settings["fleet"], self.fleet_token, "work_continue", {
+            "jobId": job, "message": AGAIN.format(handle=task), "requestId": request_id(self.name, task, delivery, "c")})
+        if answer is REFUSED:
+            log.warning("worker gone source=tuff agent=%s task=%s job=%s", self.name, task, job)
+            return "job gone"
+        if not isinstance(answer, dict):
+            # Outcome unknown: it may have reached the job. 502, and Magoris's next try sends the same requestId,
+            # which the gateway delivers at most once; a new worker here could put two on the task.
             log.warning("worker not told source=tuff agent=%s task=%s job=%s", self.name, task, job)
             return None
         log.info("worker told source=tuff agent=%s task=%s job=%s", self.name, task, job)
@@ -328,7 +340,13 @@ class Claude:
         """The task is the worker's now: its mentions are read, and a job no machine can take is said on the task."""
         if not task_id:
             return
-        await self.mark_read(task, task_id)
+        for attempt in range(READ_TRIES):  # an unread mention left behind would keep Magoris from waking anyone on the task
+            if attempt:
+                await asyncio.sleep(self.retry_seconds)
+            if await self.mark_read(task, task_id):
+                break
+        else:
+            log.warning("mentions not read source=tuff agent=%s task=%s", self.name, task)
         status = await self.fleet(self.settings["fleet"], self.fleet_token, "fleet_status", {})
         if not isinstance(status, dict):
             return
@@ -339,21 +357,28 @@ class Claude:
             return
         if job in self.said_queued:
             return
-        self.said_queued.add(job)
+        self.said_queued.add(job)  # before the call: a second hand-over meanwhile says nothing
         log.warning("worker queued source=tuff agent=%s task=%s job=%s reason=no machine answers", self.name, task, job)
-        await self.magoris("POST", f"/api/tasks/{task_id}/comments", {"body": text_doc(QUEUED)})
+        if await self.magoris("POST", f"/api/tasks/{task_id}/comments", {"body": text_doc(QUEUED)}) is None:
+            self.said_queued.discard(job)  # not said: the next hand-over says it
 
-    async def mark_read(self, task: str, task_id: str) -> None:
+    async def mark_read(self, task: str, task_id: str) -> bool:
+        """Mark the agent's unread mentions and assignments of the task read. False when a call failed."""
         notes = await self.magoris("GET", "/api/inbox?unread=1&limit=200")
         rows = notes.get("notifications") if isinstance(notes, dict) else None
-        marked = 0
-        for note in rows if isinstance(rows, list) else []:
+        if not isinstance(rows, list):
+            return False
+        marked, ok = 0, True
+        for note in rows:
             if isinstance(note, dict) and note.get("object_type") == "task" and note.get("object_id") == task_id \
                     and note.get("reason") in ("mentioned", "assigned") and isinstance(note.get("id"), str):
                 if await self.magoris("POST", "/api/inbox/read", {"id": note["id"]}) is not None:
                     marked += 1
+                else:
+                    ok = False
         if marked:
             log.info("mentions read source=tuff agent=%s task=%s notes=%s", self.name, task, marked)
+        return ok
 
     async def magoris(self, method: str, path: str, body: dict | None = None):
         """One call to Magoris as the agent. None when it failed (logged, never fatal)."""

@@ -72,7 +72,8 @@ old=$(readlink "$base/current" 2>/dev/null || true)
 ln -sfn "$new" "$base/current.new" && mv -T "$base/current.new" "$base/current"
 systemctl daemon-reload
 systemctl enable --quiet hook-relay
-systemctl restart hook-relay
+# A failed restart must not end the script here (set -e): the health check below fails and switches back.
+systemctl restart hook-relay || echo "hook relay: restart of $release failed"
 
 healthy() {
   local token

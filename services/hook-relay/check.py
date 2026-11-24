@@ -32,7 +32,7 @@ from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
 from hook_relay.sources import stripe as stripe_source
-from hook_relay.sources import basecamp, calendar, gmail, telegram
+from hook_relay.sources import basecamp, calendar, gmail, telegram, tuff_claude
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -1971,7 +1971,8 @@ class FakeFleet:
 
     def __init__(self):
         self.calls: list[dict] = []
-        self.fail: set[str] = set()  # tools that fail
+        self.fail: set[str] = set()  # tools whose call fails with no answer (outcome unknown)
+        self.refuse: set[str] = set()  # tools the gateway refuses (work_continue: the job ended)
         self.reachable = True
         self.jobs: dict[str, str] = {}  # requestId -> job id, like the gateway's own idempotency
 
@@ -1979,6 +1980,8 @@ class FakeFleet:
         self.calls.append({"url": url, "token": token, "tool": tool, "args": arguments})
         if tool in self.fail:
             return None
+        if tool in self.refuse:
+            return tuff_claude.REFUSED
         if tool == "work_start":
             job = self.jobs.setdefault(arguments["requestId"], f"job{len(self.jobs) + 1:04d}x")
             return {"jobId": job, "state": "queued", "created": True}
@@ -2001,6 +2004,7 @@ class FakeMagoris:
         self.read: list[str] = []
         self.said: list[dict] = []
         self.agents: set[str] = set()
+        self.inbox_fails = 0  # the next this many inbox reads answer 503
         self.app = Starlette(routes=[Route("/api/inbox", self.list_inbox), Route("/api/inbox/read", self.mark, methods=["POST"]),
                                      Route("/api/tasks/{task}/comments", self.say, methods=["POST"])])
 
@@ -2011,6 +2015,9 @@ class FakeMagoris:
     async def list_inbox(self, request: Request):
         if not self.ok(request):
             return JSONResponse({}, status_code=401)
+        if self.inbox_fails:
+            self.inbox_fails -= 1
+            return JSONResponse({}, status_code=503)
         unread = [n for n in self.inbox if n["id"] not in self.read]
         return JSONResponse({"notifications": unread if request.query_params.get("unread") == "1" else self.inbox})
 
@@ -2198,13 +2205,31 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
         check("tuff claude: the same delivery tried again starts the worker", r.json() == {"status": "worker started"} and "SIT-7" in claude.workers, r.text)
 
-        # A job that no longer takes messages (it ended) is replaced by a new one.
-        old = claude.workers["SIT-7"]
+        # Telling a worker with no answer (it may have reached the job): 502 and no new worker; the next try sends the same requestId.
+        old, starts = claude.workers["SIT-7"], len(fleet.of("work_start"))
         fleet.fail = {"work_continue"}
-        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
+        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-lost")
         fleet.fail = set()
-        check("tuff claude: a worker that cannot be told is replaced by a new one",
+        check("tuff claude: a worker message with no answer answers 502 and starts no second worker",
+              r.status_code == 502 and claude.workers["SIT-7"] == old and len(fleet.of("work_start")) == starts, r.text)
+        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-lost")
+        sent = [c["args"]["requestId"] for c in fleet.of("work_continue")[-2:]]
+        check("tuff claude: the next try tells the same worker with the same requestId",
+              r.json() == {"status": "worker told"} and len(sent) == 2 and sent[0] == sent[1], r.text)
+
+        # A job the gateway refuses to continue (it ended) is replaced by a new one.
+        fleet.refuse = {"work_continue"}
+        r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
+        fleet.refuse = set()
+        check("tuff claude: a worker whose job ended is replaced by a new one",
               r.json() == {"status": "worker started"} and claude.workers["SIT-7"] not in (old, None), r.text)
+
+        # Marking read failing once: tried again, so an unread mention does not block the task's next wake-up.
+        magoris.inbox.append({"id": "n-6", "reason": "mentioned", "object_type": "task", "object_id": TASK_ID})
+        magoris.inbox_fails = 1
+        await post(tuff_delivery("agent.mentioned", "SIT-4"), "d-12")
+        await until(lambda: "n-6" in magoris.read)
+        check("tuff claude: marking mentions read is tried again when Magoris fails", "n-6" in magoris.read and magoris.inbox_fails == 0)
 
     state = json.loads((folder / "state" / "tuff-claude.json").read_text())
     check("tuff claude: the workers and seen deliveries are kept in a file only the owner reads",
