@@ -10,6 +10,8 @@ Systemd user services of the AI Business OS. These files are the source: the liv
 | `t3-fleet-gateway/` | **On the Magoris server, not forge** (system service). One MCP address for starting T3 Code workers on any enrolled machine (forge first), tailnet only at `https://magoris.skate-themis.ts.net:8443/mcp`. Replaces `t3-gateway/` once the PM moves to the server. See `t3-fleet-gateway/README.md`. | `/etc/systemd/system/t3-fleet-gateway.service` on the server (installed by its script, not a symlink) |
 | `t3-gateway/` | Lets a sandboxed agent (a project-manager Boton) start and follow T3 Code workers in its own projects, `127.0.0.1:8768`, not public. One token per agent. See `t3-gateway/README.md`. | `~/.config/systemd/user/t3-gateway.service` |
 
+On the Magoris server, not forge (system services, installed by their own scripts): `botons-server/` (Botons, the PM agents, since #83; see `botons-server/README.md`). The PM no longer uses `t3-gateway/`; nothing else did.
+
 Keys never go here: they stay in `~/.config/ovs/secrets.env`.
 
 - Gateway setup: `cd telegram-mcp-gateway && uv sync`. New token: `./new-token.sh`. Checks: `.venv/bin/python -I check.py [url]` (31 checks, against the running gateway).

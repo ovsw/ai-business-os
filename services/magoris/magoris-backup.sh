@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nightly copy of the Magoris server to forge: the database, the uploaded files and the settings.
+# Nightly copy of the Magoris server to forge: the database, the uploaded files, the settings and
+# Botons (the PM agents).
 #
 #   magoris-backup.sh          make today's copy, check it, remove copies older than 30 days
 #   magoris-backup.sh check    check the newest copy only
@@ -11,6 +12,8 @@
 #   roles.sql      pg_dumpall --roles-only: the database roles, their grants and password hashes
 #   magoris.env    the server's settings file (JWT_SECRET, ENCRYPTION_KEY: a restore needs them)
 #   storage/       the uploaded files; a file already in the day before is a hard link to it
+#   botons/        Botons' own backup, made on the server at this run: botons.db (a consistent copy),
+#                  workspaces.tar.gz and manifest.json (restore: services/botons-server/README.md)
 #   manifest.txt   when, which commit the server ran, where the files were, how many
 #
 # Where the uploads live is read from the server's settings at every run (STORAGE_DIR), never fixed
@@ -23,6 +26,7 @@ HOST=${MAGORIS_BACKUP_HOST:-root@159.195.35.169}
 ROOT=${MAGORIS_BACKUP_DIR:-$HOME/backups/magoris}
 KEEP_DAYS=${MAGORIS_BACKUP_KEEP_DAYS:-30}
 SERVER_ENV=${MAGORIS_SERVER_ENV:-/etc/magoris.env}
+BOTONS_BACKUPS=${MAGORIS_BOTONS_BACKUPS:-/var/lib/botons/.botons/backups}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$HOST")
 
 fail() {
@@ -83,7 +87,36 @@ check_copy() {
   files=$(find "$dir/storage" -type f | wc -l)
   want=$(sed -n 's/^storage_files=//p' "$dir/manifest.txt" 2>/dev/null)
   [[ $files == "$want" ]] || fail "$dir/storage has $files files, the server had ${want:-?}"
-  echo "magoris-backup: ok $dir: dump $(stat -c %s "$dump") bytes, $entries tables with data, $files uploaded files"
+  check_botons "$dir/botons"
+  echo "magoris-backup: ok $dir: dump $(stat -c %s "$dump") bytes, $entries tables with data, $files uploaded files, botons $(sed -n 's/^botons_backup=//p' "$dir/manifest.txt")"
+}
+
+# Check the Botons part of a copy: a database SQLite can read, with its agents in it, an archive of the
+# workspaces tar can list, and a manifest saying it was made within the day.
+check_botons() {
+  local dir=$1 db=$1/botons.db bots made
+  [[ -d $dir ]] || fail "$dir is missing"
+  [[ -s $db ]] || fail "$db is missing or empty"
+  [[ $(sqlite3 -readonly "$db" 'pragma quick_check' 2>/dev/null) == ok ]] || fail "$db does not pass sqlite's quick_check"
+  bots=$(sqlite3 -readonly "$db" 'select count(*) from bots' 2>/dev/null) || fail "$db has no bots table"
+  ((bots > 0)) || fail "$db holds no agents"
+  [[ -s $dir/workspaces.tar.gz ]] || fail "$dir/workspaces.tar.gz is missing or empty"
+  tar -tzf "$dir/workspaces.tar.gz" >/dev/null 2>&1 || fail "tar cannot read $dir/workspaces.tar.gz"
+  made=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["createdAt"])' "$dir/manifest.json" 2>/dev/null) ||
+    fail "$dir/manifest.json is missing or unreadable"
+  (($(date -d "$made" +%s) > $(date -d '1 day ago' +%s))) || fail "the Botons backup in $dir was made $made, over a day ago"
+}
+
+# Make a fresh Botons backup on the server (Botons' own: VACUUM INTO and the workspaces) and copy it
+# into $1/botons. Prints the backup's name.
+copy_botons() {
+  local name
+  "${SSH[@]}" "systemctl start botons-backup.service" || fail "botons-backup.service failed on the server"
+  name=$("${SSH[@]}" "ls -1 '$BOTONS_BACKUPS'" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[0-9]{3}Z$' | sort | tail -n1)
+  [[ -n $name ]] || fail "no Botons backup in $BOTONS_BACKUPS on the server"
+  mkdir "$1/botons"
+  "${SSH[@]}" "tar -C '$BOTONS_BACKUPS/$name' -cf - ." | tar -C "$1/botons" -xf -
+  echo "$name"
 }
 
 # Copy the uploads into $1/storage. A file the previous copy already has (same path, same size) is
@@ -140,7 +173,7 @@ run() {
   exec 9>"$ROOT/.lock"
   flock -n 9 || { echo "magoris-backup: another run is going on; nothing done" >&2; exit 2; }
 
-  local day work prev facts storage db commit bucket counts
+  local day work prev facts storage db commit bucket counts botons
   day=$(date +%F)
   work=$ROOT/$day.partial
   prev=$(newest)
@@ -163,6 +196,7 @@ run() {
   "${SSH[@]}" "cat '$SERVER_ENV'" >"$work/magoris.env"
   chmod 600 "$work/magoris.env" "$work/roles.sql"
   counts=$(copy_storage "$work" "$storage" "$prev")
+  botons=$(copy_botons "$work")
 
   cat >"$work/manifest.txt" <<EOF
 finished=$(date -Iseconds)
@@ -173,6 +207,8 @@ storage_dir=$storage
 storage_files=${counts% *}
 storage_fetched=${counts#* }
 dump_bytes=$(stat -c %s "$work/magoris.dump")
+botons_backup=$botons
+botons_dir=$BOTONS_BACKUPS
 EOF
 
   # Checked before it counts as a copy; then today's earlier copy, if any, gives way to it.
@@ -182,7 +218,7 @@ EOF
   fi
   mv "$work" "$ROOT/$day"
   rm -rf "${ROOT:?}/$day.replaced"
-  echo "magoris-backup: copied commit ${commit:-unknown}, database $db, ${counts% *} uploads (${counts#* } new) from $storage"
+  echo "magoris-backup: copied commit ${commit:-unknown}, database $db, ${counts% *} uploads (${counts#* } new) from $storage, Botons backup $botons"
   prune
   check_copy "$ROOT/$(newest)"
 }

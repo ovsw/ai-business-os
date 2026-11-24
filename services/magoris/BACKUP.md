@@ -1,6 +1,6 @@
 # Magoris backup
 
-A nightly copy of the Magoris server (app.magoris.com) on forge: the database, the uploaded files and the settings file. It runs on forge and only reads the server, over ssh as root.
+A nightly copy of the Magoris server (app.magoris.com) on forge: the database, the uploaded files, the settings file and Botons (the PM agents, since #83). It runs on forge and only reads the server, over ssh as root (the one thing it starts there is Botons' own backup).
 
 ## What it writes
 
@@ -14,6 +14,7 @@ A nightly copy of the Magoris server (app.magoris.com) on forge: the database, t
 | `storage/` | The uploaded files, from the server's `STORAGE_DIR`. A file the day before already had is a hard link to it, so 30 copies cost one copy plus what changed. |
 | `manifest.txt` | When it finished, the commit the server ran (from its `/health`), the database, where the files were and how many. |
 | `storage.list` | The server's list of files (size and path) the copy was checked against. |
+| `botons/` | Botons' own backup, made on the server during the run (`systemctl start botons-backup.service`) and copied whole: `botons.db` (a consistent copy of the database, connector keys included), `workspaces.tar.gz` (the agents' workspaces and shared files) and `manifest.json`. Restore: `services/botons-server/README.md`. |
 
 The settings file is copied because a restore does not work without it: `JWT_SECRET` signs sessions and the links to uploaded files, and `ENCRYPTION_KEY` opens what the server keeps encrypted (second factors, integration tokens, the mail password). It holds secrets, so the whole folder is 0700, the secret files are 0600, and it is outside every git repository. Never print it.
 
@@ -22,7 +23,7 @@ Where the uploads live is read from the server's settings at every run, never wr
 ## How a run ends
 
 - Written as `<date>.partial`, checked, then renamed: a folder without that ending is a whole, checked copy. A second run on the same day replaces that day's copy.
-- The check fails the run when the dump is missing, empty, unreadable by `pg_restore --list`, holds no table data or is older than a day, or when a file the server listed did not arrive whole.
+- The check fails the run when the dump is missing, empty, unreadable by `pg_restore --list`, holds no table data or is older than a day, or when a file the server listed did not arrive whole; and when the Botons part is missing, its `botons.db` fails SQLite's `quick_check` or holds no agents, `tar` cannot list `workspaces.tar.gz`, or its manifest says it was made over a day ago.
 - Any failure: exit 1, one line starting `magoris-backup: FAILED` in the journal, the unit shown as failed, and no old copy removed. Copies older than 30 days go only after a good run.
 - One run at a time: a second one exits 2 and touches nothing.
 
@@ -43,7 +44,7 @@ ln -sf /work/dev/ovs/ai-business-os/services/magoris/magoris-backup.timer ~/.con
 systemctl --user daemon-reload && systemctl --user enable --now magoris-backup.timer
 ```
 
-Needs: key login from forge to `root@159.195.35.169`, and `pg_restore` on forge (for the check). Settings, all optional: `MAGORIS_BACKUP_HOST`, `MAGORIS_BACKUP_DIR`, `MAGORIS_BACKUP_KEEP_DAYS`, `MAGORIS_SERVER_ENV`.
+Needs: key login from forge to `root@159.195.35.169`, and `pg_restore`, `sqlite3` and `python3` on forge (for the check). Settings, all optional: `MAGORIS_BACKUP_HOST`, `MAGORIS_BACKUP_DIR`, `MAGORIS_BACKUP_KEEP_DAYS`, `MAGORIS_SERVER_ENV`, `MAGORIS_BOTONS_BACKUPS` (default `/var/lib/botons/.botons/backups`).
 
 ## Run and check
 

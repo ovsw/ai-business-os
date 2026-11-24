@@ -55,7 +55,7 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_STRIPE_SECRET` | Signing secret (`whsec_…`) of the Stripe webhook endpoint; signs `POST /stripe`. |
 | `HOOK_RELAY_STRIPE_ROUTINE_URL`, `HOOK_RELAY_STRIPE_ROUTINE_KEY` | Lois's routine `STRIPE`. |
 | `HOOK_RELAY_TUFF_SECRET` | The key Tuff sends on `POST /tuff/<agent>`: each agent's "Authorization header" in Tuff is `Bearer ` and this value. |
-| `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (`http://127.0.0.1:7777`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only here. |
+| `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (since #83 Botons runs on the Magoris server: `https://magoris.skate-themis.ts.net:4443`, over the tailnet; see `services/botons-server/README.md`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only here. |
 | `HOOK_RELAY_TUFF_TOKEN_<NAME>` | Optional, one per agent: that agent's own Tuff token, with the agent's name in capitals and dashes as underscores (`HOOK_RELAY_TUFF_TOKEN_STB_R_PM`). With it, the relay turns the `@<id>` the agent writes in task comments into a mention by name. `run.sh` passes every line with this prefix. |
 
 Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
