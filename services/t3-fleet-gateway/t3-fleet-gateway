@@ -1,0 +1,14 @@
+#!/bin/sh
+# Operator CLI for the fleet gateway on this server: `t3-fleet-gateway <command>` (doctor, hosts status,
+# clients list, ...). Runs as the service user with the service's settings and data, so the CLI and the
+# running service share one database. Run it as root.
+set -eu
+export T3FG_CONFIG=/etc/t3-fleet-gateway/config.json
+export T3FG_DATA_DIR=/var/lib/t3-fleet-gateway/data
+export PATH=/srv/t3-fleet-gateway/node/bin:/usr/local/bin:/usr/bin:/bin
+cd /srv/t3-fleet-gateway/app
+if [ "$(id -un)" = t3-fleet-gateway ]; then
+  exec node bin/t3-fleet-gateway.js "$@"
+fi
+exec /usr/sbin/runuser -u t3-fleet-gateway -- env T3FG_CONFIG="$T3FG_CONFIG" T3FG_DATA_DIR="$T3FG_DATA_DIR" PATH="$PATH" \
+  HOME=/var/lib/t3-fleet-gateway node bin/t3-fleet-gateway.js "$@"

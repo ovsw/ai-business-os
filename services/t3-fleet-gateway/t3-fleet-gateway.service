@@ -1,0 +1,38 @@
+# The fleet gateway (boundsj/t3-fleet-gateway) on the Magoris server. Installed by
+# t3-fleet-gateway-install.sh into /etc/systemd/system. Listens on 127.0.0.1:3790 only; the tailnet
+# reaches it through `tailscale serve` on https://magoris.skate-themis.ts.net:8443.
+[Unit]
+Description=t3-fleet-gateway: MCP gateway from agents to T3 Code machines
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=t3-fleet-gateway
+Group=t3-fleet-gateway
+WorkingDirectory=/srv/t3-fleet-gateway/app
+ExecStart=/srv/t3-fleet-gateway/node/bin/node /srv/t3-fleet-gateway/app/bin/t3-fleet-gateway.js serve
+Environment=T3FG_CONFIG=/etc/t3-fleet-gateway/config.json
+Environment=T3FG_DATA_DIR=/var/lib/t3-fleet-gateway/data
+Environment=HOME=/var/lib/t3-fleet-gateway
+# ssh (the pairing command for remote machines) must be on this PATH.
+Environment=PATH=/srv/t3-fleet-gateway/node/bin:/usr/local/bin:/usr/bin:/bin
+UMask=0077
+Restart=on-failure
+RestartSec=10
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/t3-fleet-gateway
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
