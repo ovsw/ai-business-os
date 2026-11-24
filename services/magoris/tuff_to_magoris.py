@@ -99,8 +99,10 @@ class Api:
             self.calls += 1
             sent = False
             try:
-                request = urllib.request.Request(url, data=body, method=method,
-                                                 headers=self._headers(url) | (headers or {}))
+                request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+                # Unredirected: a redirect to another address never carries the token there.
+                for key, value in self._headers(url).items():
+                    request.add_unredirected_header(key.capitalize(), value)
                 sent = True
                 with urllib.request.urlopen(request, timeout=60) as r:
                     return r.status, r.read(), dict(r.headers)
@@ -144,7 +146,8 @@ class Api:
 
 
 def log(line: str) -> None:
-    print(line, flush=True)
+    # stderr: stdout carries only what a mode prints as its answer (owner-sql's SQL goes to psql).
+    print(line, file=sys.stderr, flush=True)
 
 
 def save(path: Path, data) -> None:
@@ -169,6 +172,8 @@ def with_comments(tuff: Api, kind: str, item_id: str, data: dict) -> dict:
         page = tuff.get(f"/api/{kind}/{item_id}/comments?before={urllib.parse.quote(str(earlier))}")
         data["comments"] = (page.get("comments") or []) + (data.get("comments") or [])
         earlier = page.get("next_cursor")
+    if earlier:
+        raise SystemExit(f"tuff-to-magoris: {kind} {item_id} has more than {PAGE_LIMIT} pages of comments")
     data.pop("comments_earlier", None)
     return data
 
@@ -1157,7 +1162,7 @@ def owner_sql(snap: dict, state: Path, magoris: Api, after: bool) -> str:
             for tl in entry["lists"]:
                 mine = items.get(tl["id"]) or {}
                 if tl.get("intake") and mine.get("id"):
-                    out.append(f"-- {name}: {tl['name']} is the project's Triage, as in Tuff")
+                    out.append(f"-- {name}: {' '.join(str(tl['name']).split())} is the project's Triage, as in Tuff")
                     out.append(f"update task_list set intake = true, updated_at = now() where id = {quote(mine['id'])} and not exists "
                                f"(select 1 from task_list o where o.project_id = task_list.project_id and o.intake and o.deleted_at is null);")
             doc = (tp.get("for_agents") or {}).get("id")
@@ -1222,6 +1227,9 @@ def main() -> int:
     snap = load(state / "tuff.json")
     if snap is None:
         raise SystemExit("tuff-to-magoris: no snapshot yet; run `snapshot` first")
+    missing = sorted(set(PROJECTS) - {e["project"]["slug"] for e in snap.get("projects") or []})
+    if missing:
+        raise SystemExit(f"tuff-to-magoris: the snapshot has no Tuff project {', '.join(missing)}")
     if args.what == "inventory":
         inventory(snap)
         return 0
