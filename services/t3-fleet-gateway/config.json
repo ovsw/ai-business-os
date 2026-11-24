@@ -56,6 +56,19 @@
       "runtimeMode": "full-access"
     },
     {
+      "alias": "ai-business-os",
+      "description": "ai-business-os (the AI Business OS repo: services, prompts, docs)",
+      "host": "forge",
+      "t3ProjectId": "f59c1666-2ae1-4ec9-8043-3e99fcf02f0c",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      }
+    },
+    {
       "alias": "fleet-trial",
       "description": "Scratch repo for checking the gateway; safe to break",
       "host": "forge",

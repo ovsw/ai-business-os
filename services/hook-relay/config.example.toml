@@ -80,7 +80,7 @@ tick_seconds = 30
 renew_seconds = 86400
 
 [tuff.agents]
-# One line per Tuff agent connected as a webhook: the name in its URL (POST /tuff/<name>) and the id of the
+# One line per Magoris agent connected as a webhook: the name in its URL (POST /tuff/<name>) and the id of the
 # Botons routine a wake-up starts (examples).
 example-pm = "rt_ab12cd34"
 
@@ -89,15 +89,15 @@ example-pm = "rt_ab12cd34"
 # comes from another workspace and wakes nobody (examples).
 example-pm = "01a20d1a-8a6c-742e-8cfe-3f3dfd8a7fe6"
 
-# An agent the relay runs itself (see README, "Claude as a Tuff agent"): a mention gets a background answer, an
-# assignment a T3 Code worker. Example paths.
+# An agent the relay runs itself (see README, "Claude as an agent in Magoris"): a mention gets a background
+# answer, an assignment a worker through the fleet gateway. Example paths; the server's real ones are in
+# server/hook-relay.toml.
 [tuff.claude.example-claude]
-claude = "/home/example/.local/bin/claude"
-mcp_config = "/home/example/.config/ovs/tuff-claude-mcp.json"
-answer_dir = "/work/dev"
-t3 = "/home/example/.t3/bin/t3"
-t3_home = "/work/dev/.t3"
+claude = "/usr/local/lib/hook-relay/hook-relay-claude"
+mcp_config = "/etc/hook-relay/tuff-claude-mcp.json"
+answer_dir = "/var/lib/hook-relay/answer"
 model = "sonnet"
+fleet = "http://127.0.0.1:3790/mcp"
 [tuff.claude.example-claude.projects]
-EXA = "/work/dev/example/site"
-OPS = { folder = "/work/dev/example/ops", base = "trunk" }
+# Magoris project key = the fleet gateway's project alias.
+EXA = "example-site"

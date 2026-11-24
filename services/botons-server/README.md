@@ -2,8 +2,8 @@
 
 Botons (npm package [`getbotons`](https://www.npmjs.com/package/getbotons), MIT, from
 [boundsj/botons](https://github.com/boundsj/botons)) is where the PM agents live: the STB-R PM, and Lois's
-Boton. It moved from forge to the Magoris server on 2026-11-24 (#83). The relay that wakes it still runs on
-forge, so the PM answers with forge off only once the relay moves too (#84; test below, still to do). It
+Boton. It moved from forge to the Magoris server on 2026-11-24 (#83). The relay that wakes it moved there too
+(#84), so the PM answers with forge off (test below, done 2026-11-24). It
 only plans and comments: it has no code checkout, and coding goes to T3 Code workers on a coding machine
 through the fleet gateway (`services/t3-fleet-gateway`, #85).
 
@@ -15,7 +15,7 @@ through the fleet gateway (`services/t3-fleet-gateway`, #85).
 | Server | `tailscale serve` publishes it to the tailnet only: **`https://magoris.skate-themis.ts.net:4443`**. No Caddy route, no Funnel, firewall unchanged. |
 | Server | `botons-backup.timer` (01:30 UTC): Botons' own backup into its data folder, 14 kept. |
 | forge | The nightly `magoris-backup.sh` starts one more Botons backup on the server and copies it to `~/backups/magoris/<date>/botons/` (30 days). |
-| forge | The hook relay wakes the PM through Botons' API at `https://magoris.skate-themis.ts.net:4443` (`HOOK_RELAY_TUFF_ROUTINE_URL` in `~/.config/ovs/secrets.env`). |
+| Server | The hook relay (service `hook-relay`, #84) wakes the PM through Botons' API at `http://127.0.0.1:7777` (`HOOK_RELAY_TUFF_ROUTINE_URL` in `/etc/hook-relay/secrets.env`). |
 
 | Path on the server | What |
 | --- | --- |
@@ -124,9 +124,9 @@ sign-in files, Botons started here, and the user units `botons` and `botons-back
 disabled. Nothing on forge was renamed or deleted. The steps back are in `~/.config/ovs/botons-move-go-back.txt`
 on forge.
 
-## With forge off (after #84)
+## With forge off (#84, checked 2026-11-24)
 
-Once the relay also runs on the server, cut the server off from forge (for example stop forge's tailnet) and
-mention the PM on a test task: the PM answers on the task (Magoris, the relay and Botons are all on the server);
+With the relay also on the server, the server was cut off from forge (tailnet traffic to and from forge dropped
+on the server for two minutes, STB-21 to STB-23) and the PM was mentioned on a test task: the PM answers on the task (Magoris, the relay and Botons are all on the server);
 a job it hands to a worker stays `queued`, and the PM says on the task that no coding machine is online; when
 forge is back the job starts by itself and the worker reports on the task.
