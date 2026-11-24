@@ -1,0 +1,43 @@
+# Botons (npm package getbotons) on the Magoris server: the PM agents. Installed by
+# botons-server-install.sh into /etc/systemd/system. API and page on 127.0.0.1:7777 only; the tailnet
+# reaches them through `tailscale serve` at https://magoris.skate-themis.ts.net:4443. Every API call needs
+# a paired device's token (Botons trusts no address, loopback included).
+[Unit]
+Description=Botons: the PM agents (127.0.0.1:7777, tailnet https://magoris.skate-themis.ts.net:4443)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+# Restart after a crash, but give up (and leave it failed) after 10 starts in 5 minutes.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=botons
+Group=botons
+WorkingDirectory=/srv/botons/current
+# BOTONS_* settings, PATH and BOTONS_CLAUDE_BIN (the wrapper that signs Claude Code in).
+EnvironmentFile=/etc/botons/env
+Environment=HOME=/var/lib/botons
+ExecStart=/srv/botons/node/bin/node /srv/botons/current/server/src/index.ts
+Restart=on-failure
+RestartSec=5
+# 78: a bad setting or a database this code cannot open; a restart cannot fix either.
+RestartPreventExitStatus=78
+# SIGTERM to the server alone: it gives running turns up to BOTONS_DRAIN_MS (2 min) to finish, then
+# stops its agent processes; what is left after TimeoutStopSec gets SIGKILL.
+KillMode=mixed
+TimeoutStopSec=150
+UMask=0077
+SyslogIdentifier=botons
+
+# Light hardening only: Claude Code's sandbox (bubblewrap) needs user namespaces, so no
+# RestrictNamespaces, and Botons writes under its home.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

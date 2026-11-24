@@ -1,0 +1,18 @@
+# Botons' own backup on the server: a consistent copy of the database (VACUUM INTO) and the
+# workspaces, into /var/lib/botons/.botons/backups/<time>/; Botons keeps the newest 14 there.
+# Started daily by botons-backup.timer, and by forge's nightly magoris-backup.sh, which then copies
+# the newest one to forge (~/backups/magoris/<date>/botons/, 30 days).
+[Unit]
+Description=Botons backup (database snapshot and workspaces)
+
+[Service]
+Type=oneshot
+User=botons
+Group=botons
+WorkingDirectory=/srv/botons/current
+EnvironmentFile=/etc/botons/env
+Environment=HOME=/var/lib/botons
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/srv/botons/node/bin/node /srv/botons/current/scripts/backup.ts

@@ -1,0 +1,10 @@
+# Daily Botons backup on the server (UTC). forge's magoris-backup.sh also starts one at its own run.
+[Unit]
+Description=Daily Botons backup
+
+[Timer]
+OnCalendar=*-*-* 01:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
