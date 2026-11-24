@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start the hook relay on 127.0.0.1:8767. Public later under a path of the Tailscale Funnel on forge.
+# Start the hook relay on forge, 127.0.0.1:8767, public under /hooks of the Tailscale Funnel on forge.
+# (The Magoris source runs on the Magoris server instead: server/ and hook-relay-deploy.sh.)
 # Secrets: HOOK_RELAY_* in ~/.config/ovs/secrets.env. Settings: ~/.config/ovs/hook-relay.toml.
 set -euo pipefail
 # The folder this script is in, so a worktree's run.sh runs that worktree's code.

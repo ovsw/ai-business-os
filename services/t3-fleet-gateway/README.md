@@ -133,6 +133,13 @@ services/t3-fleet-gateway/fleet-gateway-token-rotate.sh QBmJo4Ei5IiZvoba T3_FLEE
 then put the new value wherever the PM reads it (Botons' connection key). The client id, machines and
 project list stay the same. Underneath it is `t3-fleet-gateway clients rotate <client id> --token-id <id> --overlap 7d --ttl 90d`.
 
+Claude's client (for the hook relay on the server, #84) is `claude` (client id `Pfyy3KR4q0I1Pkj0`): Operate on
+forge only, projects `stb-r` and `ai-business-os` (the projects Claude's workers had on forge before). Its token is
+`HOOK_RELAY_FLEET_TOKEN_CLAUDE` in the server's `/etc/hook-relay/secrets.env` and `T3_FLEET_GATEWAY_TOKEN_CLAUDE` in
+forge's `~/.config/ovs/secrets.env`. **It expires 2027-02-22 12:58 UTC.** Renew it on forge with
+`services/t3-fleet-gateway/fleet-gateway-token-rotate.sh Pfyy3KR4q0I1Pkj0 T3_FLEET_GATEWAY_TOKEN_CLAUDE`, then put the
+new value in the server's secrets file as `HOOK_RELAY_FLEET_TOKEN_CLAUDE` and `systemctl restart hook-relay` there.
+
 A new bot (on the server; the token is printed once, so capture it the way the rotate script does):
 
 ```sh

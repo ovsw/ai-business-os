@@ -1,0 +1,37 @@
+# The hook relay on the Magoris server: Magoris's wake-ups for the agents (#84). Installed into
+# /etc/systemd/system by hook-relay-deploy.sh. Listens on 127.0.0.1:8767 only; Caddy passes
+# https://hooks.magoris.com/hooks/tuff/* to it. The other sources stay on forge's relay.
+[Unit]
+Description=Hook relay: Magoris wake-ups for the agents (127.0.0.1:8767, public at https://hooks.magoris.com/hooks/tuff/)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=hook-relay
+Group=hook-relay
+WorkingDirectory=/srv/hook-relay/current
+# Only the keys the server relay needs (README, "On the server"). Read by systemd as root; mode 600.
+EnvironmentFile=/etc/hook-relay/secrets.env
+Environment=HOME=/var/lib/hook-relay
+Environment=PATH=/usr/bin:/bin
+Environment=HOOK_RELAY_CONFIG=/etc/hook-relay/hook-relay.toml
+Environment=HOOK_RELAY_PORT=8767
+ExecStart=/srv/hook-relay/current/.venv/bin/python -I -m hook_relay
+Restart=on-failure
+RestartSec=5
+UMask=0077
+SyslogIdentifier=hook-relay
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

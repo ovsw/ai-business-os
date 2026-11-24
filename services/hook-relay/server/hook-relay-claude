@@ -1,0 +1,11 @@
+#!/bin/sh
+# Claude Code for the hook relay on the server ([tuff.claude.claude] claude). Adds the server's own
+# Claude token from a file only the hook-relay user can read, then runs Botons' pinned Claude Code
+# (/srv/botons/claude, used read-only: one pinned CLI on the server). Installed at
+# /usr/local/lib/hook-relay/hook-relay-claude by hook-relay-deploy.sh.
+set -eu
+CLAUDE_CODE_OAUTH_TOKEN=$(cat /etc/hook-relay/claude-oauth-token)
+export CLAUDE_CODE_OAUTH_TOKEN
+# Keep the token out of the environment of the commands Claude Code itself runs.
+export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
+exec /srv/botons/claude/bin/claude "$@"

@@ -1,0 +1,31 @@
+# The hook relay's settings on the Magoris server: /etc/hook-relay/hook-relay.toml (this is a copy
+# with nothing secret in it; hook-relay-deploy.sh installs it only when the server has none).
+# Only the Magoris source runs here (#84); every other source stays on forge's relay.
+[relay]
+state_dir = "/var/lib/hook-relay/state"
+public_base_url = "https://hooks.magoris.com/hooks"
+
+[tuff]
+api = "https://app.magoris.com"
+
+# Each agent's id in Magoris (from /api/people): deliveries naming another id (Tuff's) are dropped.
+[tuff.ids]
+claude = "01a20d18-f04c-7486-bd20-b36781e9642f"
+stb-r-pm = "01a20d1a-8a6c-742e-8cfe-3f3dfd8a7fe6"
+
+# Agents woken through Botons (on this server): name in the URL = Botons routine id.
+[tuff.agents]
+stb-r-pm = "rt_b5y4g2ld"
+
+# Claude as an agent the relay runs itself: a mention gets an answer from here, an assignment a
+# worker on a coding machine through the fleet gateway.
+[tuff.claude.claude]
+claude = "/usr/local/lib/hook-relay/hook-relay-claude"
+mcp_config = "/etc/hook-relay/tuff-claude-mcp.json"
+answer_dir = "/var/lib/hook-relay/answer"
+fleet = "http://127.0.0.1:3790/mcp"
+
+# Magoris project key = the fleet gateway's project alias (the gateway client "claude" may use both).
+[tuff.claude.claude.projects]
+STB = "stb-r"
+OS = "ai-business-os"

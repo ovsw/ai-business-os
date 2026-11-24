@@ -32,7 +32,7 @@ from hook_relay.app import create_app, server_config, setup_logging
 from hook_relay.forward import FIELDS
 from hook_relay.settings import Settings
 from hook_relay.sources import stripe as stripe_source
-from hook_relay.sources import basecamp, calendar, gmail, telegram, tuff_names
+from hook_relay.sources import basecamp, calendar, gmail, telegram
 
 HERE = Path(__file__).resolve().parent
 # Made-up secrets and texts. None of them may ever appear in the log.
@@ -409,7 +409,6 @@ async def run_checks(tmp: Path):
         await signed_source_checks(tmp, lois, lois_url)
         await tuff_checks(tmp)
         await tuff_claude_checks(tmp)
-        await tuff_names_checks(tmp)
 
     # 7b. Timings that make no forwarding policy stop the start.
     for name, value in (("forward_gap_seconds", "-1"), ("retry_window_seconds", "0"), ("retry_first_delay_seconds", "inf")):
@@ -467,7 +466,9 @@ async def run_checks(tmp: Path):
         print("SKIP  only relay files changed  (no git checkout with a main branch)")
     else:
         allowed = ("services/hook-relay/", "prompts/lois/")
-        outside = [f for f in changed if not (f.startswith(allowed) or f in ("services/README.md", "GLOSSARY.md"))]
+        # The fleet gateway's projects list is where the relay's workers get their projects (#84).
+        extra = ("services/README.md", "GLOSSARY.md", "services/t3-fleet-gateway/config.json", "services/t3-fleet-gateway/README.md")
+        outside = [f for f in changed if not (f.startswith(allowed) or f in extra)]
         check("only relay files changed", not outside, ", ".join(outside))
 
 
@@ -1924,520 +1925,37 @@ async def tuff_checks(tmp: Path):
     leaks = [v for v in (TUFF_SECRET, BOTONS_TOKEN) if v in text]
     check("tuff: log holds neither key", not leaks, ", ".join(leaks))
     readme = (HERE / "README.md").read_text()
-    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]", "[tuff.ids]", "HOOK_RELAY_TUFF_TOKEN_<NAME>")
+    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]", "[tuff.ids]")
                if n not in readme]
     check("README describes the Tuff route, its settings and secret names", not missing, ", ".join(missing))
 
 
-PM_ID, CLAUDE_ID, PERSON_ID, STRANGER_ID = (f"0000000{n}-0000-7000-8000-000000000000" for n in "1234")
-PM_TUFF_TOKEN, CLAUDE_TUFF_TOKEN = "tok-fixture-pm-51c2", "tok-fixture-claude-77e0"
-NAMES_TASK = "0000000a-0000-7000-8000-000000000000"
-
-
-def tuff_text(text: str, **more) -> dict:
-    return {"type": "text", "text": text} | more
-
-
-def tuff_comment(comment_id: str, author: str, *nodes, **more) -> dict:
-    return {"id": comment_id, "author_id": author, "body": {"type": "doc", "content": [{"type": "paragraph", "content": list(nodes)}]}} | more
-
-
-class FakeTuff:
-    """Tuff's API, as far as mentions by name need it: who a token is, the people, one task, editing a comment."""
-
-    def __init__(self):
-        self.comments: list[dict] = []
-        self.edits: list[dict] = []
-        self.said: list[dict] = []
-        self.down = False  # a task cannot be read
-        self.calls: list[str] = []
-        self.activity: list[dict] | None = None  # what GET /api/activity answers; None: 404
-        self.app = Starlette(routes=[Route("/api/me", self.me), Route("/api/people", self.people),
-                                     Route("/api/activity", self.feed),
-                                     Route("/api/tasks/{task}", self.task),
-                                     Route("/api/tasks/{task}/comments", self.say, methods=["POST"]),
-                                     Route("/api/comments/{comment}", self.edit, methods=["PATCH"])])
-
-    def who(self, request: Request) -> str | None:
-        self.calls.append(f"{request.method} {request.url.path}")
-        return {f"Bearer {PM_TUFF_TOKEN}": PM_ID, f"Bearer {CLAUDE_TUFF_TOKEN}": CLAUDE_ID}.get(request.headers.get("authorization"))
-
-    async def me(self, request: Request):
-        actor = self.who(request)
-        return JSONResponse({"actor": {"id": actor}}) if actor else JSONResponse({}, status_code=401)
-
-    async def people(self, request: Request):
-        if not self.who(request):
-            return JSONResponse({}, status_code=401)
-        return JSONResponse([{"actor_id": PM_ID, "name": "Fixture PM"}, {"actor_id": CLAUDE_ID, "name": "Claude"},
-                             {"actor_id": PERSON_ID, "name": "Fixture Person"}])
-
-    async def feed(self, request: Request):
-        if not self.who(request) or self.activity is None:
-            return JSONResponse({}, status_code=404)
-        at = int(request.query_params.get("cursor") or 0)  # two events a page, the cursor is where the next page starts
-        more = str(at + 2) if at + 2 < len(self.activity) else None
-        return JSONResponse({"events": self.activity[at:at + 2], "next_cursor": more})
-
-    async def task(self, request: Request):
-        if self.down:
-            return JSONResponse({}, status_code=503)
-        if not self.who(request) or request.path_params["task"] != NAMES_TASK:
-            return JSONResponse({}, status_code=404)
-        return JSONResponse({"task": {"id": NAMES_TASK}, "comments": self.comments})
-
-    async def say(self, request: Request):
-        actor = self.who(request)
-        if not actor:
-            return JSONResponse({}, status_code=401)
-        self.said.append({"task": request.path_params["task"], "by": actor, "body": json.dumps((await request.json())["body"])})
-        return JSONResponse({"id": "c-said"}, status_code=201)
-
-    async def edit(self, request: Request):
-        actor = self.who(request)
-        comment = next((c for c in self.comments if c["id"] == request.path_params["comment"]), None)
-        if comment is None or comment["author_id"] != actor:
-            return JSONResponse({"error": {"code": "forbidden"}}, status_code=403)
-        comment["body"] = (await request.json())["body"]
-        self.edits.append({"id": comment["id"], "by": actor})
-        return JSONResponse({"ok": True})
-
-
-def tuff_event(event_id: str, action: str, actor: str, at: str, **meta) -> dict:
-    return {"id": event_id, "action": action, "object_type": "task", "object_id": NAMES_TASK, "actor_id": actor, "at": at,
-            "project_key": "SIT", "object_number": 4, "meta": meta}
-
-
-async def tuff_wake_checks(relay, tuff, botons, programs, http, good):
-    """Wake-ups the relay makes for hand-overs between agents that Tuff held back."""
-    wakes = relay.tuff_wakes
-    wakes.grace = 0.05
-    wakes.delivered.clear()  # the deliveries of the checks before this one
-    await relay.tuff_names.learn()
-    now = datetime.now(UTC)
-
-    def at(seconds: float = 0.0) -> str:
-        return (now + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
-
-    def runs() -> int:
-        return len(programs.of("claude"))
-
-    # The PM mentions Claude in a comment and Tuff sends nothing: the relay wakes Claude with the task's handle.
-    tuff.comments = [tuff_comment("w-1", PM_ID, tuff_text(f"@{CLAUDE_ID} what do you think?"), created_at=at()),
-                     tuff_comment("w-old", PM_ID, tuff_text(f"@{PERSON_ID} earlier."), created_at=at(-600))]
-    before, started = runs(), len(botons.got)
-    await wakes.look([tuff_event("e-1", "task.comment", PM_ID, at())])
-    await until(lambda: runs() == before + 1)
-    prompt = programs.of("claude")[-1]["args"][2] if runs() > before else ""
-    check("tuff wake: a mention between agents that Tuff did not deliver wakes the agent, with the task's handle",
-          runs() == before + 1 and "SIT-4" in prompt and "my_mentions" not in prompt and PAYLOAD_TEXT not in prompt, prompt[:80])
-    check("tuff wake: the wake-up is logged", log_has("wake-up made source=tuff", "agent=claude", f"task={NAMES_TASK}"))
-    check("tuff wake: the author of the comment is not woken by it", len(botons.got) == started)
-    await wakes.look([tuff_event("e-1", "task.comment", PM_ID, at())])
-    await asyncio.sleep(0.3)
-    check("tuff wake: the same activity again wakes nobody", runs() == before + 1)
-
-    # Tuff delivered it itself: the relay adds nothing.
-    tuff.comments = [tuff_comment("w-2", PM_ID, tuff_text("again "), {"type": "mention", "attrs": {"id": CLAUDE_ID, "label": "Claude"}},
-                                  created_at=at(1))]
-    delivery = {"event": "agent.mentioned", "data": {"object_type": "task", "object_id": NAMES_TASK, "handle": "SIT-4", "relay": True}}
-    await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "w-d-1"})
-    await until(lambda: runs() == before + 2)
-    prompt = programs.of("claude")[-1]["args"][2]
-    check("tuff wake: a delivery that claims to be the relay's own is treated as Tuff's", "my_mentions" in prompt, prompt[:80])
-    await wakes.look([tuff_event("e-2", "task.comment", PM_ID, at(1))])
-    await asyncio.sleep(0.3)
-    check("tuff wake: a mention Tuff delivered itself gets no second wake-up", runs() == before + 2, str(runs() - before))
-
-    # Claude gives the task to the PM: the PM's routine is started in Botons.
-    botons.runs = []
-    await wakes.look([tuff_event("e-3", "task.update", CLAUDE_ID, at(2), given_ids=[PM_ID, PERSON_ID])])
-    await until(lambda: len(botons.got) == started + 1)
-    check("tuff wake: a task one agent gives another starts that agent's routine",
-          len(botons.got) == started + 1 and botons.got[-1]["body"] == b"{}", str(len(botons.got) - started))
-    await wakes.look([tuff_event("e-3c", "task.create", CLAUDE_ID, at(2.5), given_ids=[PM_ID])])
-    await until(lambda: len(botons.got) == started + 2)
-    check("tuff wake: a task one agent makes already given to another starts that agent's routine", len(botons.got) == started + 2)
-    await wakes.look([tuff_event("e-3d", "task.create", CLAUDE_ID, at(2.6))])
-    started += 1
-    await wakes.look([tuff_event("e-4", "task.update", CLAUDE_ID, at(3), moved_to="In Review"),
-                      tuff_event("e-5", "task.comment", PERSON_ID, at(3)),
-                      {"id": "e-6", "action": "file.update", "object_type": "file", "object_id": NAMES_TASK, "actor_id": CLAUDE_ID, "at": at(3)}])
-    await asyncio.sleep(0.3)
-    check("tuff wake: a move, a person's comment and activity outside tasks wake nobody",
-          len(botons.got) == started + 1 and runs() == before + 2)
-
-    # The relay's own limit: one hand-over too many is not woken and is said once on the task; a person starts the count again.
-    wakes.limit, wakes.hops[NAMES_TASK] = 2, 0
-    for n in range(4):
-        await wakes.look([tuff_event(f"e-l{n}", "task.update", CLAUDE_ID, at(10 + n), given_ids=[PM_ID])])
-    await until(lambda: len(botons.got) == started + 3)
-    await asyncio.sleep(0.3)
-    check("tuff wake: past the limit of hand-overs nobody is woken", len(botons.got) == started + 3, str(len(botons.got) - started))
-    check("tuff wake: the stop is said once on the task and logged",
-          len(tuff.said) == 1 and tuff.said[0]["task"] == NAMES_TASK and "2 hand-overs" in tuff.said[0]["body"]
-          and log_has("hand-overs stopped source=tuff", f"task={NAMES_TASK}"), json.dumps(tuff.said)[:200])
-    await wakes.look([tuff_event("e-p", "task.comment", PERSON_ID, at(20)),
-                      tuff_event("e-l9", "task.update", CLAUDE_ID, at(21), given_ids=[PM_ID])])
-    await until(lambda: len(botons.got) == started + 4)
-    check("tuff wake: after a person's activity on the task the agents are woken again", len(botons.got) == started + 4)
-    wakes.limit = 20
-
-    # One delivery stands for one activity: a second mention right after a delivered one is still woken.
-    wakes.delivered.clear()
-    tuff.comments = [tuff_comment("w-5", PM_ID, tuff_text(f"@{CLAUDE_ID} first."), created_at=at(40)),
-                     tuff_comment("w-6", PM_ID, tuff_text(f"@{CLAUDE_ID} second."), created_at=at(45))]
-    count = runs()
-    wakes.delivered[("claude", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=40)).timestamp()]
-    await wakes.look([tuff_event("e-9", "task.comment", PM_ID, at(40)), tuff_event("e-10", "task.comment", PM_ID, at(45))])
-    await until(lambda: runs() == count + 1)
-    await asyncio.sleep(0.3)
-    check("tuff wake: a delivery stands for one activity, the next one is woken by the relay", runs() == count + 1, str(runs() - count))
-
-    # A delivery of another kind does not stand for this activity: a mention's delivery leaves a task given unwoken.
-    wakes.delivered.clear()
-    wakes.delivered[("stb-r-pm", NAMES_TASK, "agent.mentioned")] = [(now + timedelta(seconds=46)).timestamp()]
-    got = len(botons.got)
-    await wakes.look([tuff_event("e-k", "task.update", CLAUDE_ID, at(46), given_ids=[PM_ID])])
-    await until(lambda: len(botons.got) == got + 1)
-    check("tuff wake: a mention's delivery does not stand for a task given", len(botons.got) == got + 1)
-
-    # Two comments seconds apart: each activity is matched to one comment, so the mention counts once.
-    tuff.comments = [tuff_comment("w-a", PM_ID, tuff_text(f"@{CLAUDE_ID} look."), created_at=at(47)),
-                     tuff_comment("w-b", PM_ID, tuff_text("status: still going"), created_at=at(48.5))]
-    wakes.hops.clear()
-    count = runs()
-    await wakes.look([tuff_event("e-a", "task.comment", PM_ID, at(47)), tuff_event("e-b", "task.comment", PM_ID, at(48.5))])
-    await until(lambda: runs() == count + 1)
-    await asyncio.sleep(0.3)
-    check("tuff wake: two comments seconds apart count the mention once",
-          wakes.hops.get(NAMES_TASK) == 1 and runs() == count + 1, f"{wakes.hops.get(NAMES_TASK)} {runs() - count}")
-
-    # The task cannot be read: the activity is looked at again at the next look.
-    held, tuff.comments = tuff.comments, [tuff_comment("w-7", PM_ID, tuff_text(f"@{CLAUDE_ID} third."), created_at=at(50))]
-    tuff.down = True
-    count = runs()
-    await wakes.look([tuff_event("e-11", "task.comment", PM_ID, at(50))])
-    check("tuff wake: an activity whose task cannot be read is kept", len(wakes.undone) == 1 and runs() == count)
-    tuff.down = False
-    await wakes.look([])
-    await until(lambda: runs() == count + 1)
-    check("tuff wake: the kept activity wakes the agent at the next look", runs() == count + 1 and not wakes.undone)
-
-    # Botons refuses the wake-up: it is made again.
-    wakes.retry_seconds = 0.4
-    botons.fail, got = True, len(botons.got)
-    await wakes.look([tuff_event("e-12", "task.update", CLAUDE_ID, at(60), given_ids=[PM_ID])])
-    await asyncio.sleep(0.2)
-    botons.fail = False
-    await until(lambda: len(botons.got) == got + 1)
-    check("tuff wake: a wake-up the agent's side refuses is made again", len(botons.got) == got + 1)
-    wakes.retry_seconds = 0.05
-    botons.fail = True
-    await wakes.look([tuff_event("e-13", "task.update", CLAUDE_ID, at(61), given_ids=[PM_ID])])
-    await until(lambda: log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
-    check("tuff wake: after its tries a refused wake-up is given up and logged", log_has("wake-up given up source=tuff", "agent=stb-r-pm"))
-    botons.fail = False
-    wakes.hops.clear()
-
-    # End to end: the activity a look brings in reaches the wake-ups; a token's first look wakes nobody.
-    names = relay.tuff_names
-    tuff.comments = [tuff_comment("w-3", PM_ID, tuff_text(f"@{CLAUDE_ID} over to you."), created_at=at(30))]
-    tuff.activity = [tuff_event("e-7", "task.comment", PM_ID, at(30))]
-    names.since = {}
-    await names.recent()
-    check("tuff wake: what a token's first look finds is history, not news", names.fresh == [])
-    held_activity, tuff.activity = tuff.activity, []
-    names.since = {}
-    await names.recent()
-    tuff.activity = held_activity
-    await names.recent()
-    check("tuff wake: after a first look that found nothing, the next one brings news", {e["id"] for e in names.fresh} == {"e-7"}, str(names.fresh)[:120])
-    names.since = {}
-    await names.recent()
-    names.actors = {}  # nobody learnt yet: following must still find out who the agents are
-    names.news = []
-    tuff.activity.insert(0, tuff_event("e-8", "task.comment", PM_ID, at(31)))
-    tuff.comments.append(tuff_comment("w-4", PM_ID, tuff_text(f"@{CLAUDE_ID} and this."), created_at=at(31)))
-    names.activity_seconds = 0.05
-    count = runs()
-    following = asyncio.create_task(names.follow())
-    await until(lambda: runs() == count + 1)
-    following.cancel()
-    names.activity_seconds = 60.0
-    check("tuff wake: new activity found by following wakes the agent it names", runs() == count + 1, str(runs() - count))
-    names.since, tuff.activity, tuff.comments = {}, None, []
-
-
-async def tuff_names_checks(tmp: Path):
-    text = tuff_names.with_names
-    people = {PM_ID: "Fixture PM", PERSON_ID: "Fixture Person"}
-    mention = {"type": "mention", "attrs": {"id": PM_ID, "label": "Fixture PM"}}
-    doc = tuff_comment("c", CLAUDE_ID, tuff_text(f"@{PM_ID} look at "), tuff_text("this", marks=[{"type": "bold"}]),
-                       tuff_text(f", then @{PERSON_ID}."))["body"]
-    new, changed = text(doc, people)
-    para = new["content"][0]["content"]
-    check("tuff names: a written mention becomes a real one with the name, the other words kept",
-          changed and para == [mention, tuff_text(" look at "), tuff_text("this", marks=[{"type": "bold"}]), tuff_text(", then "),
-                               {"type": "mention", "attrs": {"id": PERSON_ID, "label": "Fixture Person"}}, tuff_text(".")], json.dumps(para))
-    check("tuff names: the comment given is not changed in place", doc["content"][0]["content"][0]["text"].startswith("@"))
-    for label, node in (("an id of nobody here", tuff_text(f"@{STRANGER_ID} hello")),
-                        ("an id inside code", tuff_text(f"@{PM_ID}", marks=[{"type": "code"}])),
-                        ("an id with no @", tuff_text(f"{PM_ID} hello")),
-                        ("an id with more after it", tuff_text(f"@{PM_ID}0 hello"))):
-        same, changed = text({"type": "doc", "content": [{"type": "paragraph", "content": [node]}]}, people)
-        check(f"tuff names: {label} is left alone", not changed and same["content"][0]["content"] == [node])
-    block = {"type": "doc", "content": [{"type": "codeBlock", "content": [tuff_text(f"@{PM_ID}")]}]}
-    check("tuff names: a code block is left alone", not text(block, people)[1])
-    nested = {"type": "doc", "content": [{"type": "bulletList", "content": [{"type": "listItem", "content": [
-        {"type": "paragraph", "content": [tuff_text(f"ask @{PM_ID}")]}]}]}]}
-    new, changed = text(nested, people)
-    check("tuff names: a mention inside a list is found",
-          changed and new["content"][0]["content"][0]["content"][0]["content"] == [tuff_text("ask "), mention])
-
-    tuff, botons, programs = FakeTuff(), FakeBotons(), FakePrograms()
-    good = {"authorization": f"Bearer {TUFF_SECRET}"}
-    delivery = {"event": "agent.mentioned", "data": {"object_type": "task", "object_id": NAMES_TASK, "handle": "SIT-4", "what": PAYLOAD_TEXT}}
-    async with serve(tuff.app) as tuff_url, serve(botons.app) as botons_url:
-        folder = tmp / "tuff-names"
-        folder.mkdir()
-        (folder / "hook-relay.toml").write_text(
-            f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff]\napi = {json.dumps(tuff_url)}\n"
-            f"[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\nno-token = \"{TUFF_ROUTINE}\"\n" + CLAUDE_TOML)
-        env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
-               "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET, "HOOK_RELAY_TUFF_ROUTINE_URL": botons_url,
-               "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN, "HOOK_RELAY_TUFF_TOKEN_STB_R_PM": PM_TUFF_TOKEN,
-               "HOOK_RELAY_TUFF_TOKEN_CLAUDE": CLAUDE_TUFF_TOKEN}
-        app = create_app(Settings.load(env))
-        relay = app.state.relay
-        relay.tuff_claudes["claude"].run = programs
-        relay.tuff_run_poll_seconds = 0.05
-        async with serve(app) as url, httpx.AsyncClient(base_url=url) as http:
-            h = (await health(http)).json()["sources"]["tuff"]
-            check("tuff names: health names the agents whose token the relay holds", h.get("names") == ["claude", "stb-r-pm"], json.dumps(h))
-
-            # The PM mentioned Claude: the delivery to Claude makes the relay rewrite the PM's comment with the PM's token.
-            tuff.comments = [
-                tuff_comment("c-pm", PM_ID, tuff_text(f"@{CLAUDE_ID} which list?")),
-                tuff_comment("c-person", PERSON_ID, tuff_text(f"@{CLAUDE_ID} typed by hand")),
-                tuff_comment("c-ask", PM_ID, tuff_text(f"@{PERSON_ID} which one?"), choices=["a", "b"]),
-                tuff_comment("c-plain", CLAUDE_ID, tuff_text("no mention here")),
-            ]
-            programs.hold = asyncio.Event()
-            r = await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-1"})
-            await until(lambda: len(tuff.edits) == 1)
-            first = tuff.comments[0]["body"]["content"][0]["content"]
-            check("tuff names: a delivery about a task rewrites the agent's comment with that agent's token",
-                  r.status_code == 202 and tuff.edits == [{"id": "c-pm", "by": PM_ID}]
-                  and first == [{"type": "mention", "attrs": {"id": CLAUDE_ID, "label": "Claude"}}, tuff_text(" which list?")], json.dumps(tuff.edits))
-            check("tuff names: a person's comment, a question and a comment with no mention are left alone",
-                  [c["id"] for c in tuff.comments if json.dumps(c["body"]).count('"mention"')] == ["c-pm"])
-            check("tuff names: the rewrite is logged with the count, no text", log_has("names fixed source=tuff", f"task={NAMES_TASK}", "comments=1"))
-
-            # Claude answers meanwhile; when its run ends the relay looks again.
-            tuff.comments.append(tuff_comment("c-claude", CLAUDE_ID, tuff_text(f"@{PM_ID} it is in Done.")))
-            programs.hold.set()
-            await until(lambda: len(tuff.edits) == 2)
-            check("tuff names: when the answer run ends, what the agent wrote meanwhile is rewritten",
-                  tuff.edits[-1] == {"id": "c-claude", "by": CLAUDE_ID}, json.dumps(tuff.edits))
-            programs.hold = None
-
-            # A Botons agent: looked at on the delivery, and again when its run in Botons has ended.
-            botons.runs = [{"status": "running"}]
-            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
-            await asyncio.sleep(0.3)
-            tuff.comments.append(tuff_comment("c-pm-2", PM_ID, tuff_text(f"Done. @{CLAUDE_ID} over to you.")))
-            edits = len(tuff.edits)
-            await asyncio.sleep(0.3)
-            check("tuff names: while the Botons run is at work nothing more is rewritten", r.status_code == 202 and len(tuff.edits) == edits)
-            botons.runs = [{"status": "succeeded"}]
-            await until(lambda: len(tuff.edits) == edits + 1)
-            check("tuff names: when the Botons run has ended, what the agent wrote is rewritten",
-                  tuff.edits[-1] == {"id": "c-pm-2", "by": PM_ID}, json.dumps(tuff.edits))
-
-            # Runs that cannot be read are not an ended run; a wake-up skipped for a queued run is watched too.
-            botons.runs = [{"status": "queued"}]
-            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
-            botons.runs = None
-            await asyncio.sleep(0.3)
-            tuff.comments.append(tuff_comment("c-pm-3", PM_ID, tuff_text(f"@{CLAUDE_ID} once more.")))
-            await asyncio.sleep(0.3)
-            check("tuff names: while the runs cannot be read nothing is rewritten",
-                  r.json() == {"status": "waiting"} and len(tuff.edits) == edits + 1, json.dumps(tuff.edits))
-            botons.runs = []
-            await until(lambda: len(tuff.edits) == edits + 2)
-            check("tuff names: a wake-up skipped for a queued run is still followed to that run's end",
-                  tuff.edits[-1] == {"id": "c-pm-3", "by": PM_ID}, json.dumps(tuff.edits))
-            edits += 1
-
-            # A second mention arrives while an answer is at work: both tasks are looked at when the last run ends.
-            programs.hold = asyncio.Event()
-            runs_before = len(programs.of("claude"))
-            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-2"})
-            await until(lambda: len(programs.of("claude")) == runs_before + 1)
-            await http.post("/tuff/claude", json=delivery, headers=good | {"x-delivery-id": "n-3"})
-            await asyncio.sleep(0.2)
-            tuff.comments.append(tuff_comment("c-claude-2", CLAUDE_ID, tuff_text(f"@{PM_ID} second answer.")))
-            still = len(tuff.edits)
-            programs.hold.set()
-            await until(lambda: len(tuff.edits) == still + 1)
-            check("tuff names: with a run waiting behind another, the rewrite comes after the last one",
-                  len(programs.of("claude")) == runs_before + 2 and tuff.edits[-1] == {"id": "c-claude-2", "by": CLAUDE_ID}, json.dumps(tuff.edits[-2:]))
-            programs.hold = None
-            edits = len(tuff.edits) - 1
-
-            # One token Tuff refuses: the other agent's comments are still rewritten.
-            kept = dict(relay.tuff_names.tokens)
-            relay.tuff_names.tokens = {"stb-r-pm": "tok-fixture-expired", "claude": CLAUDE_TUFF_TOKEN}
-            relay.tuff_names.actors = {}
-            tuff.comments.append(tuff_comment("c-claude-3", CLAUDE_ID, tuff_text(f"@{PM_ID} third.")))
-            await relay.tuff_names.tidy(NAMES_TASK)
-            check("tuff names: a token Tuff refuses does not stop the other agent's comments",
-                  tuff.edits[-1] == {"id": "c-claude-3", "by": CLAUDE_ID} and log_has("token not usable source=tuff", "agent=stb-r-pm"))
-            # A token Tuff took earlier ends: one look fails, the next one works with the token that is left.
-            relay.tuff_names.actors = {PM_ID: "tok-fixture-expired", CLAUDE_ID: CLAUDE_TUFF_TOKEN}
-            tuff.comments.append(tuff_comment("c-claude-4", CLAUDE_ID, tuff_text(f"@{PM_ID} fourth.")))
-            await relay.tuff_names.tidy(NAMES_TASK)
-            await relay.tuff_names.tidy(NAMES_TASK)
-            check("tuff names: after a token that worked ends, the next look works again",
-                  tuff.edits[-1] == {"id": "c-claude-4", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
-            relay.tuff_names.tokens, relay.tuff_names.actors = kept, {}
-            edits = len(tuff.edits) - 1
-
-            # No delivery at all (Tuff held the wake-up back): the comment is found through Tuff's activity.
-            names = relay.tuff_names
-            tuff.comments.append(tuff_comment("c-quiet", CLAUDE_ID, tuff_text(f"@{PERSON_ID} for you.")))
-            tuff.activity = [{"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T10:00:00.000Z"},
-                             {"action": "task.update", "object_id": STRANGER_ID, "at": "2026-01-01T09:00:00.000Z"},
-                             {"action": "task.comment", "object_id": "../me", "at": "2026-01-01T08:00:00.000Z"}]
-            found = await names.recent()
-            check("tuff names: the activity gives the tasks with a new comment, and only those", found == {NAMES_TASK}, str(found))
-            check("tuff names: the same activity again gives nothing", await names.recent() == set())
-            other = "0000000b-0000-7000-8000-000000000000"
-            tuff.activity = [{"action": "task.update", "object_id": STRANGER_ID, "at": f"2026-01-01T10:3{n}:00.000Z"} for n in "543"] + [
-                {"action": "task.comment", "object_id": other, "at": "2026-01-01T10:20:00.000Z"}] + tuff.activity
-            check("tuff names: a comment on a later page of the activity is found", await names.recent() == {other})
-            kept = dict(names.since)
-            tuff.activity, held = None, tuff.activity
-            await names.recent()
-            check("tuff names: activity that cannot be read keeps the last look", names.since == kept)
-            tuff.activity = held
-            gone = await names.tidy(other)
-            check("tuff names: a task no token may see, or that is gone, is nothing to do and no failure", gone == 0)
-            held_actors, names.actors = names.actors, {}
-            try:
-                await names.task(other)
-                raised = False
-            except httpx.HTTPError:
-                raised = True
-            names.actors = held_actors
-            check("tuff names: with nobody to read a task with, reading it fails so it is tried again", raised)
-            names.pending = {other: 0}
-            tuff.activity.insert(0, {"action": "task.comment", "object_id": NAMES_TASK, "at": "2026-01-01T11:00:00.000Z"})
-            names.activity_seconds = 0.05
-            before_follow = len(tuff.edits)
-            following = asyncio.create_task(names.follow())
-            await until(lambda: len(tuff.edits) == before_follow + 1)
-            check("tuff names: a comment no delivery told of is rewritten by following the activity",
-                  tuff.edits[-1] == {"id": "c-quiet", "by": CLAUDE_ID}, json.dumps(tuff.edits[-1]))
-            tuff.activity = None
-            await asyncio.sleep(0.2)
-            check("tuff names: activity that cannot be read does not end the following", not following.done())
-            check("tuff names: a task that is gone does not stay for the next look", other not in names.pending, str(names.pending))
-            tuff.down = True
-            names.pending = {NAMES_TASK: 0}
-            await until(lambda: names.pending.get(NAMES_TASK, 0) >= 1)
-            check("tuff names: a task whose rewrite failed stays for the next look",
-                  log_has("names not fixed source=tuff", f"task={NAMES_TASK}"), str(names.pending))
-            await until(lambda: NAMES_TASK not in names.pending)
-            check("tuff names: after its tries a task that keeps failing is given up and logged",
-                  log_has("names given up source=tuff", f"task={NAMES_TASK}"))
-            tuff.down = False
-            names.pending = {}
-            following.cancel()
-            names.activity_seconds = 60.0
-            edits = len(tuff.edits) - 1
-
-            await tuff_wake_checks(relay, tuff, botons, programs, http, good)
-            edits = len(tuff.edits) - 1
-
-            # Nothing to do: no edit. Not a task, or no id: Tuff is not asked.
-            calls = len(tuff.calls)
-            await relay.tuff_names.tidy(NAMES_TASK)
-            check("tuff names: a task with nothing left to rewrite gets no edit", len(tuff.edits) == edits + 1)
-            calls = len(tuff.calls)
-            for data in ({"object_type": "post", "object_id": NAMES_TASK}, {"object_type": "task", "object_id": "../me"}, {"object_type": "task"}):
-                await http.post("/tuff/claude", json={"event": "agent.mentioned", "data": data}, headers=good)
-            await asyncio.sleep(0.2)
-            check("tuff names: a delivery that is no task, or has no proper id, asks Tuff nothing", len(tuff.calls) == calls, str(tuff.calls[calls:]))
-
-            # Tuff refusing: logged, and the relay still answers.
-            tuff.comments = [tuff_comment("c-other", PM_ID, tuff_text(f"@{CLAUDE_ID} again"))]
-            tuff.comments[0]["author_id"] = PM_ID
-            relay.tuff_names.actors = {PM_ID: CLAUDE_TUFF_TOKEN}  # as if the token were not the author's
-            relay.tuff_names.tokens = {"stb-r-pm": CLAUDE_TUFF_TOKEN}
-            await relay.tuff_names.tidy(NAMES_TASK)
-            check("tuff names: an edit Tuff refuses is logged and changes nothing",
-                  log_has("names not fixed source=tuff", "error=Refused") and "mention" not in json.dumps(tuff.comments[0]["body"]))
-
-    # No token at all: nothing is asked of Tuff.
-    tuff = FakeTuff()
-    async with serve(tuff.app) as tuff_url, serve(botons.app) as botons_url:
-        folder = tmp / "tuff-names-none"
-        folder.mkdir()
-        (folder / "hook-relay.toml").write_text(
-            f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff]\napi = {json.dumps(tuff_url)}\n"
-            f"[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\n")
-        env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
-               "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET, "HOOK_RELAY_TUFF_ROUTINE_URL": botons_url, "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}
-        async with serve(create_app(Settings.load(env))) as url, httpx.AsyncClient(base_url=url) as http:
-            r = await http.post("/tuff/stb-r-pm", json=delivery, headers=good)
-            await asyncio.sleep(0.2)
-            check("tuff names: with no agent's token the wake-up works and Tuff is not asked", r.status_code == 202 and not tuff.calls, str(tuff.calls))
-    try:
-        folder = tmp / "tuff-names-bad"
-        folder.mkdir()
-        (folder / "hook-relay.toml").write_text(f"[tuff]\napi = \"https://usetuff.com/x?y\"\n[tuff.agents]\nstb-r-pm = \"{TUFF_ROUTINE}\"\n")
-        create_app(Settings.load({"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET}))
-        refused = False
-    except ValueError:
-        refused = True
-    check("tuff names: [tuff] api that is no plain address is refused", refused)
-    leaks = [v for v in (PM_TUFF_TOKEN, CLAUDE_TUFF_TOKEN) if v in LOG.text()]
-    check("tuff names: log holds no agent's token", not leaks, ", ".join(leaks))
-
+CLAUDE_ID = "00000002-0000-7000-8000-000000000000"
+CLAUDE_TUFF_TOKEN, CLAUDE_FLEET_TOKEN = "tok-fixture-claude-77e0", "fleet-fixture-claude-2b9d"
+TASK_ID, OTHER_TASK_ID = "0000000a-0000-7000-8000-000000000000", "0000000b-0000-7000-8000-000000000000"
 
 CLAUDE_TOML = """
 [tuff.claude.claude]
 claude = "/opt/fixture/claude"
 mcp_config = "/opt/fixture/mcp.json"
 answer_dir = "/opt/fixture"
-t3 = "/opt/fixture/t3"
-t3_home = "/opt/fixture/t3home"
 model = "fixture-model"
+fleet = "http://127.0.0.1:9/mcp"
 [tuff.claude.claude.projects]
-SIT = "/srv/fixture/site"
-OPS = { folder = "/srv/fixture/ops", base = "trunk" }
+SIT = "site"
+OPS = "ops"
 """
 
 
 class FakePrograms:
-    """Stands in for the programs the relay starts: remembers each call, answers like t3 or claude."""
+    """Stands in for the Claude Code program the relay starts: remembers each call."""
 
     def __init__(self):
         self.calls: list[dict] = []
-        self.fail_t3 = False
-        self.listed: list[dict] = []  # what `t3 thread list` answers
         self.hold: asyncio.Event | None = None  # a claude run waits on this, to look like one at work
 
     async def __call__(self, args, cwd, env, stdin, seconds):
         self.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
-        if args[0].endswith("/t3"):
-            if args[2] == "list":
-                return 0, json.dumps(self.listed)
-            if self.fail_t3:
-                return 1, ""
-            return 0, json.dumps({"threadId": f"mcp:00000000-0000-4000-8000-{len(self.calls):012d}"})
         if self.hold is not None:
             await self.hold.wait()
         return 0, "done"
@@ -2446,16 +1964,79 @@ class FakePrograms:
         return [c for c in self.calls if c["args"][0].endswith("/" + program)]
 
 
-def tuff_delivery(event: str, handle: str | None = "SIT-4", kind: str = "task") -> dict:
+class FakeFleet:
+    """Stands in for the fleet gateway's tools: remembers each call, answers like the gateway."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+        self.fail: set[str] = set()  # tools that fail
+        self.reachable = True
+        self.jobs: dict[str, str] = {}  # requestId -> job id, like the gateway's own idempotency
+
+    async def __call__(self, url, token, tool, arguments):
+        self.calls.append({"url": url, "token": token, "tool": tool, "args": arguments})
+        if tool in self.fail:
+            return None
+        if tool == "work_start":
+            job = self.jobs.setdefault(arguments["requestId"], f"job{len(self.jobs) + 1:04d}x")
+            return {"jobId": job, "state": "queued", "created": True}
+        if tool == "work_continue":
+            return {"jobId": arguments["jobId"], "state": "running"}
+        if tool == "fleet_status":
+            return {"hosts": [{"id": "forge", "reachable": self.reachable}],
+                    "projects": [{"alias": "site", "host": "forge"}, {"alias": "ops", "host": "forge"}]}
+        return {}
+
+    def of(self, tool: str) -> list[dict]:
+        return [c for c in self.calls if c["tool"] == tool]
+
+
+class FakeMagoris:
+    """Magoris's API as far as the relay uses it for Claude: the inbox, marking read, a comment on a task."""
+
+    def __init__(self):
+        self.inbox: list[dict] = []
+        self.read: list[str] = []
+        self.said: list[dict] = []
+        self.agents: set[str] = set()
+        self.app = Starlette(routes=[Route("/api/inbox", self.list_inbox), Route("/api/inbox/read", self.mark, methods=["POST"]),
+                                     Route("/api/tasks/{task}/comments", self.say, methods=["POST"])])
+
+    def ok(self, request: Request) -> bool:
+        self.agents.add(request.headers.get("user-agent", ""))
+        return request.headers.get("authorization") == f"Bearer {CLAUDE_TUFF_TOKEN}"
+
+    async def list_inbox(self, request: Request):
+        if not self.ok(request):
+            return JSONResponse({}, status_code=401)
+        unread = [n for n in self.inbox if n["id"] not in self.read]
+        return JSONResponse({"notifications": unread if request.query_params.get("unread") == "1" else self.inbox})
+
+    async def mark(self, request: Request):
+        if not self.ok(request):
+            return JSONResponse({}, status_code=401)
+        self.read.append((await request.json())["id"])
+        return JSONResponse({"ok": True})
+
+    async def say(self, request: Request):
+        if not self.ok(request):
+            return JSONResponse({}, status_code=401)
+        self.said.append({"task": request.path_params["task"], "body": json.dumps((await request.json())["body"])})
+        return JSONResponse({"id": "c-said"}, status_code=201)
+
+
+def tuff_delivery(event: str, handle: str | None = "SIT-4", kind: str = "task", task_id: str | None = TASK_ID) -> dict:
     data = {"object_type": kind, "title": PAYLOAD_TEXT, "by_name": "Fixture Person", "what": PAYLOAD_TEXT}
-    return {"event": event, "data": data | ({"handle": handle} if handle else {})}
+    return {"event": event, "data": data | ({"handle": handle} if handle else {}) | ({"object_id": task_id} if task_id else {})}
 
 
 async def tuff_claude_checks(tmp: Path):
     before = os.environ.get("HOOK_RELAY_FIXTURE_KEY")
     os.environ["HOOK_RELAY_FIXTURE_KEY"] = "must-not-be-passed-on"
     try:
-        await tuff_claude_checks_with_key(tmp)
+        magoris = FakeMagoris()
+        async with serve(magoris.app) as magoris_url:
+            await tuff_claude_checks_with_key(tmp, magoris, magoris_url)
     finally:
         if before is None:
             os.environ.pop("HOOK_RELAY_FIXTURE_KEY", None)
@@ -2463,17 +2044,19 @@ async def tuff_claude_checks(tmp: Path):
             os.environ["HOOK_RELAY_FIXTURE_KEY"] = before
 
 
-async def tuff_claude_checks_with_key(tmp: Path):
+async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_url: str):
     folder = tmp / "tuff-claude"
     folder.mkdir()
-    (folder / "hook-relay.toml").write_text(f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n" + CLAUDE_TOML)
+    toml = f"[relay]\nstate_dir = {json.dumps(str(folder / 'state'))}\n[tuff]\napi = {json.dumps(magoris_url)}\n" + CLAUDE_TOML
+    (folder / "hook-relay.toml").write_text(toml)
     env = {"HOOK_RELAY_CONFIG": str(folder / "hook-relay.toml"), "HOOK_RELAY_HEALTH_TOKEN": HEALTH_TOKEN,
-           "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET}
+           "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET, "HOOK_RELAY_TUFF_TOKEN_CLAUDE": CLAUDE_TUFF_TOKEN,
+           "HOOK_RELAY_FLEET_TOKEN_CLAUDE": CLAUDE_FLEET_TOKEN}
     good = {"authorization": f"Bearer {TUFF_SECRET}"}
     app = create_app(Settings.load(env))
-    programs = FakePrograms()
+    programs, fleet = FakePrograms(), FakeFleet()
     claude = app.state.relay.tuff_claudes["claude"]
-    claude.run = programs
+    claude.run, claude.fleet = programs, fleet
 
     async def post(body, delivery=None, headers=good):
         return await http.post("/tuff/claude", json=body, headers=headers | ({"x-delivery-id": delivery} if delivery else {}))
@@ -2483,30 +2066,33 @@ async def tuff_claude_checks_with_key(tmp: Path):
         check("tuff claude: health lists the agent, configured with no Botons address", h.get("configured") is True and h.get("claude") == ["claude"],
               json.dumps(h))
         r = await post(tuff_delivery("agent.mentioned"), headers={"authorization": "Bearer nope"})
-        check("tuff claude: a wrong key answers 401 and starts nothing", r.status_code == 401 and not programs.calls, str(r.status_code))
+        check("tuff claude: a wrong key answers 401 and starts nothing", r.status_code == 401 and not programs.calls and not fleet.calls,
+              str(r.status_code))
 
-        # A mention: one background run, with Tuff's tools and read-only tools, and nothing of the delivery.
-        r = await post(tuff_delivery("agent.mentioned"), "d-1")
+        # A mention: one background run, with Magoris's tools and web search only, and nothing of the delivery.
+        r = await post(tuff_delivery("agent.mentioned", "NEW-1"), "d-1")
         await until(lambda: len(programs.of("claude")) == 1)
         run = programs.of("claude")[0] if programs.of("claude") else {"args": [], "env": {}}
         args = run["args"]
-        check("tuff claude: a mention answers 202 and starts one background run, no T3 Code thread",
-              r.status_code == 202 and r.json() == {"status": "answering"} and len(programs.of("claude")) == 1 and not programs.of("t3"), r.text)
-        check("tuff claude: the run has only Tuff's server and tools that change nothing",
+        check("tuff claude: a mention answers 202 and starts one background run, no worker",
+              r.status_code == 202 and r.json() == {"status": "answering"} and len(programs.of("claude")) == 1 and not fleet.calls, r.text)
+        check("tuff claude: the run has only Magoris's server and web search: it reads and changes nothing on the machine",
               "--strict-mcp-config" in args and args[args.index("--mcp-config") + 1] == "/opt/fixture/mcp.json"
-              and args[args.index("--tools") + 1] == "Read,Grep,Glob,WebSearch,WebFetch"
+              and args[args.index("--tools") + 1] == "WebSearch,WebFetch"
               and args[args.index("--allowedTools") + 1] == "mcp__tuff-agent" and args[args.index("--model") + 1] == "fixture-model", str(args[3:]))
         check("tuff claude: the run gets fixed words, nothing people wrote, and none of the relay's keys",
               PAYLOAD_TEXT not in json.dumps(args) and "my_mentions" in args[2] and run["cwd"] == "/opt/fixture"
               and not [k for k in run["env"] if k.startswith("HOOK_RELAY_")], str([k for k in run["env"] if k.startswith("HOOK_RELAY_")]))
-        r = await post(tuff_delivery("agent.mentioned"), "d-1")
+        check("tuff claude: the run is told it sees no files and that a worker can",
+              "cannot see any files" in args[2] and "worker" in args[2])
+        r = await post(tuff_delivery("agent.mentioned", "NEW-1"), "d-1")
         check("tuff claude: the same delivery again starts nothing", r.json() == {"status": "seen"} and len(programs.of("claude")) == 1, r.text)
 
         # Mentions while a run is at work: one more run after it, however many arrive.
         programs.hold = asyncio.Event()
-        await post(tuff_delivery("agent.mentioned"), "d-2")
+        await post(tuff_delivery("agent.mentioned", "NEW-1"), "d-2")
         await until(lambda: len(programs.of("claude")) == 2)
-        answers = [await post(tuff_delivery("agent.mentioned"), f"d-busy-{i}") for i in range(3)]
+        answers = [await post(tuff_delivery("agent.mentioned", "NEW-1"), f"d-busy-{i}") for i in range(3)]
         check("tuff claude: mentions during a run wait for it", all(a.json() == {"status": "answer waits"} for a in answers)
               and len(programs.of("claude")) == 2, str([a.text for a in answers]))
         programs.hold.set()
@@ -2518,101 +2104,105 @@ async def tuff_claude_checks_with_key(tmp: Path):
         # A background run that fails is tried once more, and only once.
         claude.retry_seconds = 0.01
         count = len(programs.of("claude"))
-        real = programs.__call__
 
         async def claude_fails(args, cwd, env, stdin, seconds):
-            await real(args, cwd, env, stdin, seconds)
-            return (1, "") if args[0].endswith("/claude") else (0, "{}")
+            await programs(args, cwd, env, stdin, seconds)
+            return 1, ""
 
         claude.run = claude_fails
-        await post(tuff_delivery("agent.mentioned"), "d-fail")
+        await post(tuff_delivery("agent.mentioned", "NEW-1"), "d-fail")
         await until(lambda: len(programs.of("claude")) == count + 2)
         await asyncio.sleep(0.2)
         claude.run = programs
         check("tuff claude: a background run that fails is tried once more, and only once",
               len(programs.of("claude")) == count + 2 and not claude.answering, str(len(programs.of("claude")) - count))
 
-        # An assignment: a T3 Code worker in a new worktree of the project's folder, pointed at the task.
+        # An assignment: a job through the fleet gateway, in the project's alias, pointed at the task.
+        magoris.inbox = [{"id": "n-1", "reason": "mentioned", "object_type": "task", "object_id": TASK_ID},
+                         {"id": "n-2", "reason": "assigned", "object_type": "task", "object_id": TASK_ID},
+                         {"id": "n-3", "reason": "mentioned", "object_type": "task", "object_id": OTHER_TASK_ID},
+                         {"id": "n-4", "reason": "subscribed", "object_type": "task", "object_id": TASK_ID}]
         r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-3")
-        start = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]
-        args = start["args"]
-        check("tuff claude: an assignment starts a worker", r.status_code == 202 and r.json() == {"status": "worker started"}, r.text)
-        check("tuff claude: the worker runs in a new worktree of the project's folder, titled with the handle",
-              args[1:5] == ["thread", "start", "/srv/fixture/site", "-"] and args[args.index("--worktree") + 1] == "main"
-              and args[args.index("--title") + 1] == "SIT-4", str(args))
+        start = fleet.of("work_start")[-1] if fleet.of("work_start") else {"args": {}, "token": None, "url": None}
+        check("tuff claude: an assignment starts a worker through the gateway", r.status_code == 202 and r.json() == {"status": "worker started"}
+              and claude.workers.get("SIT-4") == "job0001x", r.text)
+        check("tuff claude: the job goes to the project's alias, titled with the handle, with the agent's own gateway token",
+              start["args"].get("project") == "site" and start["args"].get("title") == "SIT-4" and start["token"] == CLAUDE_FLEET_TOKEN
+              and start["url"] == "http://127.0.0.1:9/mcp", json.dumps(start["args"].get("project")))
         check("tuff claude: the worker is told the handle and nothing people wrote",
-              "SIT-4" in start["stdin"] and PAYLOAD_TEXT not in start["stdin"] and start["env"].get("T3CODE_HOME") == "/opt/fixture/t3home"
-              and not [k for k in start["env"] if k.startswith("HOOK_RELAY_")])
+              "SIT-4" in start["args"].get("task", "") and PAYLOAD_TEXT not in json.dumps(start["args"]))
+        await until(lambda: sorted(magoris.read) == ["n-1", "n-2"])
+        check("tuff claude: after the hand-over the agent's mentions of that task are marked read, and nothing else",
+              sorted(magoris.read) == ["n-1", "n-2"] and magoris.agents == {"hook-relay"}, str(magoris.read))
+        await until(lambda: len(fleet.of("fleet_status")) == 1)
+        check("tuff claude: with the machine answering, nothing is said on the task", not magoris.said)
         await post(tuff_delivery("agent.assigned", "OPS-1"), "d-4")
-        args = [c for c in programs.of("t3") if c["args"][2] == "start"][-1]["args"]
-        check("tuff claude: a project's own base branch is used", args[3] == "/srv/fixture/ops" and args[args.index("--worktree") + 1] == "trunk", str(args))
+        check("tuff claude: each project key has its own alias", fleet.of("work_start")[-1]["args"].get("project") == "ops")
+
+        # Magoris trying a delivery again: the gateway's requestId is the same, so no second job.
+        ids = {c["args"]["requestId"] for c in fleet.of("work_start")}
+        check("tuff claude: each delivery has its own requestId at the gateway", len(ids) == 2, str(ids))
 
         # Anything later on a task that has a worker goes to that worker.
-        threads = len(programs.of("t3"))
-        runs = len(programs.of("claude"))
+        runs, starts = len(programs.of("claude")), len(fleet.of("work_start"))
+        magoris.inbox.append({"id": "n-5", "reason": "mentioned", "object_type": "task", "object_id": TASK_ID})
         r = await post(tuff_delivery("agent.mentioned", "SIT-4"), "d-5")
-        args = programs.of("t3")[-1]["args"]
+        told = fleet.of("work_continue")[-1] if fleet.of("work_continue") else {"args": {}}
         check("tuff claude: a mention on a task with a worker is sent to that worker, not answered apart",
-              r.json() == {"status": "worker told"} and args[1:3] == ["thread", "send"] and args[3] == claude.workers["SIT-4"]
-              and len(programs.of("t3")) == threads + 1 and len(programs.of("claude")) == runs, r.text)
+              r.json() == {"status": "worker told"} and told["args"].get("jobId") == "job0001x" and "SIT-4" in told["args"].get("message", "")
+              and len(programs.of("claude")) == runs and len(fleet.of("work_start")) == starts, r.text)
+        await until(lambda: "n-5" in magoris.read)
+        check("tuff claude: the new mention is marked read too, so the next one reaches the worker", "n-5" in magoris.read)
         r = await post(tuff_delivery("agent.assigned", "SIT-4"), "d-6")
         check("tuff claude: a second assignment of the same task starts no second worker",
-              r.json() == {"status": "worker told"} and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == 2, r.text)
+              r.json() == {"status": "worker told"} and len(fleet.of("work_start")) == starts, r.text)
 
-        # A start whose answer got lost left a thread behind: Tuff's next try adopts it and starts no second worker.
-        lost = "mcp:00000000-0000-4000-8000-00000000abcd"
-        programs.listed = [{"threadId": "mcp:00000000-0000-4000-8000-00000000aaaa", "title": "SIT-8", "createdAt": "2026-01-01T00:00:00Z"},
-                           {"threadId": lost, "title": "SIT-8", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")},
-                           {"threadId": "mcp:00000000-0000-4000-8000-00000000bbbb", "title": "Something else", "createdAt": "x"}]
-        starts = len([c for c in programs.of("t3") if c["args"][2] == "start"])
-        r = await post(tuff_delivery("agent.assigned", "SIT-8"), "d-lost")
-        programs.listed = []
-        brief = programs.of("t3")[-1]
-        check("tuff claude: an adopted thread is given the brief, in case its start was cut off before it",
-              brief["args"][1:4] == ["thread", "send", lost] and "Do the task SIT-8" in brief["stdin"], str(brief["args"]))
-        check("tuff claude: a young thread already titled with the task is adopted, an old one is not",
-              r.json() == {"status": "worker started"} and claude.workers.get("SIT-8") == lost
-              and len([c for c in programs.of("t3") if c["args"][2] == "start"]) == starts, r.text)
+        # No machine answers: the job is queued, and the relay says so on the task, once per job.
+        await until(lambda: len(fleet.of("fleet_status")) == len(fleet.of("work_start")) + len(fleet.of("work_continue")))
+        fleet.reachable = False
+        statuses = len(fleet.of("fleet_status"))
+        r = await post(tuff_delivery("agent.assigned", "SIT-9", task_id=OTHER_TASK_ID), "d-off")
+        await until(lambda: len(magoris.said) == 1)
+        said = magoris.said[0] if magoris.said else {"task": None, "body": ""}
+        check("tuff claude: with no machine online the job still starts, queued, and the task is told so",
+              r.json() == {"status": "worker started"} and said["task"] == OTHER_TASK_ID and "No coding machine is online" in said["body"], r.text)
+        await post(tuff_delivery("agent.mentioned", "SIT-9", task_id=OTHER_TASK_ID), "d-off-2")
+        await until(lambda: len(fleet.of("fleet_status")) == statuses + 2)
+        await asyncio.sleep(0.05)
+        check("tuff claude: it is said once per job, not on every mention", len(magoris.said) == 1, str(len(magoris.said)))
+        check("tuff claude: a queued job is logged", log_has("worker queued source=tuff", "task=SIT-9"))
+        fleet.reachable = True
 
-        # No folder for the project: a background run says so on the task. A mention in a room: a background answer.
+        # No project for the key: a background run says so on the task. A mention in a room: a background answer.
+        runs = len(programs.of("claude"))
         r = await post(tuff_delivery("agent.assigned", "NEW-9"), "d-7")
         await until(lambda: len(programs.of("claude")) == runs + 1)
-        check("tuff claude: an assignment in a project with no folder starts a run that says so",
+        check("tuff claude: an assignment in a project with no coding project starts a run that says so",
               r.json() == {"status": "answering"} and "NEW-9" in programs.of("claude")[-1]["args"][2]
-              and "no code" in programs.of("claude")[-1]["args"][2], r.text)
-        r = await post(tuff_delivery("agent.mentioned", None, "conversation"), "d-8")
+              and "no coding" in programs.of("claude")[-1]["args"][2], r.text)
+        r = await post(tuff_delivery("agent.mentioned", None, "conversation", None), "d-8")
         await until(lambda: len(programs.of("claude")) == runs + 2)
         check("tuff claude: a mention in a room is answered in the background", r.status_code == 202 and len(programs.of("claude")) == runs + 2, r.text)
         r = await post(tuff_delivery("agent.assigned", "SIT-5; rm -rf"), "d-9")
         await asyncio.sleep(0.1)
-        check("tuff claude: a handle that is no handle never reaches a program",
-              r.status_code == 202 and "rm -rf" not in json.dumps([c["args"] for c in programs.calls]) + json.dumps([c["stdin"] for c in programs.calls]))
+        check("tuff claude: a handle that is no handle never reaches a program or the gateway",
+              r.status_code == 202 and "rm -rf" not in json.dumps([c["args"] for c in programs.calls]) + json.dumps([c["args"] for c in fleet.calls]))
 
-        # T3 Code failing: 502, the delivery is not noted, and Tuff's next try starts the worker.
-        programs.fail_t3 = True
+        # The gateway failing: 502, the delivery is not noted, and Magoris's next try starts the worker.
+        fleet.fail = {"work_start"}
         r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
-        check("tuff claude: T3 Code failing answers 502", r.status_code == 502 and "SIT-7" not in claude.workers, r.text)
-        programs.fail_t3 = False
+        check("tuff claude: the gateway failing answers 502", r.status_code == 502 and "SIT-7" not in claude.workers, r.text)
+        fleet.fail = set()
         r = await post(tuff_delivery("agent.assigned", "SIT-7"), "d-10")
         check("tuff claude: the same delivery tried again starts the worker", r.json() == {"status": "worker started"} and "SIT-7" in claude.workers, r.text)
 
-        # A worker whose thread no longer takes messages is replaced by a new one.
+        # A job that no longer takes messages (it ended) is replaced by a new one.
         old = claude.workers["SIT-7"]
-        real_call = programs.__call__
-
-        async def send_fails(args, cwd, env, stdin, seconds):
-            if args[2] == "send":
-                programs.calls.append({"args": args, "cwd": cwd, "env": env, "stdin": stdin})
-                return 1, ""
-            return await real_call(args, cwd, env, stdin, seconds)
-
-        programs.listed = [{"threadId": old, "title": "SIT-7", "createdAt": datetime.now(UTC).isoformat().replace("+00:00", "Z")}]
-        claude.run = send_fails
+        fleet.fail = {"work_continue"}
         r = await post(tuff_delivery("agent.mentioned", "SIT-7"), "d-11")
-        claude.run = programs
-        programs.listed = []
-        check("tuff claude: a worker that cannot be told is replaced by a new one, never by itself",
-              r.json() == {"status": "worker started"} and claude.workers["SIT-7"] != old, r.text)
+        fleet.fail = set()
+        check("tuff claude: a worker that cannot be told is replaced by a new one",
+              r.json() == {"status": "worker started"} and claude.workers["SIT-7"] not in (old, None), r.text)
 
     state = json.loads((folder / "state" / "tuff-claude.json").read_text())
     check("tuff claude: the workers and seen deliveries are kept in a file only the owner reads",
@@ -2624,10 +2214,18 @@ async def tuff_claude_checks_with_key(tmp: Path):
     empty = create_app(Settings.load(env)).state.relay.tuff_claudes["claude"]
     check("tuff claude: a state file that cannot be read starts empty, not broken", empty.workers == {} and empty.seen == [])
 
+    # Without the gateway token an assignment fails (502), so Magoris tries again once it is set.
+    bare = create_app(Settings.load({k: v for k, v in env.items() if k != "HOOK_RELAY_FLEET_TOKEN_CLAUDE"}))
+    async with serve(bare) as url, httpx.AsyncClient(base_url=url) as http:
+        r = await http.post("/tuff/claude", json=tuff_delivery("agent.assigned", "OPS-2"), headers=good | {"x-delivery-id": "d-bare"})
+        check("tuff claude: without the gateway token an assignment answers 502", r.status_code == 502, r.text)
+
     for label, toml in (("no claude path", CLAUDE_TOML.replace('claude = "/opt/fixture/claude"\n', "")),
                         ("a project key in small letters", CLAUDE_TOML.replace("SIT =", "sit =")),
-                        ("a relative folder", CLAUDE_TOML.replace('"/srv/fixture/site"', '"site"')),
-                        ("the same name as a Botons agent", CLAUDE_TOML + '[tuff.agents]\nclaude = "rt_fixture01"\n')):
+                        ("a project that is no alias", CLAUDE_TOML.replace('"site"', '"/srv/site"')),
+                        ("a gateway address that is no address", CLAUDE_TOML.replace('"http://127.0.0.1:9/mcp"', '"nope"')),
+                        ("the same name as a Botons agent", CLAUDE_TOML + '[tuff.agents]\nclaude = "rt_fixture01"\n'),
+                        ("[tuff] api that is no plain address", '[tuff]\napi = "https://example.org/x?y"\n' + CLAUDE_TOML)):
         bad = tmp / f"tuff-claude-bad-{abs(hash(label))}.toml"
         bad.write_text(toml)
         try:
@@ -2636,12 +2234,27 @@ async def tuff_claude_checks_with_key(tmp: Path):
         except ValueError:
             refused = True
         check(f"tuff claude: settings with {label} are refused", refused)
+    server_toml = tmp / "server-hook-relay.toml"  # the server's settings, with a state folder of the checks' own
+    server_toml.write_text((HERE / "server" / "hook-relay.toml").read_text()
+                           .replace('"/var/lib/hook-relay/state"', json.dumps(str(tmp / "server-state"))))
+    try:
+        server = create_app(Settings.load({"HOOK_RELAY_CONFIG": str(server_toml), "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET,
+                                           "HOOK_RELAY_TUFF_ROUTINE_URL": "http://127.0.0.1:9", "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}))
+        relay = server.state.relay
+        ok = sorted(relay.tuff_claudes) == ["claude"] and relay.tuff_claudes["claude"].settings["projects"] == {"STB": "stb-r", "OS": "ai-business-os"}
+    except (OSError, ValueError) as error:
+        ok = False
+        print("      ", type(error).__name__, error)
+    check("server/hook-relay.toml is settings the relay takes, with Claude's two projects", ok)
     text = LOG.text()
-    check("tuff claude: the log names the task and the thread, never what people wrote",
-          log_has("worker started source=tuff", "task=SIT-4") and PAYLOAD_TEXT not in text and TUFF_SECRET not in text)
+    check("tuff claude: the log names the task and the job, never what people wrote",
+          log_has("worker started source=tuff", "task=SIT-4", "job=job0001x") and PAYLOAD_TEXT not in text and TUFF_SECRET not in text)
+    leaks = [v for v in (CLAUDE_TUFF_TOKEN, CLAUDE_FLEET_TOKEN) if v in text]
+    check("tuff claude: log holds neither of the agent's tokens", not leaks, ", ".join(leaks))
     readme = (HERE / "README.md").read_text()
-    missing = [n for n in ("[tuff.claude", "POST /tuff/<agent>", "mcp_config") if n not in readme]
-    check("README describes Claude as a Tuff agent", not missing, ", ".join(missing))
+    missing = [n for n in ("[tuff.claude", "POST /tuff/<agent>", "mcp_config", "HOOK_RELAY_FLEET_TOKEN_<NAME>", "fleet_status")
+               if n not in readme]
+    check("README describes Claude as an agent in Magoris", not missing, ", ".join(missing))
 
 
 def changed_files() -> list[str] | None:

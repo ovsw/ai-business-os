@@ -2,7 +2,7 @@
 
 Takes events from Ovi's channels, keeps the ones that matter, and forwards each to Lois's routine for that source in Grok Bot. Spec: [#19](https://github.com/ovsw/ai-business-os/issues/19), section "Hook relay: decisions every relay ticket follows". This folder has the skeleton (#29): the generic test endpoint, forwarding, the log and the health endpoint; the Basecamp source (#30); the Gmail and Telegram sources (#31); the signed sources GitHub, Vercel and Stripe (#32); and the Calendar source (#33). Each source is one module.
 
-Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path of the Tailscale Funnel on forge, which strips the path prefix, so the app serves from `/`.
+Listens on `127.0.0.1:8767`. Two copies of the same code run: on forge, reached from the internet under `/hooks` of the Tailscale Funnel on forge (`https://forge.skate-themis.ts.net/hooks`), for every source but Magoris; and on the Magoris server, reached at `https://hooks.magoris.com/hooks/tuff/*`, for the Magoris source only ([On the server](#on-the-server)). Both strip the `/hooks` prefix, so the app serves from `/`.
 
 ## What it does
 
@@ -21,12 +21,12 @@ Listens on `127.0.0.1:8767`. Later it is reached from the internet under a path 
 - **`GET /health`** with `Authorization: Bearer <HOOK_RELAY_HEALTH_TOKEN>` returns JSON: per source its routine, whether it is configured, `last_received` and `last_forwarded`; `waiting`, the events not yet forwarded or lost; and `lost`, the lost list. Without the right token it answers 401. Lois's Daily catch-up reads it.
 - **Gmail** (`sources/gmail.py`, routine `GMAIL`): see [Gmail](#gmail).
 - **Telegram** (`sources/telegram.py`, routine `TELEGRAM`): see [Telegram](#telegram).
-- **Tuff** (`sources/tuff.py`): see [Tuff](#tuff). The one source that does not use the forwarder.
+- **Tuff / Magoris** (`sources/tuff.py`): see [Tuff (Magoris)](#tuff-magoris). The one source that does not use the forwarder; it runs on the Magoris server, not on forge.
 - **Not configured:** a source whose routine URL or key, or its own secret, is missing still starts; its events are dropped with the reason `not configured` and health shows `configured: false`.
 
 ## Secrets
 
-In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
+On forge in `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process. The Magoris source's secrets are on the server ([On the server](#on-the-server)).
 
 | Name | What |
 | --- | --- |
@@ -54,9 +54,9 @@ In `~/.config/ovs/secrets.env`; `run.sh` passes only these to the process.
 | `HOOK_RELAY_VERCEL_ROUTINE_URL`, `HOOK_RELAY_VERCEL_ROUTINE_KEY` | Lois's routine `VERCEL`. |
 | `HOOK_RELAY_STRIPE_SECRET` | Signing secret (`whsec_…`) of the Stripe webhook endpoint; signs `POST /stripe`. |
 | `HOOK_RELAY_STRIPE_ROUTINE_URL`, `HOOK_RELAY_STRIPE_ROUTINE_KEY` | Lois's routine `STRIPE`. |
-| `HOOK_RELAY_TUFF_SECRET` | The key Tuff sends on `POST /tuff/<agent>`: each agent's "Authorization header" in Tuff is `Bearer ` and this value. |
-| `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (since #83 Botons runs on the Magoris server: `https://magoris.skate-themis.ts.net:4443`, over the tailnet; see `services/botons-server/README.md`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only here. |
-| `HOOK_RELAY_TUFF_TOKEN_<NAME>` | Optional, one per agent: that agent's own Tuff token, with the agent's name in capitals and dashes as underscores (`HOOK_RELAY_TUFF_TOKEN_STB_R_PM`). With it, the relay turns the `@<id>` the agent writes in task comments into a mention by name. `run.sh` passes every line with this prefix. |
+| `HOOK_RELAY_TUFF_SECRET` | The key Magoris sends on `POST /tuff/<agent>`: each agent's "Authorization header" in Magoris is `Bearer ` and this value. On the server only. |
+| `HOOK_RELAY_TUFF_ROUTINE_URL`, `HOOK_RELAY_TUFF_ROUTINE_KEY` | Not a Lois routine: the address of Botons' API (Botons and this source both run on the Magoris server since #83/#84, so `http://127.0.0.1:7777`; see `services/botons-server/README.md`) and the token of a device paired with Botons. The token can do everything the owner can, so it lives only in the server relay's secrets. |
+| `HOOK_RELAY_TUFF_TOKEN_<NAME>`, `HOOK_RELAY_FLEET_TOKEN_<NAME>` | Only for Claude as an agent the relay runs, on the server: see [Claude as an agent in Magoris](#claude-as-an-agent-in-magoris). |
 
 Each later source adds `HOOK_RELAY_<SOURCE>_ROUTINE_URL` and `HOOK_RELAY_<SOURCE>_ROUTINE_KEY`, plus its own verification secret, to this table and to `run.sh`.
 
@@ -145,57 +145,86 @@ Google's push only says the calendar changed, never that time passed, so the rel
 - **Channel renewal:** at start and every `renew_seconds`, a new channel (`events.watch` to `public_base_url` + `/calendar/<segment>`, with the token), then the old one is stopped. A failed renewal is retried every minute instead of waiting a full `renew_seconds`. Without `public_base_url` nothing is renewed and health says why. Health shows `watch` ("active", "expired", "renewal failed", "not renewed yet", or "not switched on"), `watch_expires`, `upcoming` (client meetings still ahead) and `last_sync`.
 - Every Google call goes through `call_google()` and the time through `now()`; `check.py` replaces both (canned answers, a clock it moves).
 
-## Tuff
+## Tuff (Magoris)
 
-`POST /tuff/<agent>` is the address Tuff calls to wake an agent connected as a webhook, the moment it is given a task or mentioned. The relay starts that agent's routine in Botons (`POST <HOOK_RELAY_TUFF_ROUTINE_URL>/api/routines/<id>/run`, a manual run) and answers Tuff at once: no queue, no gap, no nine-field event.
+`POST /tuff/<agent>` is the address Magoris calls to wake an agent connected as a webhook, the moment it is given a task or mentioned. (Magoris is our fork of Tuff; the source, its route and its key names kept Tuff's name on purpose.) Since 2026-11-24 (#84) this source runs **only on the Magoris server**, see [On the server](#on-the-server); the relay on forge has no `[tuff]` table and answers 401 there. The relay starts that agent's routine in Botons (`POST <HOOK_RELAY_TUFF_ROUTINE_URL>/api/routines/<id>/run`, a manual run) and answers Magoris at once: no queue, no gap, no nine-field event.
 
-- **Why not Botons' own webhook:** a run Botons starts from a webhook gets no connectors, so the agent could not reach Tuff. A manual run keeps them.
-- **Nothing is passed on:** the run gets no payload. The agent reads its mentions and tasks from Tuff itself, so a replayed delivery can at most start one more look.
-- **Proof of the caller:** the `Authorization` header holds `HOOK_RELAY_TUFF_SECRET`, with or without `Bearer ` in front (Tuff sends the field as typed). A wrong key is logged with its shape (`wrong key (without Bearer, other length)`), never its value. Tuff's own signature is not checked.
+- **Why not Botons' own webhook:** a run Botons starts from a webhook gets no connectors, so the agent could not reach Magoris. A manual run keeps them.
+- **Nothing is passed on:** the run gets no payload. The agent reads its mentions and tasks from Magoris itself, so a replayed delivery can at most start one more look.
+- **Proof of the caller:** the `Authorization` header holds `HOOK_RELAY_TUFF_SECRET`, with or without `Bearer ` in front (Magoris sends the field as typed). A wrong key is logged with its shape (`wrong key (without Bearer, other length)`), never its value. Magoris's own signature is not checked.
 - **Bursts:** before starting a run the relay reads the routine's runs from Botons. One still queued: the wake-up is skipped, since that run will read everything that arrived. One running: one more is queued behind it. So an agent has at most one run going and one waiting. If the runs cannot be read, the run is started anyway.
-- **Our workspace only:** since the move to Magoris (2026-11-24, #79) Tuff and Magoris call the same route with the same key. A delivery names the agent it wakes (`data.agent_id`), and that id differs between the two. For an agent in `[tuff.ids]`, a delivery naming any other id (or none) is logged as `dropped source=tuff … reason=other workspace agent=<name>`, answered 200 so it is not sent again, and wakes nobody.
-- **Answers:** 202 when Botons took the run or one was already waiting, 200 for a delivery from another workspace, 401 for a missing or wrong key, 404 for an agent not listed, 502 when Botons refused or could not be reached (Tuff then tries again).
+- **Our workspace only:** Tuff still calls the same route with the same key. A delivery names the agent it wakes (`data.agent_id`), and that id differs between the two. For an agent in `[tuff.ids]`, a delivery naming any other id (or none) is logged as `dropped source=tuff … reason=other workspace agent=<name>`, answered 200 so it is not sent again, and wakes nobody.
+- **Answers:** 202 when Botons took the run or one was already waiting, 200 for a delivery from another workspace, 401 for a missing or wrong key, 404 for an agent not listed, 502 when Botons refused or could not be reached (Magoris then tries again).
 - **Log:** `woke source=tuff agent=…`, `skipped … reason=a run is already waiting` or `wake failed … status=…`; never a key.
-- **Mentions by name:** Tuff's tools for agents take text only, so an agent mentions someone as `@<id>`, and Tuff shows people that bare id. For each agent whose Tuff token is in `HOOK_RELAY_TUFF_TOKEN_<NAME>`, the relay rewrites that agent's task comments through Tuff's API: same words, the id replaced by a real mention with the name. It does so on each delivery about a task, again when the woken agent's run ends, and once a minute for every task Tuff's activity shows a new comment on (Tuff sends no delivery when it holds a wake-up back or when the one mentioned is a person). Tuff wakes nobody again for the edit and marks the comment as edited. Not touched: comments of agents with no token here (Tuff lets nobody edit another's comment), ids inside code, questions with choices, and anything outside task comments. Log: `names fixed source=tuff task=… comments=…`. `[tuff] api` sets Tuff's address (`https://usetuff.com` unless set).
-- **Wake-ups Tuff holds back:** Tuff stops waking agents after a few hand-overs between agents in a row, until a person does something. The relay reads the same activity, and for each task an agent gave another agent, or comment in which one mentions another, it waits a few seconds for Tuff's delivery and, if none came, wakes that agent itself (`wake-up made source=tuff agent=… task=…`). Tuff makes no notification for such a wake-up, so the agent finds nothing in `my_mentions`: a Botons agent must look at its open tasks' new comments (the project's document for agents says so), and an agent the relay runs is told the task's handle. The relay's own limit is `[tuff] handovers` (20 unless set) hand-overs between agents on one task with no person's activity in between; then it stops, says so once in a comment on the task, and starts counting again after any activity by a person. Only for agents whose `HOOK_RELAY_TUFF_TOKEN_<NAME>` is set.
+- **Removed (#84), because Magoris does both itself:** rewriting an agent's `@<id>` into a mention by name (Magoris stores an agent's `@id` and `@Name`, and a name a person types out, as a mention with the name, ovsw/magoris a26059e and fa48072), and the wake-ups Tuff held back after three hand-overs between agents (Magoris runs with `AGENT_CHAIN_MOST=20`, the relay's old limit, and stops with a question to the people). Agents' `HOOK_RELAY_TUFF_TOKEN_<NAME>` is now only Claude's, below.
 
 | Setting | What |
 | --- | --- |
 | `[tuff.agents]` | One line per agent: the name in the URL and the Botons routine's id, `stb-r-pm = "rt_…"`. A name is lower-case letters, digits and dashes. Anything else stops the relay from starting. |
 | `[tuff.ids]` | Optional, one line per agent (Botons or Claude): the name in the URL and the agent's id in our workspace, `stb-r-pm = "01a2…"` (a lower-case uuid, from `/api/people`). Deliveries for that agent naming another id are dropped (see "Our workspace only"). An agent not listed is not checked. |
-| `[tuff] api` | The address of the workspace's API that the relay reads and writes for names and wake-ups (`https://usetuff.com` unless set; `https://app.magoris.com` since #79). |
+| `[tuff] api` | Magoris's address (`https://app.magoris.com`), where Claude's own token is used. |
 
-Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Tuff the agent's Webhook URL `<public_base_url>/tuff/<name>` with the same Authorization header.
+Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Magoris the agent's Webhook URL `https://hooks.magoris.com/hooks/tuff/<name>` with the same Authorization header.
 
-### Claude as a Tuff agent
+### Claude as an agent in Magoris
 
-A second kind of agent on the same route, `POST /tuff/<agent>`: one that has no Boton and that the relay runs itself (`sources/tuff_claude.py`). It lets Ovi work with Claude straight from Tuff, without a PM in between.
+A second kind of agent on the same route, `POST /tuff/<agent>`: one that has no Boton and that the relay runs itself (`sources/tuff_claude.py`). It lets Ovi work with Claude straight from Magoris, without a PM in between.
 
-| What Tuff says | What the relay does |
+| What Magoris says | What the relay does |
 | --- | --- |
-| The agent was **mentioned** (a question, an opinion) | One Claude Code run in the background: it reads its mentions, answers each in a comment, and ends. No T3 Code thread. It has Tuff's tools and `Read`, `Grep`, `Glob`, `WebSearch`, `WebFetch`: it can change nothing on forge. |
-| The agent was **assigned** a task whose project has a folder | A T3 Code worker thread in a new git worktree of that folder, told to read the task and do it. |
-| Anything on a task that already has a worker | A message to that worker, so it keeps its context. |
-| It was assigned a task whose project has no folder | A background run that says so on the task. |
+| The agent was **mentioned** (a question, an opinion) | One Claude Code run in the background, on the server: it reads its mentions, answers each in a comment, marks each read, and ends. It has Magoris's tools and `WebSearch`, `WebFetch` only: it sees no files or code (they are on the coding machines) and changes nothing. Its words say so, and that assigning the task to Claude hands it to a worker that can read the code. |
+| The agent was **assigned** a task whose project has a coding project | A job through the fleet gateway (`work_start`, the project's alias, title the task's handle), told to read the task and do it. It runs as a T3 Code thread on a coding machine (forge), in a new worktree on branch `fleet/<job id>`. |
+| Anything on a task that already has a worker | A message to that job (`work_continue`), so it keeps its context. |
+| It was assigned a task whose project has no coding project | A background run that says so on the task. |
 
-- **Nothing people wrote is passed on.** A run or a worker gets fixed words and, for a worker, the task's handle (checked: capitals, digits, one dash). They read the rest from Tuff themselves.
+- **After each hand-over to a worker** the relay, with the agent's own Magoris token: marks the agent's unread `mentioned` and `assigned` notes of that task read (Magoris tells nobody again about a task while they have an unread mention of it, and a worker does not read the inbox, so the next mention would reach nobody); then asks the gateway's `fleet_status` whether the job's machine answers. If not, the gateway has queued the job without a word, so the relay comments on the task, once per job, that no coding machine is online and the job starts by itself when one is back (`worker queued` in the log).
+- **Nothing people wrote is passed on.** A run or a worker gets fixed words and, for a worker, the task's handle (checked: capitals, digits, one dash). They read the rest from Magoris themselves.
 - **A background run that fails** is tried once more after a minute.
 - **One background run at a time.** A run reads every open mention, so mentions that arrive during one cost one more run after it, however many they are.
-- **No second worker after a lost answer:** before starting one, the relay asks T3 Code for a thread already titled with the task's handle and under 15 minutes old, and takes that one.
-- **A delivery is handled once:** Tuff's `x-delivery-id` is remembered. When T3 Code fails the answer is 502 and the delivery is not remembered, so Tuff's next try starts the worker.
+- **A delivery is handled once:** Magoris's `x-delivery-id` is remembered, and it is the gateway's `requestId` (`<agent>.<handle>.<delivery id>`), so a try again after a lost answer gets the same job back, never a second one. When the gateway fails the answer is 502 and the delivery is not remembered, so Magoris's next try starts the worker. A job that no longer takes messages is replaced by a new one.
 - **Started programs get none of the relay's keys** in their environment.
-- **State:** `<state_dir>/tuff-<agent>.json`, the worker thread of each task and the last deliveries seen.
+- **State:** `<state_dir>/tuff-<agent>.json`, the job of each task and the last deliveries seen.
 
 | Setting (`[tuff.claude.<agent>]`) | What |
 | --- | --- |
-| `claude` | The Claude Code program, full path. |
-| `mcp_config` | An MCP settings file holding only Tuff's server, with the agent's token. Mode `0600`. |
-| `answer_dir` | Where a background answer runs. |
-| `t3`, `t3_home` | The T3 Code program, and `T3CODE_HOME` (optional). |
+| `claude` | The Claude Code program, full path (on the server the wrapper that signs it in). |
+| `mcp_config` | An MCP settings file holding only Magoris's server (named `tuff-agent`), with the agent's token. Mode `0400`/`0600`. |
+| `answer_dir` | Where a background answer runs (an empty folder). |
 | `model` | Model for background answers (optional). |
-| `projects` | Tuff project key = the project's folder, or `{ folder = "…", base = "…" }` for a base branch other than `main`. |
+| `fleet` | The fleet gateway's MCP address (`http://127.0.0.1:3790/mcp` unless set). |
+| `projects` | Magoris project key = the gateway's project alias (`STB = "stb-r"`). |
 
-A name may be in `[tuff.agents]` or in `[tuff.claude]`, not both. In Tuff the agent is of type Webhook, with the URL `<public_base_url>/tuff/<agent>` and the same Authorization header as the others.
+| Secret | What |
+| --- | --- |
+| `HOOK_RELAY_FLEET_TOKEN_<NAME>` | The agent's bot token at the fleet gateway (client `claude`). Without it an assignment answers 502. |
+| `HOOK_RELAY_TUFF_TOKEN_<NAME>` | The agent's own Magoris token, for marking its mentions read and saying a job is queued. |
+
+A name may be in `[tuff.agents]` or in `[tuff.claude]`, not both. In Magoris the agent is of type Webhook, with the URL `https://hooks.magoris.com/hooks/tuff/<agent>` and the same Authorization header as the others.
+
+## On the server
+
+Since 2026-11-24 (#84) the Magoris source runs on the Magoris server (`ssh root@159.195.35.169`); the relay on forge keeps every other source (they need forge or must share one queue to Lois, see the PR of #84).
+
+| What | Where |
+| --- | --- |
+| Service | systemd `hook-relay` (`server/hook-relay.service`), user `hook-relay`, `127.0.0.1:8767` |
+| Code | `/srv/hook-relay/releases/<time>-<commit>`, `/srv/hook-relay/current` → the running one; its `.venv` is made by uv from `uv.lock` |
+| Tools | uv in `/srv/hook-relay/uv/<version>/uv`, CPython in `/srv/hook-relay/python` (pinned in `hook-relay-deploy.sh`) |
+| Settings | `/etc/hook-relay/hook-relay.toml` (copy without anything secret: `server/hook-relay.toml`) |
+| Secrets | `/etc/hook-relay/secrets.env` (0600, root): `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_URL` (`http://127.0.0.1:7777`), `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`, `HOOK_RELAY_FLEET_TOKEN_CLAUDE`, `HOOK_RELAY_HEALTH_TOKEN` |
+| Claude Code | Botons' pinned CLI `/srv/botons/claude/bin/claude`, used read-only through `/usr/local/lib/hook-relay/hook-relay-claude`, which adds the server's Claude token from `/etc/hook-relay/claude-oauth-token` (0400, `hook-relay`) |
+| Claude's connector | `/etc/hook-relay/tuff-claude-mcp.json` (0400, `hook-relay`) |
+| State | `/var/lib/hook-relay/state` |
+| Public address | Caddy: `https://hooks.magoris.com/hooks/tuff/*` → `127.0.0.1:8767` (the `/hooks` prefix stripped); everything else there answers 404 |
+
+Deploy or update, from a checkout on forge (copies the code at that commit with `git archive`, never a clone on the server):
+
+```sh
+services/hook-relay/hook-relay-deploy.sh <commit>
+```
+
+It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. By hand: `ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay`. The settings, secrets and Claude files in `/etc/hook-relay` are made once and never overwritten by the script. Logs: `journalctl -u hook-relay`.
+
 
 ## Adding a source
 
