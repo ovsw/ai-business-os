@@ -13,5 +13,5 @@ Keys never go here: they stay in `~/.config/ovs/secrets.env`.
 
 - Gateway setup: `cd telegram-mcp-gateway && uv sync`. New token: `./new-token.sh`. Checks: `.venv/bin/python -I check.py [url]` (31 checks, against the running gateway).
 - Hook relay setup: `cd hook-relay && uv sync`. Checks: `.venv/bin/python -I check.py` (in-process, no network or keys). See `hook-relay/README.md`.
-- Tuff backup: no setup beyond `TUFF_BACKUP_TOKEN`. Checks: `cd tuff-backup && python3 -I check.py` (21 checks, in-process).
+- Tuff backup: no setup beyond `TUFF_BACKUP_TOKEN`. Checks: `cd tuff-backup && python3 -I check.py` (23 checks, in-process).
 - T3 gateway setup: `cd t3-gateway && uv sync`. New token: `./new-token.sh <agent>`. Checks: `.venv/bin/python -I check.py` (31 checks, in-process).
