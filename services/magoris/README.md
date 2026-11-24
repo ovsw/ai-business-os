@@ -33,7 +33,7 @@ The server only takes commits that are on a branch of ovsw/magoris on GitHub. Th
 | Database copies (`BACKUP_DIR`) | `/srv/magoris/data/backups` | `~/.local/share/magoris/backups` |
 | Services | system units, drop-in `release.conf` in `/etc/systemd/system/magoris-*.service.d/` | user units, drop-in in `~/.config/systemd/user/magoris-*.service.d/` |
 
-Each release has a `release.env` with its `GIT_SHA`, which is what `/health` reports, so going back to a release brings its commit with it. Uploads and database copies stay outside the releases, and a deploy never touches them.
+Each release has a `release.env` with its `GIT_SHA`, which is what `/health` reports, so going back to a release brings its commit with it. Uploads and database copies stay outside the releases. A deploy never touches the uploads; of its own database copies (`deploy-*.dump`) it keeps the newest ten.
 
 ## Going back by hand
 

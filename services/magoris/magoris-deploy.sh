@@ -110,6 +110,12 @@ dropin_for() {
   if [[ $1 == magoris-worker ]]; then printf '%s\nTimeoutStopSec=15' "$dropin"; else printf '%s' "$dropin"; fi
 }
 
+# A real deploy holds the lock before it reads what to go back to, so a deploy
+# that just finished cannot leave it a stale "before".
+if [[ $DRY == 0 ]]; then
+  exec 9>"$BASE/.deploy.lock"
+  flock -n 9 || die "another deploy is running"
+fi
 if [[ -L $current ]]; then
   before=$(readlink -f "$current")
 else
@@ -145,8 +151,6 @@ if [[ $DRY == 1 ]]; then
   return 0
 fi
 
-exec 9>"$BASE/.deploy.lock"
-flock -n 9 || die "another deploy is running"
 [[ -d $release ]] || die "$release was not copied"
 
 say "Installing and building $SHORT in $release (log: $release/.deploy-build.log)"
@@ -170,10 +174,10 @@ url=$(setting DATABASE_URL)
 if [[ $DUMP_AS == postgres ]]; then
   db=${url##*/}; db=${db%%\?*}
   # shellcheck disable=SC2024 # the file is meant to be written by root, not postgres
-  sudo -u postgres pg_dump -Fc "$db" >"$dump.partial"
-  restore="systemctl stop magoris-worker magoris-app && sudo -u postgres pg_restore --clean --if-exists -d $db $dump && systemctl start magoris-app magoris-worker"
+  (umask 077 && sudo -u postgres pg_dump -Fc "$db" >"$dump.partial")
+  restore="systemctl stop magoris-worker magoris-app && sudo -u postgres pg_restore --clean --if-exists -d $db < $dump && systemctl start magoris-app magoris-worker"
 else
-  pg_dump -Fc -d "$url" -f "$dump.partial"
+  (umask 077 && pg_dump -Fc -d "$url" -f "$dump.partial")
   restore="systemctl --user stop magoris-worker magoris-app && (set -a; . $ENVFILE; pg_restore --clean --if-exists -d \"\$DATABASE_URL\" $dump) && systemctl --user start magoris-app magoris-worker"
 fi
 [[ -s $dump.partial ]] || { rm -f "$dump.partial"; die "the database dump came out empty; nothing was switched"; }
@@ -190,12 +194,13 @@ if [[ $need_dropin == 1 ]]; then
   sctl daemon-reload
 fi
 
+# Fails when a step fails, so a restart that does not work still goes back.
 switch() {
-  ln -sfn "$1" "$BASE/current.new"
-  mv -T "$BASE/current.new" "$current"
-  sctl restart magoris-app
-  # Not waited for: the worker takes its 15 seconds to stop, and up() checks it.
-  sctl restart --no-block magoris-worker
+  ln -sfn "$1" "$BASE/current.new" &&
+    mv -T "$BASE/current.new" "$current" &&
+    sctl restart magoris-app &&
+    # Not waited for: the worker takes its 15 seconds to stop, and up() checks it.
+    sctl restart --no-block magoris-worker
 }
 # Up means: /health answers with the commit, from the app started in that
 # folder, and both services are still up a few seconds later.
@@ -220,8 +225,7 @@ up() {
 
 say "Switching from ${before_commit:-unknown} to $SHORT"
 since=$(date +%s)
-switch "$release"
-if up "$SHORT" "$release"; then
+if switch "$release" && up "$SHORT" "$release"; then
   say "Running: $(health)"
   # Releases that failed to start go first, then all but the newest KEEP.
   find "$BASE/releases" -mindepth 1 -maxdepth 1 -type d -name '*-failed' -exec rm -rf {} +
@@ -243,8 +247,7 @@ say "The new version $SHORT did not come up. Its log since the switch:" >&2
 for u in "${units[@]}"; do logs -u "$u" --since "@$since" --no-pager -n 12 -o cat >&2 || true; done
 mv "$release" "$release-failed" 2>/dev/null || true
 say "Going back to $before (${before_commit:-unknown})" >&2
-switch "$before"
-if up "$before_commit" "$before"; then
+if switch "$before" && up "$before_commit" "$before"; then
   say "The old version is serving again: $(health)" >&2
   say "If $SHORT got far enough to change the database, put back the copy from before:" >&2
   there "$restore" >&2
@@ -283,7 +286,7 @@ if [[ $dry == 0 ]]; then
       mkdir -p /srv/magoris/releases && mkdir /srv/magoris/releases/$name
       tar -x -C /srv/magoris/releases/$name && chown -R magoris:magoris /srv/magoris/releases/$name"
   else
-    mkdir -p "$HOME/.local/share/magoris/releases/$name"
+    mkdir -p "$HOME/.local/share/magoris/releases" && mkdir "$HOME/.local/share/magoris/releases/$name"
     git -C "$src" archive --format=tar "$commit" | tar -x -C "$HOME/.local/share/magoris/releases/$name"
   fi
 fi
