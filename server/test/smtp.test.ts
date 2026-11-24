@@ -161,7 +161,7 @@ test('a line break in a name or a subject starts no header of its own', async ()
   assert.deepEqual(subject, [['subject', 'Hello Bcc: victim@example.com']])
   const from = h.filter(([k]) => k === 'from')
   assert.equal(from.length, 1)
-  assert.match(from[0]![1], /^"Ana Bcc: victim example\.com x evil example\.com via Magoris" <tuff@example\.com>$/)
+  assert.match(from[0]![1], /^"Ana Bcc: victim example\.com x evil example\.com via Magoris" <magoris@example\.com>$/)
   assert.deepEqual(
     h.filter(([k]) => k === 'reply-to'),
     [['reply-to', 'ana@example.com']],
