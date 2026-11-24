@@ -17,6 +17,10 @@ without "Bearer " in front (the agent's "Authorization header" in Tuff, which Tu
 typed). A wrong key is logged with its shape, never its value. Tuff's own signature (x-signature) is not
 checked: it has one secret per agent, and with no payload passed on a replay does no harm.
 
+Our workspace only: [tuff.ids] gives an agent's id in our workspace. A delivery for that agent
+whose data.agent_id is another id comes from another workspace (Tuff still sends with the same
+key after the move to Magoris): it is logged as dropped, answered 200, and wakes nobody.
+
 Settings: [tuff.agents] maps the name in the URL to the Botons routine's id, one line per
 agent. HOOK_RELAY_TUFF_ROUTINE_URL is the address of Botons' API (http://127.0.0.1:7777) and
 HOOK_RELAY_TUFF_ROUTINE_KEY a paired device's token.
@@ -72,7 +76,23 @@ def agents(settings) -> dict[str, str]:
     return dict(table)
 
 
+def agent_ids(settings) -> dict[str, str]:
+    """[tuff.ids]: the name in the URL -> that agent's id in our workspace. Anything else stops the start.
+
+    A delivery names the agent it wakes (data.agent_id). For an agent listed here, a delivery naming
+    another id comes from another workspace (Tuff, after the move to Magoris) and wakes nobody.
+    """
+    table = settings.sources.get(NAME, {}).get("ids", {})
+    if not isinstance(table, dict):
+        raise ValueError("[tuff.ids] must be a table of agent = \"its id\"")
+    for agent, value in table.items():
+        if not AGENT.fullmatch(agent) or not isinstance(value, str) or not tuff_names.OBJECT_ID.fullmatch(value):
+            raise ValueError(f"[tuff.ids] {agent!r}: a lower-case name, and the agent's id (a lower-case uuid) as its value")
+    return dict(table)
+
+
 def configured(settings) -> bool:
+    agent_ids(settings)
     listed, claudes = agents(settings), tuff_claude.load(settings)
     both = sorted(set(listed) & set(claudes))
     if both:
@@ -122,6 +142,7 @@ async def waiting(http, url: str, headers: dict) -> bool:
 
 def routes(relay) -> list[Route]:
     listed = agents(relay.settings)
+    ours = agent_ids(relay.settings)
     claudes = {name: tuff_claude.Claude(relay, name, s) for name, s in tuff_claude.load(relay.settings).items()}
     relay.tuff_claudes = claudes  # for the checks
     names = tuff_names.Names(relay, tuff_names.tokens(relay.settings, [*listed, *claudes]), tuff_names.api(relay.settings))
@@ -207,6 +228,10 @@ def routes(relay) -> list[Route]:
         body = signed.json_object(await request.body()) or {}
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
         data.pop("relay", None)  # only the relay itself says a wake-up is its own
+        if agent in ours and data.get("agent_id") != ours[agent]:
+            # Same key, other workspace: the agent's id there is not its id here. 200, so it is not sent again.
+            relay.forwarder.drop(NAME, f"other workspace agent={agent}")
+            return JSONResponse({"status": "dropped", "reason": "other workspace"}, status_code=200)
         if agent in claudes or agent in listed:
             names.touch(agent, data)
             wakes.note(agent, body.get("event"), data)
