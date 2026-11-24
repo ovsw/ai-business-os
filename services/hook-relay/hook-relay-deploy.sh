@@ -79,7 +79,7 @@ healthy() {
   token=$(sed -n 's/^HOOK_RELAY_HEALTH_TOKEN=//p' /etc/hook-relay/secrets.env | tail -n1)
   for _ in $(seq 1 30); do
     if curl -fsS -m 3 -H "Authorization: Bearer $token" http://127.0.0.1:8767/health 2>/dev/null \
-        | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["sources"]["tuff"]["configured"] is True else 1)'; then
+        | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["sources"]["tuff"]["configured"] is True else 1)' 2>/dev/null; then
       return 0
     fi
     sleep 1
