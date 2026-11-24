@@ -1,0 +1,72 @@
+{
+  "publicUrl": "https://magoris.skate-themis.ts.net:8443",
+  "listen": {
+    "host": "127.0.0.1",
+    "port": 3790
+  },
+  "hosts": [
+    {
+      "id": "forge",
+      "label": "forge (Ovi's workstation)",
+      "transportNote": "Tailscale; pairing over Tailscale SSH",
+      "t3Url": "https://forge.skate-themis.ts.net:3774",
+      "mintPairingCode": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "ovs@forge.skate-themis.ts.net",
+        "/home/ovs/.t3/bin/t3",
+        "auth",
+        "pairing",
+        "create",
+        "--ttl",
+        "5m",
+        "--label",
+        "t3-fleet-gateway",
+        "--json"
+      ],
+      "access": "full-access",
+      "maxConcurrentJobs": 3,
+      "mintPairingCodeProbe": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "ovs@forge.skate-themis.ts.net",
+        "/home/ovs/.t3/bin/t3",
+        "--version"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "alias": "stb-r",
+      "description": "setebaidservices.org-2026 (STB-R site)",
+      "host": "forge",
+      "t3ProjectId": "e4dcfb18-5e2a-42bd-8380-6976df39215d",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access"
+    },
+    {
+      "alias": "fleet-trial",
+      "description": "Scratch repo for checking the gateway; safe to break",
+      "host": "forge",
+      "t3ProjectId": "mcp:7e905b4a-d38c-422f-82b3-36d1704c88ed",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-haiku-5-5"
+      }
+    }
+  ]
+}
