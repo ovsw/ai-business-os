@@ -1892,20 +1892,39 @@ async def tuff_checks(tmp: Path):
         check("tuff: without Botons' address and token it answers 401 and is not configured",
               r.status_code == 401 and h.get("configured") is False, f"{r.status_code} {json.dumps(h)}")
 
+    # [tuff.ids]: a delivery for a listed agent that names another agent id is from another workspace.
+    ours, theirs = "01a20d1a-8a6c-742e-8cfe-3f3dfd8a7fe6", "01a206c5-8f95-7070-9930-55450409ed83"
+    async with serve(botons.app) as botons_url:
+        settings = tuff_settings(tmp / "tuff-ids", f'stb-r-pm = "{TUFF_ROUTINE}"\n[tuff.ids]\nstb-r-pm = "{ours}"', botons_url)
+        async with serve(create_app(settings)) as url, httpx.AsyncClient(base_url=url) as http:
+            botons.runs, before = [], len(botons.got)
+            r = await http.post("/tuff/stb-r-pm", json={"event": "agent.mentioned", "data": {"agent_id": ours}}, headers=good)
+            check("tuff: with [tuff.ids], a delivery naming our agent's id starts a run",
+                  r.status_code == 202 and len(botons.got) == before + 1, f"{r.status_code} {len(botons.got) - before}")
+            botons.runs, before = [], len(botons.got)
+            for label, data in (("another workspace's agent id", {"agent_id": theirs}), ("no agent id", {})):
+                r = await http.post("/tuff/stb-r-pm", json={"event": "agent.mentioned", "data": data}, headers=good)
+                check(f"tuff: with [tuff.ids], a delivery with {label} answers 200 and starts nothing",
+                      r.status_code == 200 and r.json().get("status") == "dropped" and len(botons.got) == before,
+                      f"{r.status_code} {len(botons.got) - before}")
+            check("tuff: a delivery from another workspace is logged as dropped",
+                  log_has("dropped source=tuff", "reason=other workspace agent=stb-r-pm"))
+
     for label, agents in (("a name with capitals", f'STB = "{TUFF_ROUTINE}"'), ("a value that is no routine id", 'stb = "nope"'),
-                          ("a value that is not text", "stb = 7")):
+                          ("a value that is not text", "stb = 7"),
+                          ("an id in [tuff.ids] that is no uuid", f'stb = "{TUFF_ROUTINE}"\n[tuff.ids]\nstb = "nope"')):
         try:
             create_app(tuff_settings(tmp / f"tuff-bad-{abs(hash(label))}", agents, None))
             refused = False
         except ValueError:
             refused = True
-        check(f"tuff: [tuff.agents] with {label} is refused", refused)
+        check(f"tuff: settings with {label} are refused", refused)
 
     text = LOG.text()
     leaks = [v for v in (TUFF_SECRET, BOTONS_TOKEN) if v in text]
     check("tuff: log holds neither key", not leaks, ", ".join(leaks))
     readme = (HERE / "README.md").read_text()
-    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]", "HOOK_RELAY_TUFF_TOKEN_<NAME>")
+    missing = [n for n in ("POST /tuff/<agent>", "HOOK_RELAY_TUFF_SECRET", "HOOK_RELAY_TUFF_ROUTINE_URL", "[tuff.agents]", "[tuff.ids]", "HOOK_RELAY_TUFF_TOKEN_<NAME>")
                if n not in readme]
     check("README describes the Tuff route, its settings and secret names", not missing, ", ".join(missing))
 

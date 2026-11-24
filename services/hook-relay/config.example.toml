@@ -84,6 +84,11 @@ renew_seconds = 86400
 # Botons routine a wake-up starts (examples).
 example-pm = "rt_ab12cd34"
 
+[tuff.ids]
+# Optional: each agent's id in our workspace (from /api/people). A delivery for that agent naming another id
+# comes from another workspace and wakes nobody (examples).
+example-pm = "01a20d1a-8a6c-742e-8cfe-3f3dfd8a7fe6"
+
 # An agent the relay runs itself (see README, "Claude as a Tuff agent"): a mention gets a background answer, an
 # assignment a T3 Code worker. Example paths.
 [tuff.claude.example-claude]
