@@ -6,4 +6,6 @@ After=network-online.target
 Type=oneshot
 UMask=0077
 Nice=10
+# A stuck run fails and frees the lock long before the next night's run.
+TimeoutStartSec=2h
 ExecStart=/work/dev/ovs/ai-business-os/services/magoris/magoris-backup.sh

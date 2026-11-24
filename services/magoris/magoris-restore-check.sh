@@ -5,7 +5,8 @@
 #
 # 1. Builds the commit the server ran (from the copy's manifest) in a temporary folder.
 # 2. Makes a throwaway Postgres cluster there (initdb, 127.0.0.1 only, port 5490), loads roles.sql
-#    and restores magoris.dump into it.
+#    and restores magoris.dump into it. Over TCP only the roles' own passwords get in (scram-sha-256,
+#    as in the copy's roles.sql); postgres itself only through a socket in the private work folder.
 # 3. Starts that Magoris on http://localhost:8790 with the copy's settings (its own database,
 #    address and port instead of the server's) and a copy of the uploaded files.
 # 4. Checks it: /health ok at the same commit, GET /api/me with the Claude agent's token answers as
@@ -70,11 +71,14 @@ pnpm_version=$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$work/sr
   >"$work/build.log" 2>&1 || { tail -n 20 "$work/build.log" >&2; fail "the build failed"; }
 say "built $(git -C "$work/src" log --format='%h %s' -1 | cut -c1-80)"
 
-# 2. A throwaway cluster, reachable only from this machine, and the database in it.
-initdb -D "$work/pg" -U postgres --auth=trust -E UTF8 --locale=C.UTF-8 >"$work/initdb.log" 2>&1
+# 2. A throwaway cluster, reachable only from this machine, and the database in it. The superuser has
+# no password: it gets in only through the socket in $work (0700); TCP wants a role's password.
+mkdir "$work/sock"
+initdb -D "$work/pg" -U postgres --auth-local=trust --auth-host=scram-sha-256 -E UTF8 --locale=C.UTF-8 \
+  >"$work/initdb.log" 2>&1
 pg_ctl -D "$work/pg" -l "$work/pg.log" -w \
-  -o "-p $PG_PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=''" start >/dev/null
-psql_=(psql -X -q -h 127.0.0.1 -p "$PG_PORT" -U postgres)
+  -o "-p $PG_PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=$work/sock" start >/dev/null
+psql_=(psql -X -q -h "$work/sock" -p "$PG_PORT" -U postgres)
 # The roles as on the server. "postgres" exists already; that one error is expected.
 "${psql_[@]}" -f "$copy/roles.sql" >"$work/roles.log" 2>&1 || true
 while read -r role; do
@@ -84,7 +88,7 @@ db=$(sed -n 's/^database=//p' "$copy/manifest.txt")
 owner=$(pg_restore --list "$copy/magoris.dump" | sed -n 's/.* TABLE public [a-z_]* \([A-Za-z0-9_]*\)$/\1/p' | sort | uniq -c | sort -rn | awk 'NR==1 {print $2}')
 [[ $db =~ ^[A-Za-z0-9_]+$ && $owner =~ ^[A-Za-z0-9_]+$ ]] || fail "could not read the database name or owner"
 "${psql_[@]}" -c "create database \"$db\" owner \"$owner\" template template0 encoding 'UTF8'"
-pg_restore -h 127.0.0.1 -p "$PG_PORT" -U postgres -d "$db" --exit-on-error "$copy/magoris.dump" 2>"$work/restore.log" ||
+pg_restore -h "$work/sock" -p "$PG_PORT" -U postgres -d "$db" --exit-on-error "$copy/magoris.dump" 2>"$work/restore.log" ||
   { tail -n 20 "$work/restore.log" >&2; fail "pg_restore failed"; }
 tasks_in_db=$("${psql_[@]}" -d "$db" -Atc "select count(*) from task")
 say "restored database $db (owner $owner) on 127.0.0.1:$PG_PORT: $tasks_in_db tasks"
@@ -93,7 +97,7 @@ say "restored database $db (owner $owner) on 127.0.0.1:$PG_PORT: $tasks_in_db ta
 mkdir -p "$work/backups"
 cp -a "$copy/storage" "$work/storage"
 grep -vE '^(PORT|APP_URL|STORAGE_DIR|BACKUP_DIR|UPDATE_CHECK|SETUP_TOKEN|MIGRATE_ON_START|GIT_SHA)=' "$copy/magoris.env" |
-  sed -E "s#^(DATABASE_URL[A-Z_]*=[\"']?[a-z]+://.*@)[^/]*/[^?\"']*#\\1127.0.0.1:$PG_PORT/$db#" >"$work/restore.env"
+  sed -E "s#^(DATABASE_URL[A-Z_]*=[\"']?[a-z]+://[^@/]*@)[^/]*/[^?\"']*#\\1127.0.0.1:$PG_PORT/$db#" >"$work/restore.env"
 cat >>"$work/restore.env" <<EOF
 PORT=$APP_PORT
 APP_URL=http://localhost:$APP_PORT
@@ -103,15 +107,18 @@ UPDATE_CHECK=off
 MIGRATE_ON_START=1
 GIT_SHA=$(git -C "$work/src" rev-parse --short=7 HEAD)
 EOF
-grep -E '^DATABASE_URL[A-Z_]*=' "$work/restore.env" | grep -vq "@127.0.0.1:$PG_PORT/$db" &&
+grep -E '^DATABASE_URL[A-Z_]*=' "$work/restore.env" | grep -vqE "^[^@]*@127\\.0\\.0\\.1:$PG_PORT/$db([?\"']|$)" &&
   fail "a DATABASE_URL could not be pointed at the throwaway database"
 (cd "$work/src" && exec env -i HOME="$HOME" PATH="$PATH" node --env-file="$work/restore.env" \
   --conditions=compiled server/dist/main.js) >"$work/app.log" 2>&1 &
 app_pid=$!
 base=http://127.0.0.1:$APP_PORT
 for _ in $(seq 60); do
-  curl -fsS --max-time 2 "$base/health" >"$work/health.json" 2>/dev/null && break
   kill -0 "$app_pid" 2>/dev/null || { tail -n 20 "$work/app.log" >&2; fail "Magoris stopped while starting"; }
+  # Only an answer from the Magoris started here counts, not from something else on the port.
+  if ss -Hltnp "sport = :$APP_PORT" | grep -q "pid=$app_pid,"; then
+    curl -fsS --max-time 2 "$base/health" >"$work/health.json" 2>/dev/null && break
+  fi
   sleep 1
 done
 

@@ -158,7 +158,7 @@ run() {
   [[ -z $bucket ]] || fail "uploads go to the bucket $bucket, which this backup does not copy"
 
   # The database first, then the files: every file a row in the dump points to is already on disk.
-  "${SSH[@]}" "cd / && sudo -u postgres pg_dump --format=custom --dbname='$db'" >"$work/magoris.dump"
+  "${SSH[@]}" "cd / && sudo -u postgres pg_dump --format=custom --lock-wait-timeout=10min --dbname='$db'" >"$work/magoris.dump"
   "${SSH[@]}" "cd / && sudo -u postgres pg_dumpall --roles-only" >"$work/roles.sql"
   "${SSH[@]}" "cat '$SERVER_ENV'" >"$work/magoris.env"
   chmod 600 "$work/magoris.env" "$work/roles.sql"
