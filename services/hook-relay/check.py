@@ -466,8 +466,10 @@ async def run_checks(tmp: Path):
         print("SKIP  only relay files changed  (no git checkout with a main branch)")
     else:
         allowed = ("services/hook-relay/", "prompts/lois/")
-        # The fleet gateway's projects list is where the relay's workers get their projects (#84).
-        extra = ("services/README.md", "GLOSSARY.md", "services/t3-fleet-gateway/config.json", "services/t3-fleet-gateway/README.md")
+        # The fleet gateway's projects list is where the relay's workers get their projects, and Botons' README says
+        # who wakes the PM (#84).
+        extra = ("services/README.md", "GLOSSARY.md", "services/t3-fleet-gateway/config.json", "services/t3-fleet-gateway/README.md",
+                 "services/botons-server/README.md")
         outside = [f for f in changed if not (f.startswith(allowed) or f in extra)]
         check("only relay files changed", not outside, ", ".join(outside))
 
