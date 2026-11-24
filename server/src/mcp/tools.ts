@@ -360,6 +360,83 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     swap(doc, 0)
   }
 
+  /*
+   * Who a body names, as mentions.
+   *
+   * Markdown has no mention, so an agent names somebody as `@` and their id
+   * (`list_people` gives it) or as `@` and their name. Left as words, the id
+   * still woke its owner but was read by people as thirty-six characters of
+   * nothing, and a name woke nobody. Both become the mention node a person's
+   * own `@` writes, with the name as its label. Names are matched whole and
+   * longest first, so "STB-R PM" is not cut at its space and "Ana" is not
+   * found inside "Anabel". Nothing in code or in a link is touched, and what
+   * names nobody here stays as it was written.
+   */
+  const AT = /@/
+  const mentioning = async (doc: Doc) => {
+    type Text = Doc & { text?: string; marks?: { type: string }[] }
+    const plain = (n: Text) =>
+      n.type === 'text' && typeof n.text === 'string' && !n.marks?.some((m) => m.type === 'code' || m.type === 'link')
+    let any = false
+    const look = (n: Text, depth: number) => {
+      if (any || depth > 200 || n.type === 'codeBlock') return
+      if (plain(n) && AT.test(n.text!)) any = true
+      for (const k of n.content ?? []) look(k, depth + 1)
+    }
+    look(doc, 0)
+    if (!any) return
+    const said = (await call('/api/people').catch(() => null)) as { people?: { actor_id: string; name: string }[] } | null
+    const people = (said?.people ?? []).filter((x) => typeof x.actor_id === 'string' && typeof x.name === 'string' && x.name.trim())
+    if (people.length === 0) return
+    const byId = new Map(people.map((x) => [x.actor_id.toLowerCase(), x]))
+    const byName = [...people].sort((a, b) => b.name.length - a.name.length)
+    const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+    /* A letter, a digit or an underscore, in any script: what would make the name part of a longer word. */
+    const WORD = /[\p{L}\p{N}_]/u
+    const split = (k: Text): Text[] => {
+      const t = k.text!
+      const out: Text[] = []
+      let from = 0
+      let at = t.indexOf('@')
+      while (at !== -1) {
+        const rest = t.slice(at + 1)
+        const before = at === 0 ? '' : t[at - 1]!
+        let who: { actor_id: string; name: string } | undefined
+        let took = 0
+        /* Not an address: `a@b` names nobody. */
+        if (!WORD.test(before)) {
+          const id = ID.exec(rest)?.[0]
+          if (id && byId.has(id.toLowerCase())) {
+            who = byId.get(id.toLowerCase())
+            took = id.length
+          } else if (!id) {
+            const lower = rest.toLowerCase()
+            who = byName.find((x) => lower.startsWith(x.name.toLowerCase()) && !WORD.test(rest[x.name.length] ?? ''))
+            took = who ? who.name.length : 0
+          }
+        }
+        if (who) {
+          if (at > from) out.push({ ...k, text: t.slice(from, at) })
+          out.push({ type: 'mention', attrs: { id: who.actor_id, label: who.name } })
+          from = at + 1 + took
+        }
+        at = t.indexOf('@', at + 1 + took)
+      }
+      if (out.length === 0) return [k]
+      if (from < t.length) out.push({ ...k, text: t.slice(from) })
+      return out
+    }
+    const swap = (n: Text, depth: number) => {
+      if (depth > 200 || n.type === 'codeBlock' || !n.content) return
+      n.content = n.content.flatMap((k: Text) => {
+        if (plain(k)) return split(k)
+        swap(k, depth + 1)
+        return [k]
+      })
+    }
+    swap(doc, 0)
+  }
+
   const text = async (t: string, attachments: string[] = [], where?: Where): Promise<Doc> => {
     /* A bound on what is read: only the request's five megabytes held a
        body, and five megabytes of `[a` were hours of the server's one
@@ -368,6 +445,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     if (reader && !(await reader.spend())) throw new Error('rate_limited: Too many requests. Try again in a minute.')
     const doc = (await readMarkdown(t, reader?.key)) as Doc
     await chipped(doc, where)
+    await mentioning(doc)
     doc.content = [...(doc.content ?? []), ...attachments.map((id) => ({ type: 'attachment', attrs: { fileId: id } }))]
     for (const n of doc.content) {
       if (n.type !== 'attachment') continue

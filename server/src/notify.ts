@@ -3,6 +3,21 @@ import { publish, publishTo } from './realtime.js'
 import { withActor, type Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { asLanguage, languageOf, say, type Language } from './words.js'
+import { wholeFromEnv } from './env.js'
+
+/**
+ * How many agents in a row may hand work on before it goes to the people —
+ * `AGENT_CHAIN_MOST`, three unless a server of one's own says otherwise.
+ * Three suits agents that answer each other by accident; a server whose
+ * agents hand work to and fro on purpose (a manager and its workers) sets
+ * it higher, and the hourly backstop below still holds.
+ */
+export const CHAIN_MOST = wholeFromEnv(process.env.AGENT_CHAIN_MOST, 3)
+/**
+ * Agent-to-agent hand-offs a workspace sends in an hour, at most — the
+ * backstop under the chain. `AGENT_HANDOFFS_PER_HOUR`, sixty by default.
+ */
+export const HANDOFFS_PER_HOUR = wholeFromEnv(process.env.AGENT_HANDOFFS_PER_HOUR, 60)
 
 /**
  * One inbox.
@@ -109,12 +124,12 @@ export const LINES = (language: Language) =>
       askedYou: [(who: string) => `${who} asked you a question`, (who: string) => `${who} vous pose une question`],
       answered: [(who: string) => `${who} answered your question`, (who: string) => `${who} a répondu à votre question`],
       handedOff: [
-        'Agents handed this back and forth 3 times. Take a look.',
-        'Des agents se sont passé ceci 3 fois de suite. Jetez-y un œil.',
+        `Agents handed this back and forth ${CHAIN_MOST} times. Take a look.`,
+        `Des agents se sont passé ceci ${CHAIN_MOST} fois de suite. Jetez-y un œil.`,
       ],
       handoffCap: [
-        'Agents handed work to each other 60 times in the last hour, so they were paused. Take a look.',
-        'Des agents se sont passé du travail 60 fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.',
+        `Agents handed work to each other ${HANDOFFS_PER_HOUR} times in the last hour, so they were paused. Take a look.`,
+        `Des agents se sont passé du travail ${HANDOFFS_PER_HOUR} fois en une heure, ils ont donc été mis en pause. Jetez-y un œil.`,
       ],
     },
     language,
@@ -558,10 +573,6 @@ export async function notify(
   }
 }
 
-/** How many agents in a row may hand work on before it goes to the people. */
-export const CHAIN_MOST = 3
-/** Agent-to-agent hand-offs a workspace sends in an hour, at most — the backstop under the chain. */
-export const HANDOFFS_PER_HOUR = 60
 /** Hand-off alarms one person is sent in an hour, at most, whatever they are about. */
 export const HANDOFF_ALARMS_PER_HOUR = 5
 
