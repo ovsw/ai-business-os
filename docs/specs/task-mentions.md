@@ -20,6 +20,14 @@ GitHub put there. Typed into a description, `@Anna` was four letters.
   task there.
 - **After a space or at the start of a line**, so `me@there.com` names
   nobody, and not in a code block, where `@` is a decorator.
+- **A name typed out and not picked** — `@STB-R PM`, sent as words — is
+  made into the same mention by the server when the comment, message, task
+  or announcement is saved (`typedMentions` in `server/src/naming.ts`):
+  whole and longest first, so a name with a space is found entire, among
+  the people the list would have offered — the project's, or the room's —
+  and never in code, a link or an address. An agent's `@id` and `@Name` in
+  Markdown go through the same matching. A document being edited together
+  is left as it is.
 - **No `@everyone`.** It names a room's people, and a task has no room: the
   people watching it already hear about it, and the project's everybody is
   the announcement's job.

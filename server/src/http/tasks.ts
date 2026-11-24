@@ -12,6 +12,7 @@ import { origin as originOf } from './access.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, shortDay, veilDocrefs, type Kind, type Line } from '../notify.js'
+import { typedMentions } from '../naming.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
 import { pageSize } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
@@ -686,8 +687,10 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       const sortKey = parent ? generateKeyBetween(edge?.sort_key ?? null, null) : generateKeyBetween(null, edge?.sort_key ?? null)
 
       const rule = await ruleToStore(tx, ctx, body.data.repeat ?? null, body.data.due_on ?? null)
-      /* A draft it names is named without its title. */
-      if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
+      /* A name typed and not picked is the mention it would have been, and
+         a draft it names is named without its title. */
+      if (body.data.body)
+        body.data.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, body.data.body, { project: projectId }))
       await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, priority, starts_at, ends_at,
@@ -1481,7 +1484,7 @@ tasks.patch('/tasks/:id', async (c) => {
         sortKey = generateKeyBetween(anchor?.sort_key ?? null, next?.sort_key ?? null)
       }
 
-      if (d.body) d.body = await veilDocrefs(tx, d.body)
+      if (d.body) d.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, d.body, { project: row.project_id }))
       await tx`
       update task set
         title = coalesce(${d.title ?? null}, title),
@@ -2683,7 +2686,8 @@ tasks.post('/tasks/:id/steps', async (c) => {
       order by sort_key desc limit 1`
     /* As a task is made: a draft it names without its title, and its files
        and links recorded. */
-    if (body.data.body) body.data.body = await veilDocrefs(tx, body.data.body)
+    if (body.data.body)
+      body.data.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, body.data.body, { project: t.project_id }))
     await tx`
       insert into task (id, workspace_id, project_id, author_id, parent_id,
                         list_id, title, body, assignee_ids, due_on, priority, sort_key)

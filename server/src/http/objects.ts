@@ -9,6 +9,7 @@ import { allow, type AuthContext, allowIn } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, doer, linkMentionedObjects, mentionedIds, notify, veilDocrefs } from '../notify.js'
 import { publishTo } from '../realtime.js'
+import { typedMentions } from '../naming.js'
 import { askedNote, whoIsAsked, type Choice } from '../questions.js'
 
 /**
@@ -295,8 +296,10 @@ export async function addComment(
       asked = await whoIsAsked(tx, ctx, objectId, question.to)
       if (!asked.length) return 'nobody_to_ask' as const
     }
-    /* A draft it names is named without its title. */
-    const said = await veilDocrefs(tx, body)
+    /* A name typed and not picked is the mention it would have been; a
+       draft it names is named without its title. */
+    const named = await typedMentions(tx, ctx.workspaceId, body, { project: projectId })
+    const said = await veilDocrefs(tx, named)
     await tx`
       insert into comment
         (id, workspace_id, project_id, object_type, object_id, author_id, body, origin, parent_id, said_as, quote,
@@ -311,12 +314,12 @@ export async function addComment(
     // A comment notifies about the thing it is on rather than about itself:
     // people subscribe to a task, not to each remark made on it.
     if (asked) {
-      await askedNote(tx, ctx, objectId, body, asked)
+      await askedNote(tx, ctx, objectId, named, asked)
     } else {
       const who = await doer(tx, ctx.actorId)
-      await notify(tx, ctx, { objectType, objectId, body, what: (l) => LINES(l).commented(who(l)), kind: 'commented' })
+      await notify(tx, ctx, { objectType, objectId, body: named, what: (l) => LINES(l).commented(who(l)), kind: 'commented' })
     }
-    await linkMentionedObjects(tx, ctx, { type: objectType, id: objectId }, body)
+    await linkMentionedObjects(tx, ctx, { type: objectType, id: objectId }, named)
     if (await toldToProject(tx, objectType, objectId))
       await record(tx, ctx, `${objectType}.comment`, {
         projectId,
@@ -399,6 +402,7 @@ comments.patch('/comments/:id', async (c) => {
     const [was] = await tx<{ body: unknown }[]>`
       select body from comment where id = ${id} and deleted_at is null for update`
     if (!was) return false
+    body.data.body = await typedMentions(tx, ctx.workspaceId, body.data.body, { project: row.project_id })
     await tx`
       update comment set body = ${tx.json((await veilDocrefs(tx, body.data.body)) as never)}, updated_at = now()
       where id = ${id}`

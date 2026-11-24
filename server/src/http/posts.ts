@@ -7,6 +7,7 @@ import { facedAs } from '../storage.js'
 import { allow, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { LINES, claimFiles, doer, linkMentionedObjects, notify, veilDocrefs } from '../notify.js'
+import { typedMentions } from '../naming.js'
 import {
   addComment,
   commentCursor,
@@ -99,6 +100,8 @@ posts.post('/projects/:projectId/posts', async (c) => {
   const id = uuidv7()
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (!(await isInProject(tx, projectId))) return false
+    /* A name typed and not picked is the mention it would have been. */
+    body.data.body = await typedMentions(tx, ctx.workspaceId, body.data.body, { project: projectId })
     await tx`
       insert into post (id, workspace_id, project_id, author_id, title, body, category,
                         schedule, published_at)
@@ -203,6 +206,7 @@ posts.patch('/posts/:id', async (c) => {
        own stays a token's to change, which is what `update_post` is for. */
     if (ctx.viaMcp && row.author_id !== ctx.actorId) return 'forbidden' as const
 
+    if (body.data.body) body.data.body = await typedMentions(tx, ctx.workspaceId, body.data.body, { project: row.project_id })
     await tx`
       update post set
         title = coalesce(${body.data.title ?? null}, title),

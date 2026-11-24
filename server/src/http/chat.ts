@@ -11,6 +11,7 @@ import { apart, forbidden, missing, mayEditSaid } from './objects.js'
 import { publish, publishMany } from '../realtime.js'
 import { owesCount } from '../push.js'
 import { LINES, claimFiles, doer, notify, veilDocrefs } from '../notify.js'
+import { typedMentions } from '../naming.js'
 import { env } from '../env.js'
 import { MAX_FILE_BYTES } from '@tracker/shared-schema'
 import { put, remove } from '../storage.js'
@@ -1411,6 +1412,8 @@ chat.post('/conversations/:id/messages', async (c) => {
       if (conv.gone) return 'gone' as const
       /* Said in a channel or directly. */
       if (!conv.channel) used(c, 'dm.send')
+      /* A name typed and not picked is the mention it would have been. */
+      body.data.body = await typedMentions(tx, ctx.workspaceId, body.data.body, { room: conversationId })
       await tx`
         insert into message (id, workspace_id, conversation_id, author_id, parent_id, body, origin, also_in_room)
         values (${id}, ${ctx.workspaceId}, ${conversationId}, ${ctx.actorId},
@@ -1585,6 +1588,7 @@ chat.patch('/messages/:id', async (c) => {
     return c.json(forbidden, 403)
   }
   await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    body.data.body = await typedMentions(tx, ctx.workspaceId, body.data.body, { room: row.conversation_id })
     await tx`update message set body = ${tx.json((await veilDocrefs(tx, body.data.body)) as never)}, edited_at = now()
        where id = ${id} and author_id = ${ctx.actorId}`
     await claimFiles(tx, { type: 'message', id }, body.data.body)
