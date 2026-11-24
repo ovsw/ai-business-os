@@ -7,12 +7,14 @@
 # What goes where:
 #   /srv/t3-fleet-gateway/node        Node 24 (the gateway refuses Node 22, which the server runs)
 #   /srv/t3-fleet-gateway/app         the gateway's git checkout, detached at <commit>, owned by root
+#   /srv/t3-fleet-gateway/app.old     the code that ran before the last update
 #   /etc/t3-fleet-gateway/config.json settings (written by hand once; never touched here)
 #   /var/lib/t3-fleet-gateway/data    state: gateway.db, gateway.key (mode 700/600)
 #   /usr/local/bin/t3-fleet-gateway   operator CLI, runs as the service user with the right paths
 #   t3-fleet-gateway.service          systemd unit, user t3-fleet-gateway
-# The service is stopped and the data backed up before the code changes, and doctor runs on the new
-# code (it applies any database migration) before the service starts again.
+# The new code and its dependencies are prepared beside the running code first; only then is the
+# service stopped, the data backed up and the code swapped in, and doctor runs on the new code (it
+# applies any database migration) before the service starts again.
 set -eu
 
 COMMIT="${1:?usage: t3-fleet-gateway-install.sh <commit>}"
@@ -44,7 +46,22 @@ if [ "$("$ROOT/node/bin/node" --version 2>/dev/null || true)" != "$NODE_VERSION"
   rm -rf "$tmp"
 fi
 
-# Stop the service and back up its data before the code changes.
+# The code, pinned to one commit, prepared in app.new while the running code stays untouched: if a
+# download fails here, the service keeps running the old code.
+rm -rf "$ROOT/app.new"
+if [ -d "$ROOT/app/.git" ]; then
+  cp -a "$ROOT/app" "$ROOT/app.new"
+else
+  git clone --quiet "$REPO" "$ROOT/app.new"
+fi
+git -C "$ROOT/app.new" fetch --quiet origin
+git -C "$ROOT/app.new" -c advice.detachedHead=false checkout --quiet --force "$COMMIT"
+git -C "$ROOT/app.new" clean -fdq -e node_modules
+(cd "$ROOT/app.new" && PATH="$ROOT/node/bin:$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error)
+chown -R root:root "$ROOT/app.new"
+chmod -R go-w "$ROOT/app.new"
+
+# Stop the service, back up its data, and swap the code in. The previous code stays in app.old.
 systemctl stop t3-fleet-gateway 2>/dev/null || true
 if [ -f "$HOME_DIR/data/gateway.db" ]; then
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -52,17 +69,9 @@ if [ -f "$HOME_DIR/data/gateway.db" ]; then
   cp -p "$HOME_DIR"/data/gateway.* "$HOME_DIR/backups/$stamp/"
   echo "data backed up to $HOME_DIR/backups/$stamp"
 fi
-
-# The code, pinned to one commit.
-if [ ! -d "$ROOT/app/.git" ]; then
-  git clone --quiet "$REPO" "$ROOT/app"
-fi
-git -C "$ROOT/app" fetch --quiet origin
-git -C "$ROOT/app" -c advice.detachedHead=false checkout --quiet --force "$COMMIT"
-git -C "$ROOT/app" clean -fdq -e node_modules
-(cd "$ROOT/app" && PATH="$ROOT/node/bin:$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error)
-chown -R root:root "$ROOT/app"
-chmod -R go-w "$ROOT/app"
+rm -rf "$ROOT/app.old"
+if [ -d "$ROOT/app" ]; then mv "$ROOT/app" "$ROOT/app.old"; fi
+mv "$ROOT/app.new" "$ROOT/app"
 
 # The operator CLI and the unit.
 install -m 755 "$HERE/t3-fleet-gateway" /usr/local/bin/t3-fleet-gateway

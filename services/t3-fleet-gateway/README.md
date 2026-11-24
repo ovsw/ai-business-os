@@ -38,12 +38,22 @@ scp services/t3-fleet-gateway/t3-fleet-gateway-install.sh services/t3-fleet-gate
 ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/t3-fleet-gateway-install.sh <commit>
 ```
 
-It stops the service, backs up the data, checks out `<commit>`, runs `npm ci --omit=dev --ignore-scripts`,
-runs `t3-fleet-gateway doctor` (which applies any database migration) and starts the service again.
+It checks out `<commit>` and runs `npm ci --omit=dev --ignore-scripts` in `/srv/t3-fleet-gateway/app.new`
+while the service keeps running (a failed download leaves it as it was); then it stops the service, backs
+up the data, swaps the code in (the previous code stays in `app.old`), runs `t3-fleet-gateway doctor`
+(which applies any database migration) and starts the service again.
 Read the [changelog](https://github.com/boundsj/t3-fleet-gateway/blob/main/CHANGELOG.md) between the pinned
 commit and the new one first, then update the pin above and in the PR. A newer Node: `NODE_VERSION=v24.x.y`
-in front of the script. Roll back: run it with the old commit, and if the new one migrated the database,
-stop the service and copy the backup's `gateway.*` files back into the data folder.
+in front of the script. Roll back: run it with the old commit. If the new one migrated the database, then
+also `systemctl stop t3-fleet-gateway`, copy the backup's `gateway.*` files back into the data folder,
+`systemctl start t3-fleet-gateway` and check with `t3-fleet-gateway doctor`.
+
+The gateway's SSH key (for the pairing command on machines reached over ssh) is the service user's
+`/var/lib/t3-fleet-gateway/.ssh/id_ed25519`, without a passphrase (the pairing command runs with
+`BatchMode=yes`); its public half is the `t3-fleet-gateway@magoris` key in the MacBook steps below. It
+already exists; on a new server, make one as root with
+`runuser -u t3-fleet-gateway -- ssh-keygen -t ed25519 -N "" -C t3-fleet-gateway@magoris -f /var/lib/t3-fleet-gateway/.ssh/id_ed25519`.
+forge does not need it (Tailscale SSH lets the server in).
 
 The first install also needed, once: the config, the forge host key for the service user
 (`ssh-keygen -F forge.skate-themis.ts.net -f /root/.ssh/known_hosts` into

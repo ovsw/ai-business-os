@@ -17,6 +17,7 @@ TTL="${TTL:-90d}"
 OVERLAP="${OVERLAP:-7d}"
 case "$CLIENT$VAR" in *[!A-Za-z0-9_-]*) echo "client id and variable name: letters, digits, _ and - only" >&2; exit 2;; esac
 umask 077
+[ -r "$SECRETS" ] && [ -w "$SECRETS" ] || { echo "cannot read and write $SECRETS; nothing rotated" >&2; exit 1; }
 
 # The client's newest unrevoked token is the one to replace.
 token_id=$(ssh "$SERVER" "t3-fleet-gateway clients tokens $CLIENT" | node -e '
@@ -32,7 +33,15 @@ token=$(printf '%s\n' "$out" | sed -n 2p)
 case "$token" in ""|*[!A-Za-z0-9_-]*) echo "unexpected answer from the gateway; nothing saved. Check: t3-fleet-gateway clients tokens $CLIENT" >&2; exit 1;; esac
 
 tmp="$SECRETS.tmp.$$"
-grep -v "^$VAR=" "$SECRETS" > "$tmp" || true
+# grep answers 1 when no other line is left; anything above 1 means the file could not be read, and
+# then nothing may replace it.
+rc=0
+grep -v "^$VAR=" "$SECRETS" > "$tmp" || rc=$?
+if [ "$rc" -gt 1 ]; then
+  rm -f "$tmp"
+  echo "could not read $SECRETS; nothing saved. The new token is not stored anywhere: rotate again." >&2
+  exit 1
+fi
 printf '%s=%s\n' "$VAR" "$token" >> "$tmp"
 chmod 600 "$tmp"
 mv "$tmp" "$SECRETS"
