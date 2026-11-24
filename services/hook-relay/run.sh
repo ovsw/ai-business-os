@@ -2,7 +2,8 @@
 # Start the hook relay on 127.0.0.1:8767. Public later under a path of the Tailscale Funnel on forge.
 # Secrets: HOOK_RELAY_* in ~/.config/ovs/secrets.env. Settings: ~/.config/ovs/hook-relay.toml.
 set -euo pipefail
-DIR=/work/dev/ovs/ai-business-os/services/hook-relay
+# The folder this script is in, so a worktree's run.sh runs that worktree's code.
+DIR=$(dirname "$(readlink -f "$0")")
 # Value of a key; only quotes around the whole value are removed, quotes inside it stay.
 get() {
   local v
