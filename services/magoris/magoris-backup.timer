@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Magoris backup
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+# If forge was off or asleep at 04:15, back up as soon as it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
