@@ -49,7 +49,7 @@ systemctl --user daemon-reload && systemctl --user enable --now tuff-backup.time
 
 ```sh
 cd services/tuff-backup
-python3 -I check.py        # 21 checks against a made-up Tuff on a local port: no network, no keys
+python3 -I check.py        # 23 checks against a made-up Tuff on a local port: no network, no keys
 ./run.sh                   # one backup now, with the token from secrets.env
 systemctl --user start tuff-backup.service && journalctl --user -u tuff-backup -n 5
 ```

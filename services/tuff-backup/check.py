@@ -150,6 +150,14 @@ def main():
         check("an upload that comes short is not kept and is in the manifest",
               code == 1 and not (out / "2026-11-26" / "projects" / "site" / "files" / "2-photo-one.png").exists()
               and "13 bytes arrived" in json.dumps(manifest["failed"]), json.dumps(manifest["failed"]))
+        Fake.upload_size = "13"  # Tuff gives some sizes as text
+        code = tuff_backup.run(tuff_backup.Tuff(base, TOKEN, pause=0), out, 30, "2026-12-01")
+        check("an upload whose size comes as text is copied",
+              code == 0 and (out / "2026-12-01" / "projects" / "site" / "files" / "2-photo-one.png").stat().st_size == 13, str(code))
+        Fake.upload_size = "99"
+        code = tuff_backup.run(tuff_backup.Tuff(base, TOKEN, pause=0), out, 30, "2026-12-02")
+        check("a size as text is still checked against what arrives",
+              code == 1 and not (out / "2026-12-02" / "projects" / "site" / "files" / "2-photo-one.png").exists(), str(code))
         Fake.upload_size = 13
 
         limit, tuff_backup.PAGE_LIMIT = tuff_backup.PAGE_LIMIT, 1
