@@ -1,5 +1,5 @@
-# Every push to main: what a fresh checkout of the public repository builds
-# and passes. The types, the permission matrix, the server's tests against
+# Every push to main, and every pull request: what a fresh checkout of the
+# repository builds and passes. The types, the permission matrix, the server's tests against
 # a real Postgres — row-level security, workspace isolation, the community
 # edition's own — the web build, the image for both platforms, built
 # and not pushed, and `scripts/setup.sh --try` started as the README says.
@@ -7,11 +7,17 @@
 # The browser tests (Playwright, `e2e/`) are not here: they need a seeded
 # server and a browser, and run with `pnpm check` before each commit lands
 # on main. Run them yourself with `pnpm check` (the README says how).
+#
+# A pull request runs the `check` job only. The two Docker jobs test Tuff's
+# Docker install, which Magoris does not use, and take the longest, so they
+# stay on pushes to main. A pull request of Markdown alone starts no run.
 name: CI
 
 on:
   push:
     branches: [main]
+  pull_request:
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 permissions:
@@ -75,6 +81,7 @@ jobs:
         run: pnpm build
 
   image:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -99,6 +106,7 @@ jobs:
   # the setup link answers. Then the same again, which must keep the data,
   # and the refusal of a real server's address with TRY_LOCALHOST=1.
   try:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

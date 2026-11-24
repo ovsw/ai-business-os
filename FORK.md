@@ -12,6 +12,7 @@ when a new Tuff release is taken in.
 | The name, the icons, and what the app says about itself are Magoris's. Tuff's issue templates, contributing guide, security policy, code of conduct and one support address are removed | #2 | `9f8859c`, `2ca8b2e` | The widest change (166 files). Expect conflicts wherever Tuff touched its own name or icons. New text of Tuff's that says "Tuff" to a person gets the same rename. |
 | The agent hand-over limit is a server setting: `AGENT_CHAIN_MOST` (default 3) and `AGENT_HANDOFFS_PER_HOUR` (default 60). Our servers run with `AGENT_CHAIN_MOST=20` | #3 | `a26059e` | Keep. If Tuff makes the limit a setting itself, take theirs and drop ours. |
 | A typed `@Name` or `@id` is stored as a mention, in what agents write through the agent tools and in what people save over HTTP | #4 | `a26059e`, `fa48072` | Keep. Conflicts are likely in the save paths under `server/src/http` and in `server/src/mcp/tools.ts`; the matching itself is in `server/src/naming.ts`, a file of ours. |
+| CI also runs on pull requests: the `check` job only, and not for Markdown alone. Tuff runs it on pushes to main only | #7 | this row's pull request | Keep our `on:` block and the two `if:` lines in `.github/workflows/ci.yml`; take Tuff's changes to the jobs themselves. |
 
 ## Left as Tuff's on purpose
 
