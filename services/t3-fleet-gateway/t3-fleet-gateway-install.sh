@@ -80,10 +80,16 @@ systemctl daemon-reload
 
 echo "code at $(git -C "$ROOT/app" rev-parse HEAD)"
 if [ -f /etc/t3-fleet-gateway/config.json ]; then
-  /usr/local/bin/t3-fleet-gateway doctor || echo "doctor reported failures: fix them before trusting the gateway"
+  # A first doctor run while the service is stopped applies any database migration; its network checks
+  # (the listener, the public URL) cannot pass yet, so its answer is not shown.
+  /usr/local/bin/t3-fleet-gateway doctor >/dev/null 2>&1 || true
   systemctl enable --quiet t3-fleet-gateway
   systemctl start t3-fleet-gateway
   systemctl --no-pager --lines=0 status t3-fleet-gateway | head -3
+  # The full check once the service answers (up to about 20 seconds), shown in full.
+  i=0
+  until /usr/local/bin/t3-fleet-gateway doctor >/dev/null 2>&1 || [ "$i" -ge 10 ]; do i=$((i + 1)); sleep 2; done
+  /usr/local/bin/t3-fleet-gateway doctor || echo "doctor reported failures: fix them before trusting the gateway"
 else
   echo "no /etc/t3-fleet-gateway/config.json yet: write it (see README), then run this again"
 fi

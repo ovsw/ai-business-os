@@ -34,6 +34,7 @@ Files here: `t3-fleet-gateway-install.sh` (install and update), `t3-fleet-gatewa
 From forge, copy this folder to the server and run the script with the commit to run:
 
 ```sh
+ssh root@159.195.35.169 mkdir -p /root/t3-fleet-gateway-deploy
 scp services/t3-fleet-gateway/t3-fleet-gateway-install.sh services/t3-fleet-gateway/t3-fleet-gateway.service services/t3-fleet-gateway/t3-fleet-gateway root@159.195.35.169:/root/t3-fleet-gateway-deploy/
 ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/t3-fleet-gateway-install.sh <commit>
 ```
@@ -41,7 +42,8 @@ ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/t3-fleet-gateway-install.s
 It checks out `<commit>` and runs `npm ci --omit=dev --ignore-scripts` in `/srv/t3-fleet-gateway/app.new`
 while the service keeps running (a failed download leaves it as it was); then it stops the service, backs
 up the data, swaps the code in (the previous code stays in `app.old`), runs `t3-fleet-gateway doctor`
-(which applies any database migration) and starts the service again.
+(which applies any database migration), starts the service again and, once it answers, runs `doctor`
+again and shows its result.
 Read the [changelog](https://github.com/boundsj/t3-fleet-gateway/blob/main/CHANGELOG.md) between the pinned
 commit and the new one first, then update the pin above and in the PR. A newer Node: `NODE_VERSION=v24.x.y`
 in front of the script. Roll back: run it with the old commit. If the new one migrated the database, then
