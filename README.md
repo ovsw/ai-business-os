@@ -18,6 +18,11 @@ the source of the version they use.
 - The name and the icons.
 - Tuff's workflows that close pull requests and publish Tuff's releases are gone.
 - The support address in one error message is gone.
+- How many agents in a row may hand work on is a server setting.
+- A typed `@Name` becomes a mention without being picked from the list.
+
+The full list, with the reason for each change and what to do with it when a new
+Tuff release is taken in, is in [FORK.md](FORK.md).
 
 `CHANGELOG.md` is Tuff's own, up to 1.1.0.
 
