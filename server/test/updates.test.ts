@@ -107,7 +107,7 @@ test('GitHub’s answer is read as a release, or not at all', () => {
   assert.equal(readRelease({ message: 'API rate limit exceeded' }), null)
 })
 
-test('the check asks once, with Tuff/<version> and nothing about the server, and keeps the answer', async () => {
+test('the check asks once, with Magoris/<version> and nothing about the server, and keeps the answer', async () => {
   const { d, asked, kept } = deps()
   assert.equal(await checkForRelease(d), 'heard')
   assert.equal(asked.length, 1)
@@ -116,7 +116,7 @@ test('the check asks once, with Tuff/<version> and nothing about the server, and
   const init = asked[0]!.init!
   assert.equal(init.method ?? 'GET', 'GET')
   assert.equal(init.body, undefined)
-  assert.deepEqual(init.headers, { accept: 'application/vnd.github+json', 'user-agent': 'Tuff/1.2.0' })
+  assert.deepEqual(init.headers, { accept: 'application/vnd.github+json', 'user-agent': 'Magoris/1.2.0' })
   assert.ok(init.signal, 'a timeout')
   assert.deepEqual(kept, [readRelease(release())])
 })

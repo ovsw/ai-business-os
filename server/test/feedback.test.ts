@@ -118,7 +118,7 @@ test('a request is nothing until its address is confirmed, by a press and not by
   const token = linkIn(email)
   assert.ok(token, 'a link was mailed')
   const mail = [...outbox].reverse().find((m) => m.to === email)!
-  // From Tuff, with a plain subject: the page is named in the words only.
+  // From Magoris, with a plain subject: the page is named in the words only.
   assert.equal(mail.subject, 'Confirm your request')
   assert.equal(mail.fromName, undefined)
   assert.match(mail.text, /Acme/)

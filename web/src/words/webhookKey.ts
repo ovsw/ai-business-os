@@ -28,13 +28,13 @@ export const WEBHOOK_KEY = say({
     'Depuis le déclencheur API de la routine sur claude.ai/code/routines.',
   ],
   routineRights: [
-    'When you connect Tuff’s MCP connector for the routine, sign in as this agent. Then it works with this agent’s rights and projects. Signed in as you, it has all of yours.',
-    'Quand vous connectez le connecteur MCP de Tuff pour la routine, connectez-vous en tant que cet agent. Elle travaille alors avec les droits et les projets de cet agent. Connectée en votre nom, elle a tous les vôtres.',
+    'When you connect Magoris’s MCP connector for the routine, sign in as this agent. Then it works with this agent’s rights and projects. Signed in as you, it has all of yours.',
+    'Quand vous connectez le connecteur MCP de Magoris pour la routine, connectez-vous en tant que cet agent. Elle travaille alors avec les droits et les projets de cet agent. Connectée en votre nom, elle a tous les vôtres.',
   ],
   routineToken: ['Routine token', 'Jeton de la routine'],
   routineTokenHint: [
-    'Sent as Authorization. Up to 30 runs an hour; Tuff sends no more.',
-    'Envoyé comme Authorization. 30 lancements par heure au plus ; Tuff n’en envoie pas davantage.',
+    'Sent as Authorization. Up to 30 runs an hour; Magoris sends no more.',
+    'Envoyé comme Authorization. 30 lancements par heure au plus ; Magoris n’en envoie pas davantage.',
   ],
   routineBadUrl: [
     'Use the routine’s URL: https://api.anthropic.com/v1/claude_code/routines/…/fire',
@@ -42,7 +42,7 @@ export const WEBHOOK_KEY = say({
   ],
   routineLimit: ['Up to 30 runs an hour.', '30 lancements par heure au plus.'],
   routineMade: [
-    'Copy the token now — it won’t be shown again. The routine reads and answers through Tuff’s MCP connector, or with this token.',
-    'Copiez le jeton maintenant : il ne sera plus affiché. La routine lit et répond via le connecteur MCP de Tuff, ou avec ce jeton.',
+    'Copy the token now — it won’t be shown again. The routine reads and answers through Magoris’s MCP connector, or with this token.',
+    'Copiez le jeton maintenant : il ne sera plus affiché. La routine lit et répond via le connecteur MCP de Magoris, ou avec ce jeton.',
   ],
 })

@@ -16,7 +16,7 @@ import { forbidden, missing } from './objects.js'
  * - `GET /auth/slack/callback`, where Slack sends the owner back with a
  *   code: on into the app, which is signed in and finishes it.
  * - `/api/slack…`, the workspace's connection and a project's channel.
- * - `POST /hooks/slack`, where Slack says a Tuff address was pasted.
+ * - `POST /hooks/slack`, where Slack says a Magoris address was pasted.
  *   Believed only with its signature, and
  *   all it can do is queue a preview for the worker.
  */
@@ -210,13 +210,13 @@ slackApi.post('/slack', async (c) => {
   })
   /*
    * Not revoked: Slack gives an app one bot token a Slack workspace, so the
-   * token in hand is the one the other Tuff workspace is posting with, and
+   * token in hand is the one the other Magoris workspace is posting with, and
    * revoking it here would switch that one off for whoever pressed this.
    */
   if (said === 'taken')
-    return c.json({ error: { code: 'conflict', message: 'That Slack workspace is connected to another Tuff workspace.' } }, 409)
+    return c.json({ error: { code: 'conflict', message: 'That Slack workspace is connected to another Magoris workspace.' } }, 409)
   if (said !== 'ok') return c.json(forbidden, 403)
-  /* Moved to another Slack: the one left behind no longer has Tuff in it. */
+  /* Moved to another Slack: the one left behind no longer has Magoris in it. */
   await letGo(openSecret(old))
   return c.json({ team_name: got.teamName }, 201)
 })
@@ -296,13 +296,16 @@ slackApi.put('/projects/:id/slack', async (c) => {
   const row = await connection(ctx)
   if (!row) return c.json({ error: { code: 'invalid', message: 'Connect Slack in the workspace’s settings first.' } }, 400)
   if (row.broken_at)
-    return c.json({ error: { code: 'invalid', message: 'Slack stopped accepting Tuff. The owner connects it again in Settings.' } }, 400)
+    return c.json({ error: { code: 'invalid', message: 'Slack stopped accepting Magoris. The owner connects it again in Settings.' } }, 400)
   const t = await token(ctx)
   const channels = t ? await channelsOf(t).catch(() => null) : null
   if (!channels) return c.json({ error: { code: 'unavailable', message: 'Slack didn’t answer. Try again in a moment.' } }, 502)
   const channel = visibleTo(ctx, channels).find((ch) => ch.id === body.data.channel_id)
   if (!channel)
-    return c.json({ error: { code: 'invalid', message: 'Tuff can’t post in that channel. In a private channel, add the app first.' } }, 400)
+    return c.json(
+      { error: { code: 'invalid', message: 'Magoris can’t post in that channel. In a private channel, add the app first.' } },
+      400,
+    )
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`select 1 from project where id = ${projectId} and deleted_at is null`
     if (!p) return false

@@ -1,5 +1,8 @@
 # Running Tuff on your own server
 
+> This page is Tuff's, unchanged. It describes Tuff's Docker install and Tuff's
+> published images, and has not been adapted to Magoris yet.
+
 The README has the short version. This is everything else: each setting,
 versions and updates, building from source, checking the image's
 signature, running behind a proxy of your own, the owner from the command

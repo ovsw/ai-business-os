@@ -102,5 +102,5 @@ reads as a translation. One word for one thing, everywhere.
   and `;`; a no-break space (U+00A0, ` `) before `:` and inside « »;
   the apostrophe `’`; the ellipsis `…`. Numbers and dates from `LOCALE`.
 - **Counts**: `one(n)` from `data/words.ts` — French counts 0 and 1 as one.
-- Product names and things people type are never translated: Tuff, Slack,
+- Product names and things people type are never translated: Magoris, Slack,
   Claude, ChatGPT, MCP, a task's title.

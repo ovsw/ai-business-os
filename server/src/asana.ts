@@ -19,7 +19,7 @@ async function asana<T>(token: string, path: string, inPlace = true): Promise<{ 
   const r = await patiently(
     () =>
       fetch(`${API}${path}`, {
-        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'Tuff' },
+        headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': 'Magoris' },
         redirect: 'manual',
         signal: AbortSignal.timeout(30_000),
       }),

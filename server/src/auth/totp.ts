@@ -77,7 +77,7 @@ export function totpStep(secret: string, code: string): number | null {
   return matched
 }
 
-export function otpauthUrl(secret: string, email: string, issuer = 'Tuff'): string {
+export function otpauthUrl(secret: string, email: string, issuer = 'Magoris'): string {
   // The colon between them as itself, as the key URI format writes it.
   const label = `${encodeURIComponent(issuer)}:${encodeURIComponent(email)}`
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=${DIGITS}&period=${STEP}`

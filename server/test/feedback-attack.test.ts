@@ -353,7 +353,7 @@ test('a page keeps its old address for thirty days, and two renames at once cann
   assert.equal(owners.length, 1)
 })
 
-test('the confirmation mail is from Tuff with a plain subject, the page named only in its words', async () => {
+test('the confirmation mail is from Magoris with a plain subject, the page named only in its words', async () => {
   const { slug } = await setUp('Acme Support')
   const email = `fr-${stamp()}@example.com`
   await asker()('POST', `/${slug}/requests`, { title: 'x', email })

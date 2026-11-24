@@ -275,7 +275,7 @@ test('an account with nothing to type hands its workspace over only with a code 
   assert.equal((await req('POST', '/api/me/inbox-code', token, {})).status, 202)
   const [me] = await owner<{ email: string }[]>`select email::text from app_user where actor_id = ${ctx.actorId}`
   const mail = [...outbox].reverse().find((m) => m.to === me!.email)!
-  const code = /(\d{6}) is your Tuff code/.exec(mail.subject)![1]!
+  const code = /(\d{6}) is your Magoris code/.exec(mail.subject)![1]!
   assert.equal((await hand(code === '000000' ? '111111' : '000000')).status, 403)
   assert.equal((await hand(code)).status, 200)
 })

@@ -312,11 +312,11 @@ test('the subject: VAPID_SUBJECT, else an https APP_URL, else the address mail i
 
   /* Mail saved in Server settings: the address it is sent from. */
   await owner`insert into instance_mail (via, resend_key_enc, sender)
-              values ('resend', ${seal('mail', 're_test_0123456789')}, 'Tuff <tuff@example.org>')`
+              values ('resend', ${seal('mail', 're_test_0123456789')}, 'Magoris <magoris@example.org>')`
   forgetSavedMail()
   forgetPushSubject()
   await freshPushKey()
-  assert.equal(vapidSubject(), 'mailto:tuff@example.org')
+  assert.equal(vapidSubject(), 'mailto:magoris@example.org')
   assert.equal(webPushConfigured(), true)
   assert.equal(vapidPublicKey(), vapidPair()!.publicKey)
 
@@ -332,7 +332,7 @@ test('the subject: VAPID_SUBJECT, else an https APP_URL, else the address mail i
   env.mailFrom = ''
   forgetPushSubject()
   await freshPushKey()
-  assert.equal(vapidSubject(), 'mailto:tuff@example.org')
+  assert.equal(vapidSubject(), 'mailto:magoris@example.org')
 
   /* The environment's subject over all of it. */
   env.vapidSubject = 'mailto:push@example.com'
@@ -357,7 +357,7 @@ test('the subject: VAPID_SUBJECT, else an https APP_URL, else the address mail i
     env.appUrl = 'http://localhost:3000'
     forgetPushSubject()
     await freshPushKey()
-    assert.equal(vapidSubject(), 'mailto:tuff@example.org')
+    assert.equal(vapidSubject(), 'mailto:magoris@example.org')
     assert.ok(!vapidSubject().includes(boss))
   } finally {
     env.appUrl = ''
@@ -386,7 +386,7 @@ test('a message is signed with the kept pair and the sender’s address, and the
     format: 'jwk',
   })
   await jwtVerify(m[1]!, key)
-  assert.equal(decodeJwt(m[1]!).sub, 'mailto:tuff@example.org')
+  assert.equal(decodeJwt(m[1]!).sub, 'mailto:magoris@example.org')
 
   const r = await app.request('/api/push', { headers: { authorization: `Bearer ${person.token}` } })
   const text = await r.text()

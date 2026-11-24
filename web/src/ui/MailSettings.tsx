@@ -136,7 +136,7 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
   )
 }
 
-/** How the server sends, in one line: "SMTP, smtp.example.com:465, from Tuff <tuff@example.com>". */
+/** How the server sends, in one line: "SMTP, smtp.example.com:465, from Magoris <magoris@example.com>". */
 export function mailSummary(m: MailSetup): string {
   const how = m.via === 'resend' ? W.resend : `${W.smtp}, ${m.host ?? ''}${m.port ? `:${m.port}` : ''}`
   return m.sender ? W.via(how, m.sender) : how

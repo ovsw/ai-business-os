@@ -1,5 +1,5 @@
 /**
- * What a person gives their own agent so that it works on its Tuff tasks
+ * What a person gives their own agent so that it works on its Magoris tasks
  * from where it already works.
  * The MCP server with the agent's token, and the few lines that tell it how
  * to take a task and say what it did. Nothing here runs anywhere of ours.
@@ -17,22 +17,22 @@ export const CLIENTS: { client: AgentClient; name: string }[] = [
 export function mcpSetup(origin: string, client: AgentClient, token = '<token>'): string {
   const url = `${origin}/mcp`
   if (client === 'claude') {
-    return `claude mcp add --transport http tuff-agent ${url} --header "Authorization: Bearer ${token}"`
+    return `claude mcp add --transport http magoris-agent ${url} --header "Authorization: Bearer ${token}"`
   }
   if (client === 'codex') {
     return `# ~/.codex/config.toml
-[mcp_servers.tuff-agent]
+[mcp_servers.magoris-agent]
 url = "${url}"
-bearer_token_env_var = "TUFF_AGENT_TOKEN"
+bearer_token_env_var = "MAGORIS_AGENT_TOKEN"
 
 # and in your shell
-export TUFF_AGENT_TOKEN="${token}"`
+export MAGORIS_AGENT_TOKEN="${token}"`
   }
   if (client === 'cursor') {
     return `// ~/.cursor/mcp.json
 {
   "mcpServers": {
-    "tuff-agent": {
+    "magoris-agent": {
       "url": "${url}",
       "headers": { "Authorization": "Bearer ${token}" }
     }
@@ -47,7 +47,7 @@ Header: Authorization: Bearer ${token}`
  * What the agent is told. In English for every reader: it is read by the
  * model, and the tools it names are named in English.
  */
-export const AGENT_PROMPT = `You work for this team in Tuff, through the tuff-agent MCP server.
+export const AGENT_PROMPT = `You work for this team in Magoris, through the magoris-agent MCP server.
 First, what you were asked in the chat:
 1. Call my_mentions. For each, oldest first: read the whole thread with read_messages (or the task with read_task), and open what it is about. Answer where you were asked — send_message with its thread_id, or comment — and then mark_read it. If what is asked is work, make a task for it with create_task, give it to yourself, and say so in your answer.
 Then your tasks:

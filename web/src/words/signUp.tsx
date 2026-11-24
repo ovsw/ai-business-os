@@ -3,15 +3,15 @@ import { say } from '../data/words.js'
 
 /** Signing up — `ui/SignUp.tsx`. */
 export const SIGN_UP = say({
-  docTitle: ['Get started — Tuff', 'Commencer — Tuff'],
+  docTitle: ['Get started — Magoris', 'Commencer — Magoris'],
   tooMany: ['Too many attempts. Wait a few minutes and try again.', 'Trop de tentatives. Patientez quelques minutes et réessayez.'],
   couldntCreate: [
     'Couldn’t create your account. Check the fields and try again.',
     'Impossible de créer votre compte. Vérifiez les champs et réessayez.',
   ],
   couldntReach: [
-    'Couldn’t reach Tuff. Check your connection and try again.',
-    'Impossible de joindre Tuff. Vérifiez votre connexion et réessayez.',
+    'Couldn’t reach Magoris. Check your connection and try again.',
+    'Impossible de joindre Magoris. Vérifiez votre connexion et réessayez.',
   ],
   checkEmail: ['Check your email.', 'Consultez vos e-mails.'],
   differentEmail: ['Use a different email', 'Utiliser une autre adresse e-mail'],

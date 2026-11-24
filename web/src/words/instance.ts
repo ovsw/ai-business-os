@@ -44,7 +44,7 @@ export const INSTANCE = say({
 
   version: ['Version', 'Version'],
   running: [(v: string) => `Version ${v}`, (v: string) => `Version ${v}`],
-  checkOn: ['Tuff checks for new versions once a day.', 'Tuff recherche une nouvelle version une fois par jour.'],
+  checkOn: ['Magoris checks for new versions once a day.', 'Magoris recherche une nouvelle version une fois par jour.'],
   checkOff: ['Checking for new versions is off.', 'La recherche de nouvelles versions est désactivée.'],
   unreleased: [
     'A development build. It doesn’t check for new versions.',

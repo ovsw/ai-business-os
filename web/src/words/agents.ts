@@ -21,12 +21,12 @@ export const AGENTS = say({
   reachMcpLine: ['It comes for its tasks', 'Il prend ses tâches'],
   otherClient: ['Other', 'Autre'],
   stepServer: [
-    'Add Tuff to your agent as an MCP server, with the token above.',
-    'Ajoutez Tuff à votre agent comme serveur MCP, avec le jeton ci-dessus.',
+    'Add Magoris to your agent as an MCP server, with the token above.',
+    'Ajoutez Magoris à votre agent comme serveur MCP, avec le jeton ci-dessus.',
   ],
   stepServerLater: [
-    'Add Tuff to your agent as an MCP server, with the token Tuff showed when it was connected.',
-    'Ajoutez Tuff à votre agent comme serveur MCP, avec le jeton affiché par Tuff à la connexion.',
+    'Add Magoris to your agent as an MCP server, with the token Magoris showed when it was connected.',
+    'Ajoutez Magoris à votre agent comme serveur MCP, avec le jeton affiché par Magoris à la connexion.',
   ],
   stepPrompt: [
     'Tell it how to work on its tasks — the prompt below.',
@@ -46,10 +46,10 @@ export const AGENTS = say({
     'Copy the token now — it won’t be shown again. It’s already in the setup below.',
     'Copiez le jeton maintenant : il ne sera plus affiché. Il figure déjà dans la configuration ci-dessous.',
   ],
-  reachWebhookLine: ['Tuff calls its address', 'Tuff appelle son adresse'],
+  reachWebhookLine: ['Magoris calls its address', 'Magoris appelle son adresse'],
   /* Short enough for a third of the connect window; the line says whose. */
   reachRoutine: ['Routine', 'Routine'],
-  reachRoutineLine: ['Tuff wakes Claude Code', 'Tuff réveille Claude Code'],
+  reachRoutineLine: ['Magoris wakes Claude Code', 'Magoris réveille Claude Code'],
   /* What happens after Connect, for an agent through MCP. */
   mcpHow: ['How it connects', 'Comment il se connecte'],
   mcpStepConnect: ['Connect', 'Connectez-le'],
@@ -57,12 +57,12 @@ export const AGENTS = say({
     'You get its token, shown once, and a ready setup.',
     'Vous recevez son jeton, affiché une seule fois, et une configuration prête.',
   ],
-  mcpStepServerHead: ['Add Tuff as an MCP server', 'Ajoutez Tuff comme serveur MCP'],
+  mcpStepServerHead: ['Add Magoris as an MCP server', 'Ajoutez Magoris comme serveur MCP'],
   mcpStepServer: ['In your agent, with that token.', 'Dans votre agent, avec ce jeton.'],
   mcpStepRunHead: ['Run it with the prompt', 'Lancez-le avec le prompt'],
   mcpStepRun: [
-    'It takes its tasks and reports back. Tuff sends it nothing.',
-    'Il prend ses tâches et en rend compte. Tuff ne lui envoie rien.',
+    'It takes its tasks and reports back. Magoris sends it nothing.',
+    'Il prend ses tâches et en rend compte. Magoris ne lui envoie rien.',
   ],
   /* Changing it on its page. */
   reachSave: ['Save', 'Enregistrer'],
@@ -74,12 +74,12 @@ export const AGENTS = say({
     'Vous recevrez un nouveau secret de webhook, et l’ancien cessera de fonctionner.',
   ],
   reachToMcp: [
-    'Tuff stops calling it, and removes its URL and Authorization header.',
-    'Tuff cesse de l’appeler, et retire son URL et son en-tête Authorization.',
+    'Magoris stops calling it, and removes its URL and Authorization header.',
+    'Magoris cesse de l’appeler, et retire son URL et son en-tête Authorization.',
   ],
   reachNewSecret: [
-    'Copy the secret now — it won’t be shown again. It checks that a webhook came from Tuff.',
-    'Copiez le secret maintenant\u00a0: il ne sera plus affiché. Il vérifie qu’un webhook vient bien de Tuff.',
+    'Copy the secret now — it won’t be shown again. It checks that a webhook came from Magoris.',
+    'Copiez le secret maintenant\u00a0: il ne sera plus affiché. Il vérifie qu’un webhook vient bien de Magoris.',
   ],
   reachSecretFor: [(name: string) => `Webhook secret for ${name}`, (name: string) => `Secret du webhook de ${name}`],
   couldntReach: ['Couldn’t change how it’s reached. Try again.', 'Impossible de changer la façon de le joindre. Réessayez.'],
@@ -88,8 +88,8 @@ export const AGENTS = say({
   projects: ['Projects', 'Projets'],
   webhook: ['Webhook URL', 'URL du webhook'],
   webhookHint: [
-    'Where Tuff sends a task given to the agent, or a mention of it. Signed, like every webhook.',
-    'L’adresse où Tuff envoie une tâche attribuée à l’agent, ou une mention. Signé, comme chaque webhook.',
+    'Where Magoris sends a task given to the agent, or a mention of it. Signed, like every webhook.',
+    'L’adresse où Magoris envoie une tâche attribuée à l’agent, ou une mention. Signé, comme chaque webhook.',
   ],
   connectedBy: [(who: string) => `Connected by ${who}`, (who: string) => `Connecté par ${who}`],
   inProjects: [(n: number) => `${n} ${one(n) ? 'project' : 'projects'}`, (n: number) => `${n} ${one(n) ? 'projet' : 'projets'}`],
@@ -104,8 +104,8 @@ export const AGENTS = say({
   noneYet: ['No agents yet.', 'Aucun agent pour l’instant.'],
   ready: [(name: string) => `${name} is connected`, (name: string) => `${name} est connecté`],
   copyBoth: [
-    'Copy these now — they won’t be shown again. The token lets the agent read and write in its projects through MCP; the secret checks that a webhook came from Tuff.',
-    'Copiez-les maintenant\u00a0: ils ne seront plus affichés. Le jeton permet à l’agent de lire et d’écrire dans ses projets via MCP\u00a0; le secret vérifie qu’un webhook vient bien de Tuff.',
+    'Copy these now — they won’t be shown again. The token lets the agent read and write in its projects through MCP; the secret checks that a webhook came from Magoris.',
+    'Copiez-les maintenant\u00a0: ils ne seront plus affichés. Le jeton permet à l’agent de lire et d’écrire dans ses projets via MCP\u00a0; le secret vérifie qu’un webhook vient bien de Magoris.',
   ],
   token: ['Token', 'Jeton'],
   secret: ['Webhook secret', 'Secret du webhook'],
@@ -144,8 +144,8 @@ export const AGENTS = say({
   removeFrom: [(project: string) => `Remove from ${project}`, (project: string) => `Retirer de ${project}`],
   couldntAdd: ['Couldn’t add it to the project. Try again.', 'Impossible de l’ajouter au projet. Réessayez.'],
   couldntRemove: ['Couldn’t remove it from the project. Try again.', 'Impossible de le retirer du projet. Réessayez.'],
-  /* Tuff's connector signed in as it. */
-  signedInHead: ['Signed in through Tuff’s connector', 'Connecté via le connecteur de Tuff'],
+  /* Magoris's connector signed in as it. */
+  signedInHead: ['Signed in through Magoris’s connector', 'Connecté via le connecteur de Magoris'],
   signedInBy: [(who: string, when: string) => `By ${who} · ${when}`, (who: string, when: string) => `Par ${who} · ${when}`],
   endConnection: ['Disconnect', 'Déconnecter'],
   endConnectionOf: [(client: string) => `Disconnect ${client}`, (client: string) => `Déconnecter ${client}`],

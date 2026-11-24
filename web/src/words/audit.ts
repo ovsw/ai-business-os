@@ -83,7 +83,7 @@ export const AUDIT = say({
     (who: string, what: string) => `${who} disconnected ${what}`,
     (who: string, what: string) => `${who} a déconnecté ${what}`,
   ],
-  /* Tuff's connector signed in as an agent. */
+  /* Magoris's connector signed in as an agent. */
   linkedAs: [
     (who: string, client: string, agent: string) => `${who} connected ${client} as ${agent}`,
     (who: string, client: string, agent: string) => `${who} a connecté ${client} en tant que ${agent}`,

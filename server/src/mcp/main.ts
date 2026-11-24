@@ -9,13 +9,13 @@
  * Run with: TRACKER_TOKEN=tok_... TRACKER_URL=http://localhost:8787
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { tuffServer } from './tools.js'
+import { magorisServer } from './tools.js'
 
 /* `TUFF_*` since the product was named; `TRACKER_*` still read, so an
    agent set up before then keeps working. */
-const token = process.env.TUFF_TOKEN ?? process.env.TRACKER_TOKEN
-const base = process.env.TUFF_URL ?? process.env.TRACKER_URL ?? 'http://localhost:8787'
-if (!token) throw new Error('TUFF_TOKEN is not set')
+const token = process.env.MAGORIS_TOKEN ?? process.env.TUFF_TOKEN ?? process.env.TRACKER_TOKEN
+const base = process.env.MAGORIS_URL ?? process.env.TUFF_URL ?? process.env.TRACKER_URL ?? 'http://localhost:8787'
+if (!token) throw new Error('MAGORIS_TOKEN is not set')
 
 async function call(path: string, init: RequestInit = {}): Promise<unknown> {
   const res = await fetch(`${base}${path}`, {
@@ -38,4 +38,4 @@ async function call(path: string, init: RequestInit = {}): Promise<unknown> {
   return body
 }
 
-await tuffServer(call, base.replace(/\/$/, '')).connect(new StdioServerTransport())
+await magorisServer(call, base.replace(/\/$/, '')).connect(new StdioServerTransport())

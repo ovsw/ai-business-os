@@ -117,12 +117,12 @@ setup.post('/setup/mail/test', async (c) => {
   if (!(await spendOn(`setup-letter:${clientOf(c)}`, 5, 900))) return c.json(tooMany, 429)
   const w = say(
     {
-      subject: ['A test email from Tuff', 'Un e-mail de test de Tuff'],
+      subject: ['A test email from Magoris', 'Un e-mail de test de Magoris'],
       line: [
-        'Email from your Tuff server works. You sent this from the setup screen.',
-        'L’envoi d’e-mails de votre serveur Tuff fonctionne. Vous l’avez envoyé depuis l’écran de configuration.',
+        'Email from your Magoris server works. You sent this from the setup screen.',
+        'L’envoi d’e-mails de votre serveur Magoris fonctionne. Vous l’avez envoyé depuis l’écran de configuration.',
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Magoris', 'Ouvrir Magoris'],
     },
     heard(c),
   )

@@ -81,7 +81,7 @@ export function refusalBody(r: MailRefusal) {
 /** What is wrong with it, in a sentence a person reads, or null. */
 export function mailRefusal(input: MailInput): MailRefusal | null {
   if (!readMailFrom(input.sender)) {
-    return refuse('bad_sender', 'Write the sender as tuff@example.com or Tuff <tuff@example.com>.')
+    return refuse('bad_sender', 'Write the sender as magoris@example.com or Magoris <magoris@example.com>.')
   }
   if (input.via === 'resend') {
     if (input.key && !/^[A-Za-z0-9_.-]{8,256}$/.test(input.key)) return refuse('bad_key', 'That isn’t a Resend API key.')
@@ -93,7 +93,7 @@ export function mailRefusal(input: MailInput): MailRefusal | null {
   if (input.security === 'none' && (input.user || input.password || !nearbyHost(host))) {
     return refuse(
       'plain_not_allowed',
-      'Without TLS, Tuff only sends through a server on this machine or its own network, with no user or password.',
+      'Without TLS, Magoris only sends through a server on this machine or its own network, with no user or password.',
     )
   }
   return null
@@ -119,7 +119,7 @@ export async function saveMail(tx: Tx, input: MailInput, setupHash: string | nul
     if (at === 'private') {
       return refuse(
         'private_host',
-        'That server is on a private network. Tuff sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.',
+        'That server is on a private network. Magoris sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.',
       )
     }
   }

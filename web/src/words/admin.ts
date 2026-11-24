@@ -3,8 +3,8 @@ import { one, say } from '../data/words.js'
 /** Webhooks, the security log and import — `ui/Admin.tsx`, `ui/AuditLog.tsx`. */
 export const ADMIN = say({
   webhooksHint: [
-    'Sends every change in the workspace to a URL. Each delivery is signed, so the receiver can check it came from Tuff.',
-    'Envoie chaque modification de l’espace de travail à une URL. Chaque envoi est signé, pour que le destinataire puisse vérifier qu’il vient de Tuff.',
+    'Sends every change in the workspace to a URL. Each delivery is signed, so the receiver can check it came from Magoris.',
+    'Envoie chaque modification de l’espace de travail à une URL. Chaque envoi est signé, pour que le destinataire puisse vérifier qu’il vient de Magoris.',
   ],
   lastResponse: [(status: number) => `Last response ${status}`, (status: number) => `Dernière réponse ${status}`],
   noDeliveries: ['No deliveries yet', 'Aucun envoi pour l’instant'],

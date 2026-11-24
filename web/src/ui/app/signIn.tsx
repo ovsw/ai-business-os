@@ -138,7 +138,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
     )
 
   return (
-    <AuthShell title={handoff ? W.oneMoreStep : W.signInToTuff}>
+    <AuthShell title={handoff ? W.oneMoreStep : W.signInToMagoris}>
       {removed !== null && (
         <p
           role="status"

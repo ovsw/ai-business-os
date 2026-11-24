@@ -168,7 +168,7 @@ test('a GitHub is added only with the password, signs in afterwards, and the add
   )
   assert.equal(await signsIn(mine), me.actorId)
   const told = [...outbox].reverse().find((m) => m.to === me.email)!
-  assert.match(told.subject, /GitHub can now sign in to your Tuff account/)
+  assert.match(told.subject, /GitHub can now sign in to your Magoris account/)
   assert.match(told.text, new RegExp(mine.email!.replace('.', '\\.')))
 })
 
@@ -232,12 +232,12 @@ test('one is removed only with the proof, never the last, and the address is tol
   assert.equal(asked.asks, 'email')
   // A code sent for leaving — deleting, handing over — does not change a way in.
   assert.equal((await call('POST', '/api/me/inbox-code', me.token, {})).status, 202)
-  const leaving = /(\d{6}) is your Tuff code/.exec([...outbox].reverse().find((m) => m.to === me.email)!.subject)![1]!
+  const leaving = /(\d{6}) is your Magoris code/.exec([...outbox].reverse().find((m) => m.to === me.email)!.subject)![1]!
   assert.equal((await call('DELETE', `/api/me/ways-in/${way!.id}`, me.token, { code: leaving })).status, 403)
   assert.equal((await call('POST', '/api/me/inbox-code', me.token, { for: 'ways' })).status, 202)
   const mail = [...outbox].reverse().find((m) => m.to === me.email)!
   assert.match(mail.text, /add or remove a way to sign in/)
-  const code = /(\d{6}) is your Tuff code/.exec(mail.subject)![1]!
+  const code = /(\d{6}) is your Magoris code/.exec(mail.subject)![1]!
   const last = await call('DELETE', `/api/me/ways-in/${way!.id}`, me.token, { code })
   assert.equal(last.status, 409)
   assert.equal((await ways(me.token)).ways.length, 1)
@@ -250,7 +250,7 @@ test('one is removed only with the proof, never the last, and the address is tol
   assert.deepEqual((await ways(me.token)).ways, [])
   assert.equal(await signsIn(first), null)
   const told = [...outbox].reverse().find((m) => m.to === me.email)!
-  assert.match(told.subject, /GitHub was removed from your Tuff account/)
+  assert.match(told.subject, /GitHub was removed from your Magoris account/)
 })
 
 test('a connected tool can neither see nor change how somebody signs in', async () => {
@@ -331,7 +331,7 @@ test('an app adds a way in with its secret, over the session that asked', async 
   )
   assert.equal(await signsIn(mine), me.actorId)
   const told = [...outbox].reverse().find((m) => m.to === me.email)!
-  assert.match(told.subject, /GitHub can now sign in to your Tuff account/)
+  assert.match(told.subject, /GitHub can now sign in to your Magoris account/)
   // Once: the same address and secret again are refused.
   assert.equal((await finish(me.token, { linked: s.linked, verifier: s.verifier })).status, 410)
 })

@@ -58,7 +58,7 @@ export function kitOf(job: Claimed): Kit {
       /* The Markdown workers busy (`parsing-off-thread.md`): a wait, for as
          long as the answer says, never the end of the import. */
       if (r.status === 503) throw new Later(Math.max(5, Number(r.headers.get('retry-after')) || 15))
-      if (r.status >= 400 && r.status < 500) throw new Stopped(`Tuff refused part of the import (${r.status}).`)
+      if (r.status >= 400 && r.status < 500) throw new Stopped(`Magoris refused part of the import (${r.status}).`)
       if (!r.ok) throw new Error(`${path} → ${r.status}`)
       return (await r.json()) as T
     },

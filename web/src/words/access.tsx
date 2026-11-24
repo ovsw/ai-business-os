@@ -28,7 +28,7 @@ export const ACCESS = say({
   sendAnother: ['Send another', 'Renvoyer'],
   couldntSend: ['Couldn’t send it. Wait a moment and try again.', 'Impossible de l’envoyer. Patientez un instant et réessayez.'],
 
-  confirmingTitle: ['Confirming your email — Tuff', 'Confirmation de votre adresse e-mail — Tuff'],
+  confirmingTitle: ['Confirming your email — Magoris', 'Confirmation de votre adresse e-mail — Magoris'],
   confirming: ['Confirming…', 'Confirmation…'],
   confirmed: ['Email confirmed.', 'Adresse e-mail confirmée.'],
   changed: ['Email changed.', 'Adresse e-mail modifiée.'],
@@ -38,8 +38,8 @@ export const ACCESS = say({
   failed: ['That didn’t work.', 'Cela n’a pas fonctionné.'],
   saidConfirmed: ['Your email is confirmed. Sign in to continue.', 'Votre adresse e-mail est confirmée. Connectez-vous pour continuer.'],
   saidChanged: [
-    (email: string) => `From now on, you sign in with ${email}, and emails from Tuff go there.`,
-    (email: string) => `Désormais, vous vous connectez avec ${email}, et les e-mails de Tuff y sont envoyés.`,
+    (email: string) => `From now on, you sign in with ${email}, and emails from Magoris go there.`,
+    (email: string) => `Désormais, vous vous connectez avec ${email}, et les e-mails de Magoris y sont envoyés.`,
   ],
   saidApproved: [
     (email: string) => `We sent a link to ${email}. Open it to finish the change.`,
@@ -55,10 +55,10 @@ export const ACCESS = say({
     'Il a déjà été utilisé, ou date de plus d’un jour. Inscrivez-vous de nouveau avec la même adresse e-mail pour en recevoir un nouveau.',
   ],
   saidFailed: [
-    'Couldn’t reach Tuff. Check your connection and open the link again.',
-    'Impossible de joindre Tuff. Vérifiez votre connexion et rouvrez le lien.',
+    'Couldn’t reach Magoris. Check your connection and open the link again.',
+    'Impossible de joindre Magoris. Vérifiez votre connexion et rouvrez le lien.',
   ],
-  openTuff: ['Open Tuff', 'Ouvrir Tuff'],
+  openMagoris: ['Open Magoris', 'Ouvrir Magoris'],
   signIn: ['Sign in', 'Se connecter'],
 
   withGoogle: ['Continue with Google', 'Continuer avec Google'],
@@ -95,7 +95,7 @@ export const ACCESS = say({
     'Cette invitation est destinée à une autre adresse e-mail. Continuez avec le compte de cette adresse, ou inscrivez-vous avec elle ci-dessous.',
   ],
 
-  forgotTitle: ['Forgot your password — Tuff', 'Mot de passe oublié — Tuff'],
+  forgotTitle: ['Forgot your password — Magoris', 'Mot de passe oublié — Magoris'],
   forgot: ['Forgot your password?', 'Mot de passe oublié ?'],
   forgotSent: [
     (email: string) => `If there’s an account for ${email}, we sent a link to set a new password. It works for an hour.`,
@@ -120,7 +120,7 @@ export const ACCESS = say({
   ],
   backToSignIn: ['Back to sign in', 'Retour à la connexion'],
 
-  resetTitle: ['Set a new password — Tuff', 'Nouveau mot de passe — Tuff'],
+  resetTitle: ['Set a new password — Magoris', 'Nouveau mot de passe — Magoris'],
   reset: ['Set a new password.', 'Définissez un nouveau mot de passe.'],
   resetDone: [
     'Password changed. Every device that was signed in with the old password has been signed out.',
@@ -137,7 +137,7 @@ export const ACCESS = say({
 
   /* The first password, chosen from the sign-up letter — or from an old
      confirmation link, which took the one the account held. */
-  chooseTitle: ['Choose a password — Tuff', 'Choisir un mot de passe — Tuff'],
+  chooseTitle: ['Choose a password — Magoris', 'Choisir un mot de passe — Magoris'],
   choose: ['Choose a password.', 'Choisissez un mot de passe.'],
   saidChoose: [
     'Choose a password to finish signing up. You’ll use it with your email to sign in.',

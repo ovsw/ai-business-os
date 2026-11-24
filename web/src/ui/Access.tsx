@@ -33,7 +33,7 @@ export function AuthShell({ title, children }: { title: string; children: React.
           the name said again what the mark already says. The landing's
           drawing and not the favicon's, which is 64 pixels and soft at
           twice the size on a retina screen. */}
-      <a href="/welcome" aria-label="Tuff" className="block">
+      <a href="/welcome" aria-label="Magoris" className="block">
         <img src="/landing/mark.svg" alt="" draggable={false} width={56} height={56} className="block" />
       </a>
       <div className="mt-12 flex w-full max-w-[400px] flex-col gap-3">
@@ -346,7 +346,7 @@ export function Verify({ token }: { token: string }) {
             className="flex h-11 w-full items-center justify-center rounded-full text-md font-medium"
             style={primaryLook}
           >
-            {moving && signedIn ? W.openTuff : W.signIn}
+            {moving && signedIn ? W.openMagoris : W.signIn}
           </a>
         )}
       </div>

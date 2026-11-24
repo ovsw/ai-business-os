@@ -247,8 +247,8 @@ test('a mail is in the language of the account it goes to, and else the screen�
   await request('/api/me', { method: 'PATCH', token: fr.access_token, body: { language: 'fr' } })
   assert.equal((await request('/auth/password/forgot', { method: 'POST', body: { email: fr.email } })).status, 200)
   const mail = last(fr.email)!
-  assert.equal(mail.subject, 'Choisissez un nouveau mot de passe pour Tuff')
-  assert.match(mail.text, /^Quelqu’un a demandé à changer le mot de passe de votre compte Tuff\./)
+  assert.equal(mail.subject, 'Choisissez un nouveau mot de passe pour Magoris')
+  assert.match(mail.text, /^Quelqu’un a demandé à changer le mot de passe de votre compte Magoris\./)
   assert.match(mail.text, /\nChoisir un nouveau mot de passe : http/)
   assert.match(mail.html, /<html lang="fr">/)
   assert.match(mail.html, /Si le bouton ne fonctionne pas, ouvrez ce lien :/)
@@ -256,13 +256,13 @@ test('a mail is in the language of the account it goes to, and else the screen�
   // Never said: the screen's language decides.
   const unsaid = await someone('reset-unsaid')
   await request('/auth/password/forgot', { method: 'POST', body: { email: unsaid.email }, tongue: 'fr' })
-  assert.equal(last(unsaid.email)!.subject, 'Choisissez un nouveau mot de passe pour Tuff')
+  assert.equal(last(unsaid.email)!.subject, 'Choisissez un nouveau mot de passe pour Magoris')
 
   // Said English: a French screen does not outrank the account.
   const en = await someone('reset-en')
   await request('/api/me', { method: 'PATCH', token: en.access_token, body: { language: 'en' } })
   await request('/auth/password/forgot', { method: 'POST', body: { email: en.email }, tongue: 'fr' })
-  assert.equal(last(en.email)!.subject, 'Set a new password for Tuff')
+  assert.equal(last(en.email)!.subject, 'Set a new password for Magoris')
   assert.doesNotMatch(last(en.email)!.html, /lang=/)
 })
 

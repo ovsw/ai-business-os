@@ -147,7 +147,7 @@ self.addEventListener('push', (event) => {
      the page, where a worker cannot reach it, and a push that arrives whole
      was already written in theirs by the server. */
   const fr = String((self.navigator && self.navigator.language) || '').slice(0, 2).toLowerCase() === 'fr'
-  let told = { title: 'Tuff', body: fr ? 'Du nouveau pour vous' : 'Something for you', url: '/' }
+  let told = { title: 'Magoris', body: fr ? 'Du nouveau pour vous' : 'Something for you', url: '/' }
   try {
     told = { ...told, ...event.data.json() }
   } catch (e) {

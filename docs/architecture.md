@@ -1,4 +1,4 @@
-# How Tuff is built
+# How Magoris is built
 
 A map for somebody opening the code for the first time: what the packages
 are, the path a request takes, how changes reach other screens, what runs
@@ -9,7 +9,7 @@ The API itself is in [the contract](api.md); running a server is in
 ## The packages
 
 A pnpm workspace with three packages. The package and database names say
-`tracker`, the product's name before it was Tuff; renaming them would sign
+`tracker`, the product's name before it was Magoris; renaming them would sign
 everybody out and break every agent's configuration for a word nobody sees.
 
 | Folder | Package | What it is |

@@ -7,7 +7,7 @@
  * while it is open, and whichever is more specific wins — set by effects
  * that run child first, the shell's would otherwise overwrite the task's.
  */
-let place = 'Tuff'
+let place = 'Magoris'
 let detail: string | null = null
 
 function write() {
@@ -15,7 +15,7 @@ function write() {
 }
 
 export function setPlace(p: string): void {
-  place = p || 'Tuff'
+  place = p || 'Magoris'
   write()
 }
 

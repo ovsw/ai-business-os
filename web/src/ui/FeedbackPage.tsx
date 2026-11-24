@@ -197,7 +197,7 @@ function usePage(slug: string): { page: FeedbackPublic | null; missing: boolean;
     }
   }, [slug])
   useEffect(() => {
-    document.title = state.page ? W.title(state.page.name) : 'Tuff'
+    document.title = state.page ? W.title(state.page.name) : 'Magoris'
   }, [state.page])
   return {
     ...state,

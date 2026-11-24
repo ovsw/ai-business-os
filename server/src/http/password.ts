@@ -68,10 +68,10 @@ password.post('/me/password', async (c) => {
   const language = await languageFor(ctx.actorId, heard(c))
   const w = say(
     {
-      subject: ['Your Tuff password was changed', 'Le mot de passe de votre compte Tuff a été modifié'],
+      subject: ['Your Magoris password was changed', 'Le mot de passe de votre compte Magoris a été modifié'],
       what: [
-        'The password for your Tuff account was just changed, and your other devices were signed out.',
-        'Le mot de passe de votre compte Tuff vient d’être modifié, et vos autres appareils ont été déconnectés.',
+        'The password for your Magoris account was just changed, and your other devices were signed out.',
+        'Le mot de passe de votre compte Magoris vient d’être modifié, et vos autres appareils ont été déconnectés.',
       ],
       then: [
         'If this wasn’t you, reset your password now and check the devices under Account.',

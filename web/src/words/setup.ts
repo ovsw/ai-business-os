@@ -2,13 +2,13 @@ import { say } from '../data/words.js'
 
 /** Your own server's first opening — `ui/Setup.tsx`. */
 export const SETUP = say({
-  docTitle: ['Set up Tuff', 'Configurer Tuff'],
+  docTitle: ['Set up Magoris', 'Configurer Magoris'],
   step: [(n: number) => `Step ${n} of 2`, (n: number) => `Étape ${n} sur 2`],
 
   mailTitle: ['Set up email.', 'Configurez l’envoi d’e-mails.'],
   mailIntro: [
-    'Tuff sends invitations, notifications and password reset links by email.',
-    'Tuff envoie les invitations, les notifications et les liens de réinitialisation de mot de passe par e-mail.',
+    'Magoris sends invitations, notifications and password reset links by email.',
+    'Magoris envoie les invitations, les notifications et les liens de réinitialisation de mot de passe par e-mail.',
   ],
   testTo: ['Send a test email to', 'Envoyer un e-mail de test à'],
   test: ['Send a test email', 'Envoyer un e-mail de test'],
@@ -20,12 +20,12 @@ export const SETUP = say({
 
   skipTitle: ['Continue without email?', 'Continuer sans e-mails\u00a0?'],
   skipWont: [
-    'Without email, Tuff can’t send invitations, notifications or password reset links.',
-    'Sans e-mails, Tuff ne peut pas envoyer d’invitations, de notifications ni de liens de réinitialisation de mot de passe.',
+    'Without email, Magoris can’t send invitations, notifications or password reset links.',
+    'Sans e-mails, Magoris ne peut pas envoyer d’invitations, de notifications ni de liens de réinitialisation de mot de passe.',
   ],
   skipWill: [
-    'You can still invite people: Tuff shows you a link to send them yourself.',
-    'Vous pouvez quand même inviter des personnes\u00a0: Tuff vous donne un lien à leur envoyer vous-même.',
+    'You can still invite people: Magoris shows you a link to send them yourself.',
+    'Vous pouvez quand même inviter des personnes\u00a0: Magoris vous donne un lien à leur envoyer vous-même.',
   ],
   skipLater: [
     'You can set up email later in Server settings.',
@@ -55,7 +55,7 @@ export const SETUP = say({
   signIn: ['Sign in', 'Se connecter'],
   tooMany: ['Too many attempts. Try again in a few minutes.', 'Trop de tentatives. Réessayez dans quelques minutes.'],
   couldntReach: [
-    'Couldn’t reach Tuff. Check your connection and try again.',
-    'Impossible de joindre Tuff. Vérifiez votre connexion et réessayez.',
+    'Couldn’t reach Magoris. Check your connection and try again.',
+    'Impossible de joindre Magoris. Vérifiez votre connexion et réessayez.',
   ],
 })

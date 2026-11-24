@@ -3700,11 +3700,11 @@ test('a person downloads their data, and deleting the account says what would go
   await openAccount(page)
   const download = page.waitForEvent('download')
   await page.getByTestId('data-copy').click()
-  expect((await download).suggestedFilename()).toMatch(/^tuff-data-\d{4}-\d{2}-\d{2}\.json$/)
+  expect((await download).suggestedFilename()).toMatch(/^magoris-data-\d{4}-\d{2}-\d{2}\.json$/)
   // This account runs the product and owns workspaces with people in them:
   // either is said, and nothing offers to delete.
   await page.getByTestId('data-delete').click()
-  await expect(page.getByTestId('data-delete-ask')).toContainText(/First give someone else|You run Tuff/, { timeout: 15_000 })
+  await expect(page.getByTestId('data-delete-ask')).toContainText(/First give someone else|You run Magoris/, { timeout: 15_000 })
   await expect(page.getByTestId('data-delete-yes')).toHaveCount(0)
 })
 
@@ -13305,7 +13305,7 @@ test('an import from Jira asks for its site, email and token, and refuses a site
 /*
  * Files dropped on a task — `docs/specs/drop-files.md`: anywhere on the
  * screen lights it and goes in at the end of the description; on the words
- * it goes between the blocks where it was let go; a miss stays in Tuff.
+ * it goes between the blocks where it was let go; a miss stays in Magoris.
  */
 test('a picture dropped anywhere on a task goes into its description, and a miss stays in the product', async ({ page }) => {
   await login(page)
@@ -13440,7 +13440,7 @@ test('back from connecting, the account says how it went and the address forgets
   await login(page)
   const ws = new URL(page.url()).pathname.split('/')[1]
   await page.goto(`/${ws}/account?ways=taken`)
-  await expect(page.getByTestId('ways-said')).toHaveText('That account already signs in to another Tuff account.')
+  await expect(page.getByTestId('ways-said')).toHaveText('That account already signs in to another Magoris account.')
   await expect(page).toHaveURL(new RegExp(`/${ws}/account$`))
 })
 
@@ -13515,7 +13515,7 @@ test('an agent is connected from the plus in Members, opened beside the list, of
   await viaMcp.getByTestId('agent-connect-go').click()
   const shown = page.getByTestId('agent-made')
   const token = (await shown.getByTestId('agent-token').innerText()).trim()
-  await expect(shown.getByTestId('agent-mcp-setup')).toContainText(`claude mcp add --transport http tuff-agent`)
+  await expect(shown.getByTestId('agent-mcp-setup')).toContainText(`claude mcp add --transport http magoris-agent`)
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText(token)
   await shown.locator('[data-agent-client="cursor"]').click()
   await expect(shown.getByTestId('agent-mcp-setup')).toContainText('"mcpServers"')

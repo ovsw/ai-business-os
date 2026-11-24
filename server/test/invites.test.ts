@@ -303,9 +303,9 @@ test('an invitation reads as a note from the person who sent it', async () => {
   assert.equal((mail.html.match(/<a /g) ?? []).length, 1, 'one link')
   assert.doesNotMatch(mail.html, /<img|<table|background|border-radius/, 'no layout, no button, no image')
 
-  assert.equal(fromPerson('Ana Lee', 'Tuff <hello@usetuff.com>'), '"Ana Lee via Tuff" <hello@usetuff.com>')
-  assert.equal(fromPerson('"Tuff" <x@evil.com>', 'Tuff <hello@usetuff.com>'), '"Tuff x evil.com via Tuff" <hello@usetuff.com>')
-  assert.equal(fromPerson('  ', 'Tuff <hello@usetuff.com>'), 'Tuff <hello@usetuff.com>')
+  assert.equal(fromPerson('Ana Lee', 'Magoris <hello@usetuff.com>'), '"Ana Lee via Magoris" <hello@usetuff.com>')
+  assert.equal(fromPerson('"Magoris" <x@evil.com>', 'Magoris <hello@usetuff.com>'), '"Magoris x evil.com via Magoris" <hello@usetuff.com>')
+  assert.equal(fromPerson('  ', 'Magoris <hello@usetuff.com>'), 'Magoris <hello@usetuff.com>')
 })
 
 /*
@@ -401,7 +401,7 @@ test('a link with no address, followed with somebody else’s, leaves the owner 
   assert.equal((await send('/api/me', strangers)).status, 401)
 })
 
-/* Somebody already in Tuff, signed in, joins with
+/* Somebody already in Magoris, signed in, joins with
    one press; a member pressing their own link is shown the way in. */
 test('somebody signed in joins by a link with one press, and a member’s press spends nothing', async () => {
   const owner = await makeOwner()

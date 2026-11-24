@@ -27,7 +27,7 @@ export type Mail = {
   /** Where an answer goes, when it is not us — a self-hosting request's sender, an inviter. */
   replyTo?: string
   /**
-   * A person the mail is from, when it is one: "Ana via Tuff", at our own
+   * A person the mail is from, when it is one: "Ana via Magoris", at our own
    * address. An invitation is a note from somebody, and is read as one
    * only when it says so where the inbox looks.
    */
@@ -61,13 +61,13 @@ export function personName(name: string): string {
 /**
  * The From line for a person's name at our address. The name is whatever
  * they typed, so it keeps to one line, has nothing that could close the
- * quotes or pass for an address, and is short; "via Tuff" says whose
+ * quotes or pass for an address, and is short; "via Magoris" says whose
  * address it is. Nothing left of it, and the mail is from the product.
  */
 export function fromPerson(name: string, from: string = mailFrom()): string {
   const address = /<([^>]+)>/.exec(from)?.[1] ?? from
   const clean = personName(name)
-  return clean ? `"${clean} via Tuff" <${address}>` : from
+  return clean ? `"${clean} via Magoris" <${address}>` : from
 }
 
 /**
@@ -268,7 +268,7 @@ export function senderAddress(raw: string, vendor: string | null, sends: boolean
   if (vendor) return vendor
   if (!sends) return ''
   throw new Error(
-    'MAIL_FROM is not set. With RESEND_API_KEY it says who letters are from, an address your Resend domain may send as: MAIL_FROM="Tuff <tuff@example.com>" — see .env.example',
+    'MAIL_FROM is not set. With RESEND_API_KEY it says who letters are from, an address your Resend domain may send as: MAIL_FROM="Magoris <magoris@example.com>" — see .env.example',
   )
 }
 
@@ -352,7 +352,7 @@ export async function send(mail: Mail): Promise<boolean> {
  *
  * nodemailer's advisories have been in parsing addresses and in regexes a
  * hostile string can make slow, so it is never handed anybody's text where
- * it would parse it: the recipients are addresses Tuff validated, checked
+ * it would parse it: the recipients are addresses Magoris validated, checked
  * again here as plain ones and passed as an array; the sender is an object,
  * its name already one line; the subject and every header value go through
  * `oneLine`. The transport is built from the URL by us, field by field, and
@@ -437,7 +437,7 @@ type MailWay = SmtpWay | { via: 'resend'; key: string; from: string }
 /**
  * How this letter leaves: the environment's way when it has one, else what
  * is saved, else none — and `refused` when the saved mail server is now at
- * an address Tuff does not send to, or cannot be found. The environment's
+ * an address Magoris does not send to, or cannot be found. The environment's
  * `SMTP_URL` is the machine's own word and is not checked.
  */
 async function mailWay(): Promise<MailWay | 'refused' | null> {
@@ -471,7 +471,7 @@ function smtpTransport(key: string, options: SmtpOptions): Promise<Transport> {
     const made = import('nodemailer').then(
       (m) =>
         m.createTransport(options, {
-          /* Nothing Tuff sends attaches a file, and a letter must never
+          /* Nothing Magoris sends attaches a file, and a letter must never
              read one from disk or fetch one by URL if it ever did. */
           disableFileAccess: true,
           disableUrlAccess: true,
@@ -491,7 +491,7 @@ const MAY_SAY = new Set(['list-unsubscribe', 'list-unsubscribe-post'])
 
 async function sendSmtp(mail: Mail, smtp: SmtpWay): Promise<boolean> {
   /* Checked again where nodemailer would parse them: a plain address, or
-     nothing is sent. Every caller hands one Tuff validated already. */
+     nothing is sent. Every caller hands one Magoris validated already. */
   if (!PLAIN_ADDRESS.test(mail.to) || (mail.replyTo && !PLAIN_ADDRESS.test(mail.replyTo))) {
     console.error('[mail] not sent: an address is not a plain one')
     return false
@@ -507,7 +507,7 @@ async function sendSmtp(mail: Mail, smtp: SmtpWay): Promise<boolean> {
   try {
     const t = await smtpTransport(smtp.key, smtp.options)
     const info = await t.sendMail({
-      from: { name: person ? `${person} via Tuff` : smtp.from.name, address: smtp.from.address },
+      from: { name: person ? `${person} via Magoris` : smtp.from.name, address: smtp.from.address },
       to: [mail.to],
       ...(mail.replyTo ? { replyTo: [mail.replyTo] } : {}),
       subject: oneLine(mail.subject),
@@ -541,12 +541,12 @@ export function letter(lines: string[], button: { label: string; url: string }, 
   const esc = (s: string) =>
     s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
   const fr = language === 'fr'
-  const text = [...lines, '', `${button.label}${fr ? ' :' : ':'} ${button.url}`, '', '— Tuff'].join('\n')
+  const text = [...lines, '', `${button.label}${fr ? ' :' : ':'} ${button.url}`, '', '— Magoris'].join('\n')
   const fallback = fr ? 'Si le bouton ne fonctionne pas, ouvrez ce lien :' : 'If the button doesn’t work, open this link:'
   const html = `<!doctype html><html${fr ? ' lang="fr"' : ''}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
-<tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Tuff</td></tr>
+<tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Magoris</td></tr>
 ${lines.map((l) => `<tr><td style="font-size:15px;line-height:1.5;color:#3a3a3c;padding-bottom:12px">${esc(l)}</td></tr>`).join('')}
 <tr><td style="padding:12px 0 8px"><a href="${esc(button.url)}" style="display:inline-block;background:#007aff;color:#fff;text-decoration:none;font-size:15px;font-weight:500;padding:12px 24px;border-radius:999px">${esc(button.label)}</a></td></tr>
 <tr><td style="font-size:12px;color:#8e8e93;padding-top:16px">${fallback} ${esc(button.url)}</td></tr>

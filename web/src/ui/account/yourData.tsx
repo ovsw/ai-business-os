@@ -7,7 +7,7 @@ import { type Erasure, field, fieldStyle } from '../Account.jsx'
 import { edition } from '../../edition.jsx'
 
 /**
- * What Tuff keeps about you, taken out or taken away.
+ * What Magoris keeps about you, taken out or taken away.
  *
  * A copy, at once, as a file: no email with a link later, because a file
  * that arrives later is one somebody has to come back for. And the account
@@ -29,7 +29,7 @@ export function YourData({ deleteOnly = false }: { deleteOnly?: boolean } = {}) 
         headers: { 'x-api-version': '1', 'x-tongue': now, authorization: `Bearer ${stored()?.access_token ?? ''}` },
       })
       if (!r.ok) throw new Error()
-      const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'tuff-data.json'
+      const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'magoris-data.json'
       const url = URL.createObjectURL(await r.blob())
       const a = document.createElement('a')
       a.href = url

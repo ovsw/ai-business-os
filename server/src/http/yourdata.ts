@@ -12,7 +12,7 @@ type Vars = { ctx: AuthContext }
 export const yourData = new Hono<{ Variables: Vars }>()
 
 /*
- * What the GDPR gives a person over what Tuff keeps about them, in the
+ * What the GDPR gives a person over what Magoris keeps about them, in the
  * product. A copy (articles 15 and 20), and
  * erasure (17). Never through a token: an agent does not take a person's
  * data out, or delete the person.
@@ -127,10 +127,10 @@ yourData.get('/me/export', async (c) => {
   }
 
   const day = new Date().toISOString().slice(0, 10)
-  c.header('content-disposition', `attachment; filename="tuff-data-${day}.json"`)
+  c.header('content-disposition', `attachment; filename="magoris-data-${day}.json"`)
   return c.json({
     exported_at: new Date().toISOString(),
-    about: 'Everything Tuff keeps about you, from your account and every workspace you are in. Files are listed, not included.',
+    about: 'Everything Magoris keeps about you, from your account and every workspace you are in. Files are listed, not included.',
     account: { ...account, email, two_factor: asks.code, password: asks.password },
     devices,
     workspaces,

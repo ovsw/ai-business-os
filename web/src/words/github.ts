@@ -7,8 +7,8 @@ export const GITHUB = say({
   connect: ['Connect GitHub', 'Connecter GitHub'],
   linkYoursFirst: ['Connect your GitHub', 'Connecter votre GitHub'],
   linkYoursFirstHint: [
-    'First your own GitHub, so Tuff can see the installation you make is yours. Then connect the workspace.',
-    'D’abord votre propre GitHub, pour que Tuff voie que l’installation que vous faites est la vôtre. Puis connectez l’espace de travail.',
+    'First your own GitHub, so Magoris can see the installation you make is yours. Then connect the workspace.',
+    'D’abord votre propre GitHub, pour que Magoris voie que l’installation que vous faites est la vôtre. Puis connectez l’espace de travail.',
   ],
   connecting: ['Connecting…', 'Connexion…'],
   disconnect: ['Disconnect', 'Déconnecter'],

@@ -182,7 +182,7 @@ test('trashed, it stops being the instructions, and a restore does not put it ba
   assert.equal((await pointer())?.id, brief)
 })
 
-test('read_project, read_task and my_tasks point an agent at the instructions, as a line of Tuff’s, and the document is read as any', async () => {
+test('read_project, read_task and my_tasks point an agent at the instructions, as a line of Magoris’s, and the document is read as any', async () => {
   const { project, t, doc, mark, agentToken, agentId, tool } = await setUp()
   const brief = await doc('Agent rules')
   const said = (r: Result) => r.content.map((c) => c.text ?? '').join('\n')
@@ -192,7 +192,7 @@ test('read_project, read_task and my_tasks point an agent at the instructions, a
 
   await mark(brief, true)
   const read = await tool(agentToken, 'read_project', { project_id: project })
-  // Tuff's line comes first, outside the project's text, and names the id.
+  // Magoris's line comes first, outside the project's text, and names the id.
   assert.match(read.content[0]!.text!, new RegExp(`read its instructions for agents with read_doc: .*doc_id ${brief}`))
   assert.doesNotMatch(read.content[0]!.text!, /user_content|Agent rules/, 'the name is the project’s text, kept in the data')
   assert.match(read.content[1]!.text!, /^<user_content source="project">/)

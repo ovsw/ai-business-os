@@ -91,10 +91,10 @@ ownership.post('/workspace/transfer', async (c) => {
   const words = (language: Language) =>
     say(
       {
-        open: ['Open Tuff', 'Ouvrir Tuff'],
+        open: ['Open Magoris', 'Ouvrir Magoris'],
         yours: ['your workspace', 'votre espace de travail'],
         them: ['them', 'cette personne'],
-        gaveSubject: ['You handed over a workspace on Tuff', 'Vous avez transféré un espace de travail sur Tuff'],
+        gaveSubject: ['You handed over a workspace on Magoris', 'Vous avez transféré un espace de travail sur Magoris'],
         gave: [
           (who: string, where: string) => `You made ${who} the owner of “${where}”. You’re a member now, on every project you could open.`,
           (who: string, where: string) =>
@@ -104,7 +104,7 @@ ownership.post('/workspace/transfer', async (c) => {
           'If this wasn’t you, ask them to hand it back and change your password.',
           'Si ce n’était pas vous, demandez-lui de vous le rendre et changez votre mot de passe.',
         ],
-        tookSubject: ['You’re the owner of a workspace on Tuff', 'Vous êtes propriétaire d’un espace de travail sur Tuff'],
+        tookSubject: ['You’re the owner of a workspace on Magoris', 'Vous êtes propriétaire d’un espace de travail sur Magoris'],
         /* With its plan, where the edition has plans. */
         took: edition.planMail?.took ?? [
           (where: string) => `You’re now the owner of “${where}”: its people and every project in it.`,
@@ -275,9 +275,9 @@ ownership.post('/workspace/delete', async (c) => {
   const words = (language: Language) =>
     say(
       {
-        open: ['Open Tuff', 'Ouvrir Tuff'],
-        subject: ['A workspace was deleted on Tuff', 'Un espace de travail a été supprimé sur Tuff'],
-        mineSubject: ['You deleted a workspace on Tuff', 'Vous avez supprimé un espace de travail sur Tuff'],
+        open: ['Open Magoris', 'Ouvrir Magoris'],
+        subject: ['A workspace was deleted on Magoris', 'Un espace de travail a été supprimé sur Magoris'],
+        mineSubject: ['You deleted a workspace on Magoris', 'Vous avez supprimé un espace de travail sur Magoris'],
         gone: [
           (place: string, by: string | null) =>
             by

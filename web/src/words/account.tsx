@@ -52,7 +52,7 @@ export const ACCOUNT = say({
   sent: ['Sent', 'Envoyé'],
   sendAgain: ['Send again', 'Renvoyer'],
   cancel: ['Cancel', 'Annuler'],
-  emailHint: ['Used for signing in and for email from Tuff.', 'Pour vous connecter et recevoir les e-mails de Tuff.'],
+  emailHint: ['Used for signing in and for email from Magoris.', 'Pour vous connecter et recevoir les e-mails de Magoris.'],
   password: ['Password', 'Mot de passe'],
   noPasswordYet: [
     'Your account doesn’t have a password yet. Set one to sign in with your email too.',
@@ -220,8 +220,8 @@ export const ACCOUNT = say({
   signOut: ['Sign out', 'Déconnecter'],
 
   pushUnsupported: [
-    'This browser can’t show notifications. On iPhone, they work only after you add Tuff to the Home Screen.',
-    'Ce navigateur ne peut pas afficher de notifications. Sur iPhone, elles fonctionnent uniquement une fois Tuff ajouté à l’écran d’accueil.',
+    'This browser can’t show notifications. On iPhone, they work only after you add Magoris to the Home Screen.',
+    'Ce navigateur ne peut pas afficher de notifications. Sur iPhone, elles fonctionnent uniquement une fois Magoris ajouté à l’écran d’accueil.',
   ],
   pushUnavailable: [
     'Push notifications aren’t set up on this server, so they can’t be turned on.',
@@ -303,7 +303,7 @@ export const ACCOUNT = say({
   ],
   continue: ['Continue', 'Continuer'],
   wayAdded: ['Connected. You can sign in with it now.', 'Connecté. Vous pouvez maintenant l’utiliser pour vous connecter.'],
-  wayTaken: ['That account already signs in to another Tuff account.', 'Ce compte sert déjà à se connecter à un autre compte Tuff.'],
+  wayTaken: ['That account already signs in to another Magoris account.', 'Ce compte sert déjà à se connecter à un autre compte Magoris.'],
   wayFailed: ['Couldn’t connect. Try again.', 'Impossible de se connecter. Réessayez.'],
   wayRemoved: ['Removed.', 'Retiré.'],
   wayLast: [

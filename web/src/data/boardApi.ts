@@ -63,7 +63,7 @@ export function openOnBoard(taskId: string): boolean {
 }
 
 /* What a board says about a picture it would not take — the board's page
-   shows it, and past the tenth offers Save to Tuff. */
+   shows it, and past the tenth offers Save to Magoris. */
 export type PictureRefusal = { why: 'type' | 'more' | 'refused'; message?: string | undefined }
 let told: ((r: PictureRefusal) => void) | null = null
 export function onPictureRefused(fn: ((r: PictureRefusal) => void) | null): void {

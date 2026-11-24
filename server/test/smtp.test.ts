@@ -104,7 +104,7 @@ after(async () => {
 
 delete process.env.RESEND_API_KEY
 process.env.SMTP_URL = `smtp://127.0.0.1:${plain.port}`
-process.env.MAIL_FROM = 'Tuff <tuff@example.com>'
+process.env.MAIL_FROM = 'Magoris <magoris@example.com>'
 const { env, readSmtp, readMailFrom } = await import('../src/env.js')
 const { send, senderFor, senderAddress, mailSender, mailConfigured, smtpOptions, nearbyHost, personName, fromPerson, SMTP_TIMEOUTS } =
   await import('../src/mail.js')
@@ -123,7 +123,7 @@ test('a letter goes out through SMTP with the right To, From and Subject', async
   const ok = await send({ to: 'reader@example.com', subject: 'Your sign-in code', text: 'hello', html: '<p>hello</p>' })
   assert.equal(ok, true)
   const letter = plain.got[before]!
-  assert.equal(letter.from, 'MAIL FROM:<tuff@example.com>')
+  assert.equal(letter.from, 'MAIL FROM:<magoris@example.com>')
   assert.deepEqual(letter.to, ['RCPT TO:<reader@example.com>'])
   const h = headersOf(letter.data)
   assert.deepEqual(
@@ -132,7 +132,7 @@ test('a letter goes out through SMTP with the right To, From and Subject', async
   )
   assert.deepEqual(
     h.filter(([k]) => k === 'from'),
-    [['from', 'Tuff <tuff@example.com>']],
+    [['from', 'Magoris <magoris@example.com>']],
   )
   assert.deepEqual(
     h.filter(([k]) => k === 'subject'),
@@ -153,7 +153,7 @@ test('a line break in a name or a subject starts no header of its own', async ()
   })
   assert.equal(ok, true)
   const letter = plain.got[before]!
-  assert.deepEqual(letter.to, ['RCPT TO:<reader@example.com>'], 'one recipient, the one Tuff named')
+  assert.deepEqual(letter.to, ['RCPT TO:<reader@example.com>'], 'one recipient, the one Magoris named')
   const h = headersOf(letter.data)
   assert.equal(h.filter(([k]) => k === 'bcc').length, 0)
   assert.equal(h.filter(([k]) => k === 'cc').length, 0)
@@ -161,7 +161,7 @@ test('a line break in a name or a subject starts no header of its own', async ()
   assert.deepEqual(subject, [['subject', 'Hello Bcc: victim@example.com']])
   const from = h.filter(([k]) => k === 'from')
   assert.equal(from.length, 1)
-  assert.match(from[0]![1], /^"Ana Bcc: victim example\.com x evil example\.com via Tuff" <tuff@example\.com>$/)
+  assert.match(from[0]![1], /^"Ana Bcc: victim example\.com x evil example\.com via Magoris" <tuff@example\.com>$/)
   assert.deepEqual(
     h.filter(([k]) => k === 'reply-to'),
     [['reply-to', 'ana@example.com']],
@@ -197,7 +197,7 @@ test('a password never crosses in the clear, and never reaches the log', async (
   console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '))
   const smtpWas = env.smtp
   try {
-    ;(env as { smtp: unknown }).smtp = readSmtp(url, 'tuff@example.com')
+    ;(env as { smtp: unknown }).smtp = readSmtp(url, 'magoris@example.com')
     const ok = await send({ to: 'reader@example.com', subject: 's', text: 't', html: 'h' })
     assert.equal(ok, false, 'no STARTTLS offered, and a password to send: refused')
   } finally {
@@ -224,7 +224,7 @@ test('SMTP_URL is smtp: or smtps:, and nothing else starts', () => {
     'not a url',
   ]) {
     assert.throws(
-      () => readSmtp(bad, 'tuff@example.com'),
+      () => readSmtp(bad, 'magoris@example.com'),
       (e: Error) => {
         assert.match(e.message, /SMTP_URL/)
         assert.doesNotMatch(e.message, /s3cret/)
@@ -234,13 +234,13 @@ test('SMTP_URL is smtp: or smtps:, and nothing else starts', () => {
     )
   }
   /* Options in the query are nodemailer's — `?sendmail=true` would make it a shell command. */
-  assert.throws(() => readSmtp('smtp://smtp.example.com:587?sendmail=true', 'tuff@example.com'), /no path or options/)
-  assert.throws(() => readSmtp('smtps://smtp.example.com/path', 'tuff@example.com'), /no path or options/)
+  assert.throws(() => readSmtp('smtp://smtp.example.com:587?sendmail=true', 'magoris@example.com'), /no path or options/)
+  assert.throws(() => readSmtp('smtps://smtp.example.com/path', 'magoris@example.com'), /no path or options/)
   assert.equal(readSmtp('', 'x'), null)
   assert.equal(readSmtp(undefined, undefined), null)
-  assert.deepEqual(readSmtp('smtps://u:p@smtp.example.com', 'Tuff <tuff@example.com>'), {
+  assert.deepEqual(readSmtp('smtps://u:p@smtp.example.com', 'Magoris <magoris@example.com>'), {
     url: 'smtps://u:p@smtp.example.com',
-    from: { name: 'Tuff', address: 'tuff@example.com' },
+    from: { name: 'Magoris', address: 'magoris@example.com' },
   })
 })
 
@@ -249,7 +249,7 @@ test('the server refuses to start on a URL that is not SMTP, and does not repeat
     process.execPath,
     ['--import', 'tsx', '--input-type=module', '-e', `await import(${JSON.stringify(join(src, 'env.ts'))})`],
     {
-      env: { ...process.env, SMTP_URL: 'https://admin:hunter2-secret@mail.example.com', MAIL_FROM: 'tuff@example.com' },
+      env: { ...process.env, SMTP_URL: 'https://admin:hunter2-secret@mail.example.com', MAIL_FROM: 'magoris@example.com' },
       encoding: 'utf8',
     },
   )
@@ -261,13 +261,21 @@ test('the server refuses to start on a URL that is not SMTP, and does not repeat
 test('MAIL_FROM is said, and is one address', () => {
   assert.throws(() => readSmtp('smtp://smtp.example.com', undefined), /MAIL_FROM is not set/)
   assert.throws(() => readSmtp('smtp://smtp.example.com', '  '), /MAIL_FROM is not set/)
-  for (const bad of ['Tuff', 'a@b.c, d@e.f', 'Tuff\r\nBcc: x@y.z <a@b.c>', 'T"u"ff <a@b.c>', '<a@b.c>>', 'a@b.c\nx', 'Tu<ff <a@b.c>']) {
+  for (const bad of [
+    'Magoris',
+    'a@b.c, d@e.f',
+    'Magoris\r\nBcc: x@y.z <a@b.c>',
+    'T"u"ff <a@b.c>',
+    '<a@b.c>>',
+    'a@b.c\nx',
+    'Tu<ff <a@b.c>',
+  ]) {
     assert.equal(readMailFrom(bad), null, bad)
     assert.throws(() => readSmtp('smtp://smtp.example.com', bad), /MAIL_FROM is not an address/, bad)
   }
-  assert.deepEqual(readMailFrom('tuff@example.com'), { name: '', address: 'tuff@example.com' })
-  assert.deepEqual(readMailFrom('"Tuff, Inc" <tuff@example.com>'), { name: 'Tuff, Inc', address: 'tuff@example.com' })
-  assert.deepEqual(readMailFrom('Tuff <hello@usetuff.com>'), { name: 'Tuff', address: 'hello@usetuff.com' })
+  assert.deepEqual(readMailFrom('magoris@example.com'), { name: '', address: 'magoris@example.com' })
+  assert.deepEqual(readMailFrom('"Magoris, Inc" <magoris@example.com>'), { name: 'Magoris, Inc', address: 'magoris@example.com' })
+  assert.deepEqual(readMailFrom('Magoris <hello@usetuff.com>'), { name: 'Magoris', address: 'hello@usetuff.com' })
 })
 
 test('which way mail goes', () => {
@@ -286,8 +294,8 @@ test('which way mail goes', () => {
  * nobody, so a server that sends mail stops at start until it is told.
  */
 test('MAIL_FROM falls back to the service’s address only on the service', () => {
-  assert.equal(senderAddress('Ops <ops@example.com>', 'Tuff <hello@usetuff.com>', true), 'Ops <ops@example.com>')
-  assert.equal(senderAddress('', 'Tuff <hello@usetuff.com>', true), 'Tuff <hello@usetuff.com>')
+  assert.equal(senderAddress('Ops <ops@example.com>', 'Magoris <hello@usetuff.com>', true), 'Ops <ops@example.com>')
+  assert.equal(senderAddress('', 'Magoris <hello@usetuff.com>', true), 'Magoris <hello@usetuff.com>')
   assert.equal(senderAddress('Ops <ops@example.com>', null, true), 'Ops <ops@example.com>')
   assert.throws(() => senderAddress('', null, true), /MAIL_FROM is not set/)
   assert.equal(senderAddress('', null, false), '', 'no mail, nothing to be from')
@@ -402,7 +410,7 @@ test('a caller adds only a digest’s way out, never who a letter is to or from'
   )
   assert.deepEqual(
     h.filter(([k]) => k === 'from'),
-    [['from', 'Tuff <tuff@example.com>']],
+    [['from', 'Magoris <magoris@example.com>']],
   )
   assert.equal(h.filter(([k]) => k === 'x-other').length, 0)
   assert.deepEqual(
@@ -418,12 +426,12 @@ test('an encoded word in a name is not left for the mail client to decode', asyn
   const sly = '=?utf-8?q?Your_Bank?= Ana'
   assert.doesNotMatch(personName(sly), /=\?/)
   assert.doesNotMatch(personName('==??x=?=?'), /=\?/)
-  assert.doesNotMatch(fromPerson(sly, 'Tuff <tuff@example.com>'), /=\?/, 'Resend’s From too')
+  assert.doesNotMatch(fromPerson(sly, 'Magoris <magoris@example.com>'), /=\?/, 'Resend’s From too')
   const before = plain.got.length
   assert.equal(await send({ to: 'reader@example.com', fromName: sly, subject: 's', text: 't', html: 'h' }), true)
   const from = headersOf(plain.got[before]!.data).find(([k]) => k === 'from')![1]
   assert.doesNotMatch(from, /=\?utf-8\?q\?Your/i)
-  assert.match(from, /via Tuff/)
+  assert.match(from, /via Magoris/)
 })
 
 test('a refused recipient is logged by its code, not its address', async () => {
@@ -457,7 +465,7 @@ async function loadsNodemailer(smtpUrl: string | undefined, mail: 'resend' | 'sm
     console.log('NODEMAILER=' + seen)
     process.exit(0)
   `
-  const childEnv: NodeJS.ProcessEnv = { ...process.env, MAIL_FROM: 'tuff@example.com' }
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, MAIL_FROM: 'magoris@example.com' }
   delete childEnv.RESEND_API_KEY
   delete childEnv.SMTP_URL
   if (smtpUrl) childEnv.SMTP_URL = smtpUrl

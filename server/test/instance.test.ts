@@ -902,7 +902,7 @@ test('OWNER_EMAIL is read as one address, trimmed and lowercased; empty is unset
     'a@b',
     'a b@example.com',
     'a@example.com, b@example.com',
-    'Tuff <a@example.com>',
+    'Magoris <a@example.com>',
     'a..b@example.com',
     '.a@example.com',
     'a@example.c',

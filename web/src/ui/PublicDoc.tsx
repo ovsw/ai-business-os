@@ -50,7 +50,7 @@ export function Looks() {
  * A document anybody can read, by its link.
  *
  * No session and nothing around it: the title, the words, the pictures, when
- * it last changed, and the way to Tuff under it. Read-only, in the product's
+ * it last changed, and the way to Magoris under it. Read-only, in the product's
  * own reading style, light or dark as the reader's system is.
  */
 type Shared = {
@@ -81,7 +81,7 @@ export function PublicDoc({ token }: { token: string }) {
     }
   }, [token])
   useEffect(() => {
-    document.title = doc ? `${doc.name} — Tuff` : missing ? W.notSharedTitle : 'Tuff'
+    document.title = doc ? `${doc.name} — Magoris` : missing ? W.notSharedTitle : 'Magoris'
   }, [doc, missing])
 
   return (

@@ -8,7 +8,7 @@ reasons, all of them about where the file was let go:
   target one line tall. A little to the side of it, nothing happened.
 - **A miss left the product.** Let go anywhere else, the browser did what
   it does with a file dropped on a page: opened it in the tab, in place of
-  Tuff, with whatever was being written.
+  Magoris, with whatever was being written.
 - **Nothing said where it would go.** No ground lit up while the file was
   held, and a file let go on the words went in where the caret had been,
   not where it was dropped.
@@ -31,7 +31,7 @@ read and edited on did not.
   where the line was drawn.
 - **Another field keeps its own.** Over a comment being written the
   ground steps aside too: the file goes into that comment, as it did.
-- **A miss stays in Tuff.** Anywhere in the product a file let go where
+- **A miss stays in Magoris.** Anywhere in the product a file let go where
   nothing takes it is refused — the pointer says so while it is held —
   instead of being opened in the tab.
 

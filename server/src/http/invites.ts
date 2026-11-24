@@ -405,7 +405,7 @@ async function mailInvite(
    * Nothing anybody typed in the subject, and the sender's own address
    * beside their name. Both names are whatever the sender wrote, and an
    * invitation is mail from this product to anybody: a workspace named
-   * "Your Tuff account is suspended" invited strangers from our address.
+   * "Your Magoris account is suspended" invited strangers from our address.
    */
   const { email: from } = await emailOf(ctx.actorId)
   /* In the sender's language: whoever it goes to has no account to have
@@ -416,12 +416,12 @@ async function mailInvite(
     {
       /* A person's note, not an announcement: "You're invited" is how
            a sale opens, and Gmail reads the subject too. */
-      subject: ['Invitation to join a workspace on Tuff', 'Invitation à rejoindre un espace de travail sur Tuff'],
+      subject: ['Invitation to join a workspace on Magoris', 'Invitation à rejoindre un espace de travail sur Magoris'],
       someone: ['Someone', 'Quelqu’un'],
       theirs: ['their workspace', 'son espace de travail'],
       invited: [
-        (sender: string, ws: string) => `${sender} invited you to join “${ws}” on Tuff.`,
-        (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} » sur Tuff.`,
+        (sender: string, ws: string) => `${sender} invited you to join “${ws}” on Magoris.`,
+        (sender: string, ws: string) => `${sender} vous invite à rejoindre « ${ws} » sur Magoris.`,
       ],
       project: [
         (names: string[]) =>
@@ -444,9 +444,9 @@ async function mailInvite(
   const name = oneLine(who?.name ?? '')
   const sender = `${name || w.someone}${from ? ` (${from})` : ''}`
   /*
-   * From them, at our address, and answered to them: "Ana via Tuff",
+   * From them, at our address, and answered to them: "Ana via Magoris",
    * the way a shared document's mail is. A styled letter with a button
-   * from "Tuff" went to Promotions; a short note with one link
+   * from "Magoris" went to Promotions; a short note with one link
    * from a person is what Primary holds.
    */
   return send({

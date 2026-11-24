@@ -5,7 +5,7 @@ import { asAuthEverywhere, asWorker, type Tx } from './db.js'
 import { open, seal } from './auth/seal.js'
 
 /**
- * The Tuff app on GitHub, as the server speaks to it.
+ * The Magoris app on GitHub, as the server speaks to it.
  *
  * Two identities: the app itself, which signs a short JWT with its private
  * key and asks only about installations, and an installation, which the app
@@ -68,7 +68,7 @@ export async function call<T>(path: string, opts: { method?: string; as: string;
       accept: 'application/vnd.github+json',
       authorization: `Bearer ${opts.as}`,
       'x-github-api-version': '2022-11-28',
-      'user-agent': 'Tuff',
+      'user-agent': 'Magoris',
       ...(opts.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
@@ -235,7 +235,7 @@ export async function letGo(token: string | null): Promise<void> {
       accept: 'application/vnd.github+json',
       authorization: `Basic ${Buffer.from(`${env.githubClientId}:${env.githubClientSecret}`).toString('base64')}`,
       'content-type': 'application/json',
-      'user-agent': 'Tuff',
+      'user-agent': 'Magoris',
     },
     body: JSON.stringify({ access_token: token }),
     signal: AbortSignal.timeout(10_000),
@@ -249,7 +249,7 @@ export async function refreshToken(refresh: string): Promise<PersonToken> {
 async function tokenFrom(fields: Record<string, string>): Promise<PersonToken> {
   const r = await fetch('https://github.com/login/oauth/access_token', {
     method: 'POST',
-    headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'Tuff' },
+    headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'Magoris' },
     body: JSON.stringify({ client_id: env.githubClientId, client_secret: env.githubClientSecret, ...fields }),
     signal: AbortSignal.timeout(15_000),
   })

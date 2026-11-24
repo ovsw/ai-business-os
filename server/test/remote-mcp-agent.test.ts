@@ -18,7 +18,7 @@ after(async () => {
 })
 
 /*
- * Tuff's connector signs in as an agent.
+ * Magoris's connector signs in as an agent.
  * The person who presses Allow picks whom the
  * token is for; picked as an agent they manage, the tokens are the agent's,
  * and end with the agent's.

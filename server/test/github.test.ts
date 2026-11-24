@@ -513,11 +513,11 @@ test('issues and tasks are kept the same both ways', async () => {
   await app.request(`/api/projects/${project}/tasks`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ title: 'Made in Tuff' }),
+    body: JSON.stringify({ title: 'Made in Magoris' }),
   })
   await githubOut()
   const opened = sent.find((x) => x.method === 'POST' && x.path === '/repos/acme/web/issues')
-  assert.equal(opened?.body?.title, 'Made in Tuff')
+  assert.equal(opened?.body?.title, 'Made in Magoris')
 })
 
 test('a person named on GitHub is a mention here, and a link stops when its person cannot act', async () => {
@@ -1033,7 +1033,7 @@ test('a sub-issue added or removed on GitHub nests the task here, one level deep
   await drain()
   assert.ok(!sent.some((x) => x.path.includes('sub_issue')))
 
-  // #3 under #2, which is a subtask here: Tuff keeps one level, and says so — once.
+  // #3 under #2, which is a subtask here: Magoris keeps one level, and says so — once.
   for (let i = 0; i < 2; i++) {
     await event(w, repo, {
       action: 'sub_issue_added',
@@ -1472,7 +1472,7 @@ test('a task whose issue another task holds now sends nothing, and deleting eith
   // The duplicate deleted by hand: the original still has the issue under its old link.
   assert.equal((await w.call('DELETE', `/tasks/${duplicate}`)).status, 200)
   await drain()
-  assert.deepEqual(touched(), [], 'no "Deleted in Tuff.", no close')
+  assert.deepEqual(touched(), [], 'no "Deleted in Magoris.", no close')
 
   // The duplicate let go of it: the original's next change goes to the issue again…
   openOn.set(repo.full_name, [openIssue(original!.issue, 'Public Roadmap')])
@@ -1574,7 +1574,7 @@ test('a duplicate already in Trash holds no issue: its original takes it back, a
   assert.equal((await w.call('DELETE', `/tasks/${dropped!.id}`)).status, 200)
   await drain()
   const closing = issueWrites(dropped!.issue)
-  assert.ok(closing.some((x) => x.method === 'POST' && x.body?.body === 'Deleted in Tuff.'))
+  assert.ok(closing.some((x) => x.method === 'POST' && x.body?.body === 'Deleted in Magoris.'))
   assert.ok(closing.some((x) => x.method === 'PATCH' && x.body?.state === 'closed' && x.body?.state_reason === 'not_planned'))
 })
 
@@ -1665,7 +1665,7 @@ test('a comment and its edits go as its author when they made them, and as the a
   )
   const reposted = comments().find((s) => s.method === 'POST')
   assert.ok(reposted && asApp(reposted))
-  assert.equal(reposted.body?.body, '**Ada** on Tuff:\n\nwords Ada never wrote')
+  assert.equal(reposted.body?.body, '**Ada** on Magoris:\n\nwords Ada never wrote')
 
   // A sync with nothing changed sends nothing.
   sent.length = 0
@@ -1685,7 +1685,7 @@ test('a comment and its edits go as its author when they made them, and as the a
   assert.ok(!comments().some(asThem), 'a comment put back by somebody else is not written as its author')
   const back = comments().find((s) => s.method === 'POST')
   assert.ok(back && asApp(back))
-  assert.equal(back.body?.body, '**Ada** on Tuff:\n\nsecond')
+  assert.equal(back.body?.body, '**Ada** on Magoris:\n\nsecond')
 })
 
 test('somebody removed from the workspace is never written as again, and their linked GitHub goes', async () => {
@@ -1702,7 +1702,7 @@ test('somebody removed from the workspace is never written as again, and their l
   assert.equal((await api('PATCH', `/api/comments/${said.body.id}`, owner, { body: doc('after Ada left') })).status, 200)
   await drain()
   assert.ok(!comments().some(asThem))
-  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Tuff:\n\nafter Ada left')
+  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Magoris:\n\nafter Ada left')
 })
 
 test('a comment of their own, sent after they were taken out, goes as the app; a GitHub they use elsewhere stays', async () => {
@@ -1723,7 +1723,7 @@ test('a comment of their own, sent after they were taken out, goes as the app; a
   sent.length = 0
   await drain()
   assert.ok(!comments().some(asThem), 'a workspace they left does not write as them')
-  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Tuff:\n\nsaid while here')
+  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Magoris:\n\nsaid while here')
 })
 
 test('a comment of their own, sent after they were taken off the project, goes as the app', async () => {
@@ -1735,7 +1735,7 @@ test('a comment of their own, sent after they were taken off the project, goes a
   sent.length = 0
   await drain()
   assert.ok(!comments().some((s) => s.auth === `Bearer ${personal}`))
-  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Tuff:\n\nsaid while on it')
+  assert.equal(comments().find((s) => s.method === 'POST')?.body?.body, '**Ada** on Magoris:\n\nsaid while on it')
   assert.equal(await linkedGithub(person.actorId), 1, 'still in the workspace: their GitHub stays')
 })
 
@@ -1845,7 +1845,7 @@ test('the owner’s words the app edited into their comment are never later writ
   await drain()
   const edited = comments().find((x) => x.method === 'PATCH')
   assert.ok(edited && asApp(edited), 'the app edits it')
-  assert.match(String(edited.body?.body), /^\*\*Ada\*\* on Tuff:/)
+  assert.match(String(edited.body?.body), /^\*\*Ada\*\* on Magoris:/)
   // The mentioned person unlinks: the words are unchanged since, and still not Ada's.
   await H.asTableOwner()`delete from github_person where actor_id = ${bob.actorId}`
   await touch(task, owner, 'Renamed')
@@ -1866,7 +1866,7 @@ test('GitHub busy while their comment is taken down is a retry, not an edit by t
   assert.equal(deletes.length, 2, 'refused for now, then taken down on the retry')
   assert.ok(!comments().some((x) => x.method === 'PATCH'), 'no edit by the app on their comment')
   assert.ok(!comments().some((x) => x.auth === `Bearer ${personal}`))
-  assert.equal(comments().find((x) => x.method === 'POST')?.body?.body, '**Ada** on Tuff:\n\nwords Ada never wrote')
+  assert.equal(comments().find((x) => x.method === 'POST')?.body?.body, '**Ada** on Magoris:\n\nwords Ada never wrote')
 })
 
 test('an imported comment is never written as whoever imported it', async () => {

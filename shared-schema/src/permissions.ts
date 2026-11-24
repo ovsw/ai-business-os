@@ -175,7 +175,7 @@ export const Action = z.enum([
   'agent.connect',
   /*
    * Managing one agent once it is connected: its face, its name, a new
-   * token for it, how it is reached, signing Tuff's connector in as it.
+   * token for it, how it is reached, signing Magoris's connector in as it.
    * Whoever connected it, and nobody else — not the owner: every agent is
    * somebody's, and a new token for it is a way to read what it was given.
    */

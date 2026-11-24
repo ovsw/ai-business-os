@@ -194,7 +194,7 @@ push.post('/push/test', async (c) => {
     { reach: ['Notifications reach this device.', 'Les notifications arrivent sur cet appareil.'] },
     await languageFor(ctx.actorId, heard(c)),
   )
-  const told = { title: 'Tuff', body: reach, url: '/' }
+  const told = { title: 'Magoris', body: reach, url: '/' }
   const apple = trial.phones()
   try {
     const devices = []

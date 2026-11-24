@@ -660,7 +660,7 @@ async function fromGithub(c: Context, code: string, verifier: string): Promise<S
         authorization: `Bearer ${token}`,
         accept: 'application/vnd.github+json',
         'x-github-api-version': '2022-11-28',
-        'user-agent': 'Tuff',
+        'user-agent': 'Magoris',
       },
     })
     return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null
@@ -673,7 +673,7 @@ async function fromGithub(c: Context, code: string, verifier: string): Promise<S
       authorization: `Basic ${Buffer.from(`${env.githubSigninClientId}:${env.githubSigninClientSecret}`).toString('base64')}`,
       accept: 'application/vnd.github+json',
       'x-github-api-version': '2022-11-28',
-      'user-agent': 'Tuff',
+      'user-agent': 'Magoris',
       'content-type': 'application/json',
     },
     body: JSON.stringify({ access_token: token }),
@@ -983,7 +983,7 @@ const BIND = 'tuff_bind'
 export async function bindBrowser(c: Context, actorId: string): Promise<void> {
   const token = generateToken('bnd')
   await asAuth((tx) => tx`select auth_ticket_make(${hashToken(token)}, 'bind', ${actorId}, ${null}, interval '1 day')`)
-  /* Without `Secure` only on a computer trying Tuff over plain http — `tryLocalhost.ts`. */
+  /* Without `Secure` only on a computer trying Magoris over plain http — `tryLocalhost.ts`. */
   c.header('set-cookie', `${BIND}=${token}; Path=/auth; Max-Age=86400; HttpOnly${secureAttr()}; SameSite=Lax`, { append: true })
 }
 
@@ -1012,10 +1012,10 @@ export async function sendAlreadyHere(c: Context, actorId: string, email: string
   if (await confirmed(actorId)) {
     const w = say(
       {
-        subject: ['You already have a Tuff account', 'Vous avez déjà un compte Tuff'],
+        subject: ['You already have a Magoris account', 'Vous avez déjà un compte Magoris'],
         what: [
-          'Someone tried to sign up for Tuff with this email address, but it already has an account.',
-          'Quelqu’un a essayé de s’inscrire à Tuff avec cette adresse e-mail, mais un compte existe déjà.',
+          'Someone tried to sign up for Magoris with this email address, but it already has an account.',
+          'Quelqu’un a essayé de s’inscrire à Magoris avec cette adresse e-mail, mais un compte existe déjà.',
         ],
         how: [
           `Sign in with this address. If you’ve forgotten your password, set a new one at ${origin(c)}/forgot.`,
@@ -1063,14 +1063,14 @@ export async function sendChoosePassword(
   const token = await chooseTicket(actorId)
   const w = say(
     {
-      subject: ['Confirm your email for Tuff', 'Confirmez votre adresse e-mail pour Tuff'],
+      subject: ['Confirm your email for Magoris', 'Confirmez votre adresse e-mail pour Magoris'],
       what: [
-        'Welcome to Tuff. Confirm your email and choose a password to finish signing up.',
-        'Bienvenue sur Tuff. Confirmez votre adresse e-mail et choisissez un mot de passe pour terminer votre inscription.',
+        'Welcome to Magoris. Confirm your email and choose a password to finish signing up.',
+        'Bienvenue sur Magoris. Confirmez votre adresse e-mail et choisissez un mot de passe pour terminer votre inscription.',
       ],
       then: [
-        'The link expires in 24 hours. If you didn’t sign up for Tuff, ignore this email. Nothing happens until the link is used.',
-        'Le lien expire dans 24 heures. Si vous ne vous êtes pas inscrit à Tuff, ignorez cet e-mail. Rien ne se passe tant que le lien n’est pas utilisé.',
+        'The link expires in 24 hours. If you didn’t sign up for Magoris, ignore this email. Nothing happens until the link is used.',
+        'Le lien expire dans 24 heures. Si vous ne vous êtes pas inscrit à Magoris, ignorez cet e-mail. Rien ne se passe tant que le lien n’est pas utilisé.',
       ],
       confirm: ['Choose a password', 'Choisir un mot de passe'],
     },
@@ -1159,10 +1159,10 @@ access.post('/password/forgot', async (c) => {
       const language = await languageFor(u.actor_id, heard(c))
       const w = say(
         {
-          subject: ['Set a new password for Tuff', 'Choisissez un nouveau mot de passe pour Tuff'],
+          subject: ['Set a new password for Magoris', 'Choisissez un nouveau mot de passe pour Magoris'],
           what: [
-            'Someone asked to set a new password for your Tuff account.',
-            'Quelqu’un a demandé à changer le mot de passe de votre compte Tuff.',
+            'Someone asked to set a new password for your Magoris account.',
+            'Quelqu’un a demandé à changer le mot de passe de votre compte Magoris.',
           ],
           then: [
             'The link expires in 1 hour and can only be used once. If this wasn’t you, ignore this email and nothing will change.',
@@ -1227,14 +1227,14 @@ access.post('/password/reset', async (c) => {
     const support = edition.vendor?.support ?? null
     const w = say(
       {
-        subject: ['Your Tuff password was reset', 'Le mot de passe de votre compte Tuff a été réinitialisé'],
+        subject: ['Your Magoris password was reset', 'Le mot de passe de votre compte Magoris a été réinitialisé'],
         reset: [
-          'The password for your Tuff account was just reset. Every device was signed out, and tokens for connected tools were revoked.',
-          'Le mot de passe de votre compte Tuff vient d’être réinitialisé. Tous les appareils ont été déconnectés, et les jetons des outils connectés ont été révoqués.',
+          'The password for your Magoris account was just reset. Every device was signed out, and tokens for connected tools were revoked.',
+          'Le mot de passe de votre compte Magoris vient d’être réinitialisé. Tous les appareils ont été déconnectés, et les jetons des outils connectés ont été révoqués.',
         ],
         set: [
-          'A password was just set for your Tuff account. Every device was signed out.',
-          'Un mot de passe vient d’être défini pour votre compte Tuff. Tous les appareils ont été déconnectés.',
+          'A password was just set for your Magoris account. Every device was signed out.',
+          'Un mot de passe vient d’être défini pour votre compte Magoris. Tous les appareils ont été déconnectés.',
         ],
         /* The service's own address, or on your own server its owner — `edition.vendor`. */
         then: support

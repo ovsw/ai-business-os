@@ -512,10 +512,10 @@ test('a link pasted in its project’s channel is previewed, and nothing else is
   assert.match(text(want.post), /Launch moves>\*\n.+\nFriday\.$/)
   assert.match(text(want.file), /Spec>\*\nDoc · .+\nWhat we build\.$/)
   assert.ok(Object.values(unfurls).every((u) => !JSON.stringify(u).includes('<!') && !JSON.stringify(u).includes('<@')))
-  assert.equal(unfurls[want.project]!.blocks[1]!.elements![0]!.text, 'Tuff · Previewed')
+  assert.equal(unfurls[want.project]!.blocks[1]!.elements![0]!.text, 'Magoris · Previewed')
 
   // A channel no project posts to, a retry of a message kept, a message
-  // Tuff posted and one still being written: none of them is kept again.
+  // Magoris posted and one still being written: none of them is kept again.
   const once = pasted(t, `C${t}A`, [want.task])
   await fromSlack(once)
   const before = await queued(`C${t}A`)

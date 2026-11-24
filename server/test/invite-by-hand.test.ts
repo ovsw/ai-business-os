@@ -37,7 +37,7 @@ const mail = { resendApiKey: env.resendApiKey, smtp: env.smtp }
 function asCommunity(withMail: boolean) {
   Object.assign(edition, theCommunity)
   env.resendApiKey = ''
-  env.smtp = withMail ? { url: 'smtp://127.0.0.1:1', from: { name: 'Tuff', address: 'tuff@example.com' } } : null
+  env.smtp = withMail ? { url: 'smtp://127.0.0.1:1', from: { name: 'Magoris', address: 'magoris@example.com' } } : null
 }
 function asService() {
   Object.assign(edition, service)

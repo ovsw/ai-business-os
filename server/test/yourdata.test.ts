@@ -28,7 +28,7 @@ async function call(path: string, token: string, init: { method?: string; body?:
   return { status: r.status, headers: r.headers, body: (await r.json().catch(() => ({}))) as Record<string, unknown> }
 }
 
-test('a copy of what Tuff keeps is the person’s own, across their workspaces', async () => {
+test('a copy of what Magoris keeps is the person’s own, across their workspaces', async () => {
   const { ctx, workspaceId, token } = await makeOwner()
   const p = await makeProject(ctx, workspaceId, 'Acme')
   const sam = await addPerson(ctx, workspaceId, 'member', [p])
@@ -43,7 +43,7 @@ test('a copy of what Tuff keeps is the person’s own, across their workspaces',
   })
   const r = await call('/api/me/export', token)
   assert.equal(r.status, 200)
-  assert.match(r.headers.get('content-disposition') ?? '', /attachment; filename="tuff-data-/)
+  assert.match(r.headers.get('content-disposition') ?? '', /attachment; filename="magoris-data-/)
   const account = r.body.account as { email: string }
   assert.match(account.email, /@example\.com$/)
   const ws = (r.body.workspaces as { tasks: { title: string; description: string }[] }[])[0]!

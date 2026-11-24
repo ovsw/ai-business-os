@@ -94,7 +94,7 @@ export const app = new Hono<{ Variables: Vars }>()
    more. Nothing while the watchdog is off. */
 app.use('*', watching)
 
-/* Tuff tried on one computer over plain http answers only requests
+/* Magoris tried on one computer over plain http answers only requests
    addressed to localhost. Nothing anywhere else. */
 app.use('*', onlyLocalhost)
 
@@ -309,10 +309,10 @@ app.use('/api/*', async (c, next) => {
  * scanner that opens every link turned people's digests off for them.
  */
 const digestPage = (said: string, button?: string) =>
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tuff</title>` +
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Magoris</title>` +
   `<body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">` +
   `<div style="max-width:480px;margin:80px auto;background:#fff;border-radius:16px;padding:32px;font-size:15px;line-height:1.5;color:#3a3a3c">` +
-  `<div style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Tuff</div>${said}` +
+  `<div style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Magoris</div>${said}` +
   (button
     ? `<form method="post" style="margin:24px 0 0"><button type="submit" style="font:inherit;font-weight:500;background:#007aff;color:#fff;border:0;border-radius:999px;padding:12px 24px;cursor:pointer">${button}</button></form>`
     : '') +
@@ -327,7 +327,7 @@ const DIGEST_BAD = 'This link isn’t valid. You can turn these emails off under
 
 app.get('/digest/off', (c) =>
   digestOwner(c)
-    ? c.html(digestPage('Stop the emails about what you haven’t read on Tuff?', 'Stop these emails'))
+    ? c.html(digestPage('Stop the emails about what you haven’t read on Magoris?', 'Stop these emails'))
     : c.html(digestPage(DIGEST_BAD), 400),
 )
 
@@ -563,9 +563,9 @@ app.route('/auth', access)
 /* Your own server's first opening, behind its setup link; nothing on the
    service. */
 app.route('/auth', setup)
-/* Back from installing the Tuff app on GitHub. */
+/* Back from installing the Magoris app on GitHub. */
 app.route('/', githubReturns)
-/* Back from adding the Tuff app to Slack. */
+/* Back from adding the Magoris app to Slack. */
 app.route('/', slackReturns)
 
 /* --------------------------------------------------------------- signed in */

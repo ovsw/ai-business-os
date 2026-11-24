@@ -985,7 +985,7 @@
    */
   /*
    * And a page that is read, not worked in — the landing, Help, the
-   * comparisons, who Tuff is for, the legal pages, a shared document: a web
+   * comparisons, who Magoris is for, the legal pages, a shared document: a web
    * page, where somebody selects a sentence to quote or a price to check
    * and found the whole of it refused, the headings first. `[data-page]`
    * on each one's root.
@@ -2687,7 +2687,7 @@ html[data-follow] .prose-body .ProseMirror a {
 :root {
   --offline-h: 0px;
   /*
-   * The phone's own band at the top — its clock and battery — when Tuff is
+   * The phone's own band at the top — its clock and battery — when Magoris is
    * on the Home Screen and the page reaches under it (`viewport-fit=cover`).
    * The window steps down by it the way it steps down for the offline band,
    * so nothing is drawn under the system's blur. Nought in a browser tab
@@ -2913,12 +2913,12 @@ aside[data-moving] > [data-fluid] {
  * The landing's type — our design is set in Inter, its code in
  * Geist Mono — kept on this server, because the page's policy lets fonts
  * come from here alone and a font from Google is a visitor's address told
- * to Google. Named "Tuff Inter" so the product's own stack, which lists
+ * to Google. Named "Magoris Inter" so the product's own stack, which lists
  * Inter for a computer that has it, never downloads this. Latin only; the
  * licences are beside the files.
  */
 @font-face {
-  font-family: 'Tuff Inter';
+  font-family: 'Magoris Inter';
   src: url('/landing/fonts/inter-latin.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;

@@ -45,7 +45,7 @@ const resource = (c: Context) =>
     authorization_servers: [origin(c)],
     scopes_supported: [SCOPE],
     bearer_methods_supported: ['header'],
-    resource_name: 'Tuff',
+    resource_name: 'Magoris',
   })
 oauth.get('/.well-known/oauth-protected-resource', resource)
 oauth.get('/.well-known/oauth-protected-resource/mcp', resource)

@@ -104,34 +104,34 @@ export async function mailCode(
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: [`${code} is your Tuff code`, `${code} est votre code Tuff`],
+      subject: [`${code} is your Magoris code`, `${code} est votre code Magoris`],
       code: [`Your code is ${code}. It works for ten minutes.`, `Votre code est ${code}. Il est valable dix minutes.`],
       who:
         purpose === 'twofa-off'
           ? [
-              'Someone signed in to your Tuff account asked to turn off two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
-              'Une personne connectée à votre compte Tuff a demandé à désactiver l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+              'Someone signed in to your Magoris account asked to turn off two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+              'Une personne connectée à votre compte Magoris a demandé à désactiver l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
             ]
           : purpose === 'twofa'
             ? [
-                'Someone signed in to your Tuff account asked to turn on two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
-                'Une personne connectée à votre compte Tuff a demandé à activer l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                'Someone signed in to your Magoris account asked to turn on two-factor authentication. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                'Une personne connectée à votre compte Magoris a demandé à activer l’authentification à deux facteurs. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
               ]
             : purpose === 'ways'
               ? [
-                  'Someone signed in to your Tuff account asked to add or remove a way to sign in. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
-                  'Une personne connectée à votre compte Tuff a demandé à ajouter ou à retirer un moyen de connexion. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                  'Someone signed in to your Magoris account asked to add or remove a way to sign in. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                  'Une personne connectée à votre compte Magoris a demandé à ajouter ou à retirer un moyen de connexion. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
                 ]
               : purpose === 'mail'
                 ? [
-                    'Someone signed in to your Tuff account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
-                    'Une personne connectée à votre compte Tuff a demandé à modifier la façon dont ce serveur envoie les e-mails. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                    'Someone signed in to your Magoris account asked to change how this server sends email. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                    'Une personne connectée à votre compte Magoris a demandé à modifier la façon dont ce serveur envoie les e-mails. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
                   ]
                 : [
-                    'Someone signed in to your Tuff account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
-                    'Une personne connectée à votre compte Tuff a demandé à le supprimer ou à transférer un espace de travail. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
+                    'Someone signed in to your Magoris account asked to delete it or to hand a workspace over. If this wasn’t you, don’t share the code, and sign out your other devices from your account.',
+                    'Une personne connectée à votre compte Magoris a demandé à le supprimer ou à transférer un espace de travail. Si ce n’était pas vous, ne communiquez pas ce code et déconnectez vos autres appareils depuis votre compte.',
                   ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Magoris', 'Ouvrir Magoris'],
     },
     language,
   )
@@ -155,18 +155,18 @@ export async function tellFactorOn(base: string, actorId: string, screen: Langua
   const w = say(
     {
       subject: [
-        'Two-factor authentication is on for your Tuff account',
-        'L’authentification à deux facteurs est activée sur votre compte Tuff',
+        'Two-factor authentication is on for your Magoris account',
+        'L’authentification à deux facteurs est activée sur votre compte Magoris',
       ],
       what: [
-        'Signing in to your Tuff account now asks for a code from an authenticator app.',
-        'La connexion à votre compte Tuff demande maintenant un code d’une application d’authentification.',
+        'Signing in to your Magoris account now asks for a code from an authenticator app.',
+        'La connexion à votre compte Magoris demande maintenant un code d’une application d’authentification.',
       ],
       then: [
         'If this wasn’t you, reset your password from the sign-in page within seven days. That turns two-factor authentication off and signs everyone out.',
         'Si ce n’était pas vous, réinitialisez votre mot de passe depuis la page de connexion dans les sept jours. Cela désactive l’authentification à deux facteurs et déconnecte tout le monde.',
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Magoris', 'Ouvrir Magoris'],
     },
     language,
   )
@@ -196,20 +196,23 @@ export async function tellWayIn(
     {
       subject:
         what === 'added'
-          ? [`${name} can now sign in to your Tuff account`, `${name} peut maintenant vous connecter à votre compte Tuff`]
-          : [`${name} was removed from your Tuff account`, `${name} a été retiré de votre compte Tuff`],
+          ? [`${name} can now sign in to your Magoris account`, `${name} peut maintenant vous connecter à votre compte Magoris`]
+          : [`${name} was removed from your Magoris account`, `${name} a été retiré de votre compte Magoris`],
       what:
         what === 'added'
           ? [
-              `${name}${as} was added as a way to sign in to your Tuff account.`,
-              `${name}${as} a été ajouté comme moyen de connexion à votre compte Tuff.`,
+              `${name}${as} was added as a way to sign in to your Magoris account.`,
+              `${name}${as} a été ajouté comme moyen de connexion à votre compte Magoris.`,
             ]
-          : [`${name}${as} can no longer sign in to your Tuff account.`, `${name}${as} ne peut plus vous connecter à votre compte Tuff.`],
+          : [
+              `${name}${as} can no longer sign in to your Magoris account.`,
+              `${name}${as} ne peut plus vous connecter à votre compte Magoris.`,
+            ],
       then: [
         'If this wasn’t you, change your password and sign out your other devices from your account settings.',
         'Si ce n’était pas vous, changez votre mot de passe et déconnectez vos autres appareils depuis les paramètres de votre compte.',
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Magoris', 'Ouvrir Magoris'],
     },
     language,
   )
@@ -258,12 +261,12 @@ export async function sendToNew(base: string, actorId: string, to: string, scree
     const w = say(
       {
         subject: [
-          'Someone tried to use this email for another Tuff account',
-          'Quelqu’un a essayé d’utiliser cette adresse pour un autre compte Tuff',
+          'Someone tried to use this email for another Magoris account',
+          'Quelqu’un a essayé d’utiliser cette adresse pour un autre compte Magoris',
         ],
         what: [
-          'Someone asked to change the email of a Tuff account to this address. This address already has an account, so nothing changed.',
-          'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Tuff par celle-ci. Un compte existe déjà avec cette adresse, donc rien n’a changé.',
+          'Someone asked to change the email of a Magoris account to this address. This address already has an account, so nothing changed.',
+          'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Magoris par celle-ci. Un compte existe déjà avec cette adresse, donc rien n’a changé.',
         ],
         then: [
           'If you meant to use this address, sign in with it instead. If this wasn’t you, you don’t need to do anything.',
@@ -283,10 +286,10 @@ export async function sendToNew(base: string, actorId: string, to: string, scree
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: ['Confirm your new email for Tuff', 'Confirmez votre nouvelle adresse e-mail pour Tuff'],
+      subject: ['Confirm your new email for Magoris', 'Confirmez votre nouvelle adresse e-mail pour Magoris'],
       what: [
-        'Someone asked to change the email of a Tuff account to this address.',
-        'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Tuff par celle-ci.',
+        'Someone asked to change the email of a Magoris account to this address.',
+        'Quelqu’un a demandé à remplacer l’adresse e-mail d’un compte Magoris par celle-ci.',
       ],
       then: [
         'Confirm the change to sign in with this address from now on. The link expires in 24 hours. If this wasn’t you, ignore this email and nothing will change.',
@@ -310,10 +313,10 @@ export async function sendForApproval(base: string, actorId: string, current: st
   const language = await languageFor(actorId, screen)
   const w = say(
     {
-      subject: ['Approve a new email for your Tuff account', 'Approuvez une nouvelle adresse e-mail pour votre compte Tuff'],
+      subject: ['Approve a new email for your Magoris account', 'Approuvez une nouvelle adresse e-mail pour votre compte Magoris'],
       what: [
-        `Someone signed in to your Tuff account asked to change its email to ${to}.`,
-        `Une personne connectée à votre compte Tuff a demandé à remplacer son adresse e-mail par ${to}.`,
+        `Someone signed in to your Magoris account asked to change its email to ${to}.`,
+        `Une personne connectée à votre compte Magoris a demandé à remplacer son adresse e-mail par ${to}.`,
       ],
       then: [
         'If this was you, approve the change and we’ll send a link to the new address to finish. If it wasn’t you, ignore this email and nothing will change. Then go to Account and sign out any devices that aren’t yours.',
@@ -370,10 +373,10 @@ export async function follow(
     const support = edition.vendor?.support ?? null
     const w = say(
       {
-        subject: ['Your Tuff email was changed', 'L’adresse e-mail de votre compte Tuff a été modifiée'],
+        subject: ['Your Magoris email was changed', 'L’adresse e-mail de votre compte Magoris a été modifiée'],
         what: [
-          `The email for your Tuff account was changed to ${masked(t.email)}.`,
-          `L’adresse e-mail de votre compte Tuff a été remplacée par ${masked(t.email)}.`,
+          `The email for your Magoris account was changed to ${masked(t.email)}.`,
+          `L’adresse e-mail de votre compte Magoris a été remplacée par ${masked(t.email)}.`,
         ],
         /* The service's own address, or on your own server its owner — `edition.vendor`. */
         then: support

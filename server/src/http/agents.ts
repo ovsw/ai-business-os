@@ -91,7 +91,7 @@ agents.get('/agents', async (c) => {
              /* Whether its webhook holds the receiver's key, and how it is
                 sent — to whoever manages it; null to anybody else. */
              k.authorization_set, k.shape as webhook_shape, k.url as webhook_url,
-             /* Tuff's connector signed in as it — to whoever manages it;
+             /* Magoris's connector signed in as it — to whoever manages it;
                 none to anybody else (agent_oauth_connections). */
              (select coalesce(json_agg(json_build_object('id', o.id, 'client', o.client, 'created_at', o.created_at,
                                                          'linked_by_name', o.linked_by_name)), '[]')
@@ -147,7 +147,7 @@ const Connect = z.discriminatedUnion('reach', [
     project_ids: z.array(z.uuid()).min(1).max(50),
     reach: z.literal('webhook'),
     url: z.url().max(2000),
-    /* How it is sent: Tuff's signed JSON, or a Claude Code routine's
+    /* How it is sent: Magoris's signed JSON, or a Claude Code routine's
        trigger. */
     shape: z.enum(['tuff', 'claude_routine']).default('tuff'),
     /* The receiver's own key, read by `keyOf`. */
@@ -387,7 +387,7 @@ agents.put('/agents/:id/reach', async (c) => {
           },
         })
       }
-      /* A new secret is said once, for a webhook Tuff signs; a routine
+      /* A new secret is said once, for a webhook Magoris signs; a routine
          is not signed, so it has none to show. */
       return { rekeyed: r.new_secret && shape === 'tuff', cleared: r.cleared }
     })
@@ -430,7 +430,7 @@ agents.post('/agents/:id/token', async (c) => {
 })
 
 /**
- * One connection Tuff's connector made as this agent, ended — its tokens
+ * One connection Magoris's connector made as this agent, ended — its tokens
  * and its refresh.
  * The agent's other tokens and connections stay.
  */

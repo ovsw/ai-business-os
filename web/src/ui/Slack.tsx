@@ -106,7 +106,7 @@ type Link = { channel_id: string; channel_name: string; private: boolean; linked
 /**
  * In a project's settings: the channel it posts to. Choosing one only
  * shows what will be posted and where; the button under it is what starts
- * it, since everything after goes to people who may not be in Tuff.
+ * it, since everything after goes to people who may not be in Magoris.
  */
 export function ProjectSlack({ projectId, may }: { projectId: string; may: boolean }) {
   const [hello, setHello] = useState<Hello | null>(() => known<Hello>('/slack') ?? null)

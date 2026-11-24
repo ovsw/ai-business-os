@@ -90,7 +90,7 @@ test('the setup link: the token leaves the address bar, email is set up and test
   await page.getByTestId('mail-host').fill('smtp.example.com')
   await page.getByTestId('mail-user').fill('owner@example.com')
   await page.getByTestId('mail-password').fill('smtp-password-1')
-  await page.getByTestId('mail-sender').fill('Tuff <tuff@example.com>')
+  await page.getByTestId('mail-sender').fill('Magoris <magoris@example.com>')
   /* Filled with the owner's address, and sent there. */
   await expect(page.getByTestId('setup-test-to')).toHaveValue('owner@example.com')
   await page.getByTestId('setup-test').click()
@@ -103,7 +103,7 @@ test('the setup link: the token leaves the address bar, email is set up and test
     security: 'tls',
     user: 'owner@example.com',
     password: 'smtp-password-1',
-    sender: 'Tuff <tuff@example.com>',
+    sender: 'Magoris <magoris@example.com>',
   })
   expect(seen.find((s) => s.path === '/auth/setup/mail/test')?.body).toEqual({ to: 'owner@example.com' })
 

@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono'
 import { env } from './env.js'
 
 /*
- * Tuff tried on one computer over plain http.
+ * Magoris tried on one computer over plain http.
  * Whether it is on is `env.tryLocalhost`, which refused to start the server
  * on any `APP_URL` but `http://localhost` or `http://127.0.0.1`.
  */
@@ -47,11 +47,11 @@ export const FORWARDING = [
 export const onlyLocalhost: MiddlewareHandler = async (c, next) => {
   if (!env.tryLocalhost) return next()
   if (loopbackHost(c.req.header('host')) && !FORWARDING.some((h) => c.req.header(h) !== undefined)) return next()
-  return c.text(`This Tuff is for trying on one computer. Open it at ${env.appUrl}.`, 421)
+  return c.text(`This Magoris is for trying on one computer. Open it at ${env.appUrl}.`, 421)
 }
 
 /**
- * `; Secure` for a cookie that asks for it, except where Tuff is being
+ * `; Secure` for a cookie that asks for it, except where Magoris is being
  * tried on this computer over plain http — where WebKit would refuse a
  * `Secure` cookie and every picture would stop loading. The file pass asks
  * in production only, as it always has; the sign-up binding always.

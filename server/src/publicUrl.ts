@@ -71,5 +71,5 @@ export function needSiteUrl(s: { appUrl: string; vendorSite: string | null; live
 
 /** How the link previewer names itself to the sites it reads. */
 export function botAgent(site: string): string {
-  return site ? `TuffBot/1.0 (+${site})` : 'TuffBot/1.0'
+  return site ? `MagorisBot/1.0 (+${site})` : 'MagorisBot/1.0'
 }

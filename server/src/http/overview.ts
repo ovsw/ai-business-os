@@ -285,7 +285,7 @@ overview.delete('/time/:id', async (c) => {
 /* ------------------------------------------------------------- AI spend */
 
 /**
- * What an AI tool spent on a task, sent by the tool's own client — Tuff
+ * What an AI tool spent on a task, sent by the tool's own client — Magoris
  * cannot see tokens. Kept beside the hours and asked the same right:
  * your own with `time.own`.
  *

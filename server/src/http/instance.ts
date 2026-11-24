@@ -157,12 +157,12 @@ instanceApi.post('/instance/test-letter', async (c) => {
   const language = await languageFor(ctx.actorId, heard(c))
   const w = say(
     {
-      subject: ['A test letter from Tuff', 'Un e-mail de test de Tuff'],
+      subject: ['A test letter from Magoris', 'Un e-mail de test de Magoris'],
       line: [
-        'Mail from your Tuff server works. You asked for this letter in Server settings.',
-        'L’envoi d’e-mails de votre serveur Tuff fonctionne. Vous avez demandé cet e-mail depuis les paramètres du serveur.',
+        'Mail from your Magoris server works. You asked for this letter in Server settings.',
+        'L’envoi d’e-mails de votre serveur Magoris fonctionne. Vous avez demandé cet e-mail depuis les paramètres du serveur.',
       ],
-      open: ['Open Tuff', 'Ouvrir Tuff'],
+      open: ['Open Magoris', 'Ouvrir Magoris'],
     },
     language,
   )

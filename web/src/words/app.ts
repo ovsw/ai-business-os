@@ -18,7 +18,7 @@ export const APP = say({
   checkEmail: ['Check your email.', 'Consultez vos e-mails.'],
   backToSignIn: ['Back to sign in', 'Retour à la connexion'],
   oneMoreStep: ['One more step.', 'Encore une étape.'],
-  signInToTuff: ['Sign in to Tuff.', 'Connectez-vous à Tuff.'],
+  signInToMagoris: ['Sign in to Magoris.', 'Connectez-vous à Magoris.'],
   email: ['Email', 'Adresse e-mail'],
   codeOrRecovery: ['Code from your app, or a recovery code', 'Code de votre application, ou code de secours'],
   forgot: ['Forgot your password?', 'Mot de passe oublié ?'],

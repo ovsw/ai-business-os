@@ -234,7 +234,7 @@ githubApi.post('/github/installs', async (c) => {
       {
         error: {
           code: 'link_first',
-          message: 'Connect your own GitHub in Account settings first, so Tuff can see this installation is yours.',
+          message: 'Connect your own GitHub in Account settings first, so Magoris can see this installation is yours.',
         },
       },
       400,
@@ -366,7 +366,7 @@ githubApi.put('/projects/:id/github', async (c) => {
   const row = await installed(ctx)
   if (!row) return c.json({ error: { code: 'invalid', message: 'Connect GitHub in the workspace’s settings first.' } }, 400)
   const repo = (await repositories(Number(row.installation_id))).find((r) => r.id === body.data.repo_id)
-  if (!repo) return c.json({ error: { code: 'invalid', message: 'The Tuff app can’t see that repository.' } }, 400)
+  if (!repo) return c.json({ error: { code: 'invalid', message: 'The Magoris app can’t see that repository.' } }, 400)
   /*
    * Somebody who is not the owner links only what they can see on GitHub
    * themselves. The installation is the workspace's, and its repositories

@@ -13,7 +13,7 @@ import { Button, Hairline, Panel, SectionHead, Switch } from './kit.jsx'
 
 type Hello = { configured: boolean; install: { account_login: string } | null; can_install: boolean }
 
-/** In the workspace's settings: connecting the Tuff app on GitHub, the owner's. */
+/** In the workspace's settings: connecting the Magoris app on GitHub, the owner's. */
 export function GithubSection() {
   const [hello, setHello] = useState<Hello | null>(() => known<Hello>('/github') ?? null)
   /* Whose GitHub you are: an installation is claimed only by somebody whose

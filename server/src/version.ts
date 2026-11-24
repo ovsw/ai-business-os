@@ -1,5 +1,5 @@
 /*
- * Which release of Tuff this is.
+ * Which release of Magoris this is.
  *
  * The one place the version is written. The release script changes the
  * line below and nothing else does; `/health` reports it, the image is

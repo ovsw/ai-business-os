@@ -2,7 +2,7 @@
  * An agent reached through GitHub.
  *
  * A task given to it, or a mention of it, in a project linked to a
- * repository starts a workflow in that repository (`tuff-agent.yml`), as our
+ * repository starts a workflow in that repository (`magoris-agent.yml`), as our
  * GitHub App, with the task's handle and id. The customer's own model key
  * sits in their repository's secrets and never reaches us.
  */

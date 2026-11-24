@@ -73,7 +73,7 @@ test('a security release: a red dot on the owner’s face and on Server settings
   const version = page.getByTestId('instance-version')
   await expect(version).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('instance-version-current')).toHaveText('Version 1.2.0')
-  await expect(version).toContainText('Tuff checks for new versions once a day.')
+  await expect(version).toContainText('Magoris checks for new versions once a day.')
   const row = page.getByTestId('instance-version-latest')
   await expect(row).toHaveAttribute('data-security', 'yes')
   await expect(row).toContainText('Version 1.3.0 is out')

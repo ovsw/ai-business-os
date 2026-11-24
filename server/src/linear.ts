@@ -15,7 +15,7 @@ export async function linear<T>(key: string, query: string, variables: Record<st
   const r = await fetch(API, {
     method: 'POST',
     /* A personal key is the header's whole value, with no `Bearer`. */
-    headers: { authorization: key, 'content-type': 'application/json', 'user-agent': 'Tuff' },
+    headers: { authorization: key, 'content-type': 'application/json', 'user-agent': 'Magoris' },
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(30_000),
   })

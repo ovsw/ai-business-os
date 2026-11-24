@@ -8,7 +8,7 @@ import { COMMIT, VERSION } from './version.js'
  *
  * Once a day the community edition's worker asks GitHub for the latest
  * release of `usetuff/tuff`: one unauthenticated GET, `User-Agent:
- * Tuff/<version>` and nothing else about the server, ten seconds at most,
+ * Magoris/<version>` and nothing else about the server, ten seconds at most,
  * and a failure is a line in nobody's log. `UPDATE_CHECK=off` stops it
  * before anything is sent. The owners' Server settings say what it found.
  *
@@ -145,7 +145,7 @@ export async function checkForRelease(d: CheckDeps): Promise<CheckSaid> {
   let heard: Release | null = null
   try {
     const r = await d.fetch(RELEASES_LATEST, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': `Tuff/${d.version}` },
+      headers: { accept: 'application/vnd.github+json', 'user-agent': `Magoris/${d.version}` },
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     })

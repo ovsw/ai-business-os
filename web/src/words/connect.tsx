@@ -3,7 +3,7 @@ import { say } from '../data/words.js'
 
 /** Connecting an agent — `ui/Connect.tsx`. */
 export const CONNECT = say({
-  docTitle: ['Connect an agent — Tuff', 'Connecter un agent — Tuff'],
+  docTitle: ['Connect an agent — Magoris', 'Connecter un agent — Magoris'],
   badLink: [
     'This connection link isn’t valid. Start again from your agent.',
     'Ce lien de connexion n’est pas valide. Recommencez depuis votre agent.',
@@ -11,14 +11,14 @@ export const CONNECT = say({
   didntWork: ['That didn’t work. Try again.', 'Cela n’a pas fonctionné. Réessayez.'],
   connectAnAgent: ['Connect an agent', 'Connecter un agent'],
   signInFirst: [
-    'Sign in to Tuff first, then you’ll come back here to allow it.',
-    'Connectez-vous d’abord à Tuff, puis vous reviendrez ici pour l’autoriser.',
+    'Sign in to Magoris first, then you’ll come back here to allow it.',
+    'Connectez-vous d’abord à Magoris, puis vous reviendrez ici pour l’autoriser.',
   ],
   signIn: ['Sign in', 'Se connecter'],
   connectNamed: [(agent: string) => `Connect ${agent}`, (agent: string) => `Connecter ${agent}`],
   wants: [
-    (agent: ReactNode) => <>{agent} wants to work in Tuff as you.</>,
-    (agent: ReactNode) => <>{agent} souhaite travailler dans Tuff en votre nom.</>,
+    (agent: ReactNode) => <>{agent} wants to work in Magoris as you.</>,
+    (agent: ReactNode) => <>{agent} souhaite travailler dans Magoris en votre nom.</>,
   ],
   goesTo: [
     (host: ReactNode) => <>Allowing sends you to {host}. If you don’t know that address, cancel.</>,
@@ -43,12 +43,12 @@ export const CONNECT = say({
   wantsAs: [
     (client: ReactNode, agent: ReactNode) => (
       <>
-        {client} wants to work in Tuff as {agent}.
+        {client} wants to work in Magoris as {agent}.
       </>
     ),
     (client: ReactNode, agent: ReactNode) => (
       <>
-        {client} souhaite travailler dans Tuff en tant que {agent}.
+        {client} souhaite travailler dans Magoris en tant que {agent}.
       </>
     ),
   ],

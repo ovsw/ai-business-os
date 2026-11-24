@@ -2,7 +2,7 @@ import { say } from '../data/words.js'
 
 /** Following an invitation — `ui/Join.tsx`. */
 export const JOIN = say({
-  docTitle: ['Join — Tuff', 'Rejoindre — Tuff'],
+  docTitle: ['Join — Magoris', 'Rejoindre — Magoris'],
   couldntJoin: ['Couldn’t join. Try again.', 'Impossible de rejoindre l’espace de travail. Réessayez.'],
   enterAll: ['Enter your name, email and password.', 'Saisissez votre nom, votre adresse e-mail et votre mot de passe.'],
   codeMismatch: ['That code didn’t match.', 'Ce code ne correspond pas.'],
@@ -37,8 +37,8 @@ export const JOIN = say({
   joining: ['Joining…', 'Un instant…'],
   anotherAccount: ['Use another account', 'Utiliser un autre compte'],
   newOrNot: [
-    'New to Tuff? Choose a password. Already have an account? Use its email and password.',
-    'Première fois sur Tuff ? Choisissez un mot de passe. Vous avez déjà un compte ? Utilisez son adresse e-mail et son mot de passe.',
+    'New to Magoris? Choose a password. Already have an account? Use its email and password.',
+    'Première fois sur Magoris ? Choisissez un mot de passe. Vous avez déjà un compte ? Utilisez son adresse e-mail et son mot de passe.',
   ],
   yourName: ['Your name', 'Votre nom'],
   email: ['Email', 'Adresse e-mail'],

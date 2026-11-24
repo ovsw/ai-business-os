@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { authenticate } from '../auth/context.js'
 import { origin } from '../http/oauth.js'
 import { PER_TOKEN, spend, workspaceAllowance } from '../http/limits.js'
-import { tuffServer, type Call } from './tools.js'
+import { magorisServer, type Call } from './tools.js'
 
 /**
  * The MCP server at an address.
@@ -28,7 +28,7 @@ remote.post('/mcp', async (c) => {
      says where to sign in, which is how a client finds out. */
   if (!ctx?.viaMcp) {
     c.header('www-authenticate', `Bearer resource_metadata="${origin(c)}/.well-known/oauth-protected-resource"`)
-    return c.json({ error: 'invalid_token', error_description: 'Connect Tuff to get a token.' }, 401)
+    return c.json({ error: 'invalid_token', error_description: 'Connect Magoris to get a token.' }, 401)
   }
 
   /* Imported here, not above: the routes mount this file, and the app has
@@ -73,7 +73,7 @@ remote.post('/mcp', async (c) => {
     key: `person:${ctx.actorId}`,
     spend: () => spend(`t:${ctx.tokenId}`, PER_TOKEN, `w:${ctx.workspaceId}`, workspaceAllowance(ctx.workspaceId)).catch(() => true),
   }
-  await tuffServer(call, origin(c), reader).connect(transport)
+  await magorisServer(call, origin(c), reader).connect(transport)
   return transport.handleRequest(c.req.raw)
 })
 

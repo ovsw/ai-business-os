@@ -57,7 +57,7 @@ type Agent_ = {
   webhook_shape?: string
   /** To whoever manages it: where its webhook is sent — migration 268. */
   webhook_url?: string
-  /** To whoever manages it: what Tuff's connector signed in as it. */
+  /** To whoever manages it: what Magoris's connector signed in as it. */
   connections?: { id: string; client: string; created_at: string; linked_by_name: string }[]
 }
 export type Agent = Agent_
@@ -134,7 +134,7 @@ function Copyable({ label, text, testId }: { label: string; text: string; testId
 }
 
 /**
- * How their agent reaches Tuff from where it works:
+ * How their agent reaches Magoris from where it works:
  * the MCP server with its token, for the agent they run,
  * and what to tell it. Shown once with the token, and on the agent's page
  * after, with a placeholder where the token was.
@@ -654,7 +654,7 @@ export function AgentPage({
         )}
       </div>
 
-      {/* What Tuff's connector signed in as it, for whoever may take it
+      {/* What Magoris's connector signed in as it, for whoever may take it
           away — its connector, and the owner: seen, and ended one by one. */}
       {agent.can_disconnect && (connections.length > 0 || endSaid) && (
         <div className="mt-5" data-agent-connections>

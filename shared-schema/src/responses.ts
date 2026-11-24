@@ -447,7 +447,7 @@ export const MailSetup = z.object({
   user: z.string().nullable(),
   /** Whether a password (SMTP) or an API key (Resend) is set. */
   secret_set: z.boolean(),
-  /** Who letters are from: `tuff@example.com` or `Tuff <tuff@example.com>`. */
+  /** Who letters are from: `tuff@example.com` or `Magoris <tuff@example.com>`. */
   sender: z.string().nullable(),
 })
 /** `GET /auth/setup`, behind the setup link: what the first screen opens with. */
@@ -471,7 +471,7 @@ export const InstanceOwner = z.object({
   added_at: z.string(),
 })
 /**
- * A release of Tuff for your own server, as the daily check last heard of
+ * A release of Magoris for your own server, as the daily check last heard of
  * it.
  */
 export const ServerRelease = z.object({
@@ -1680,7 +1680,7 @@ export const AgentRow = z.object({
   /** To whoever manages it: where its webhook is sent, so its page can
       change it, migration 268. */
   webhook_url: z.string().optional(),
-  /** To whoever manages it: the connections Tuff's remote MCP connector
+  /** To whoever manages it: the connections Magoris's remote MCP connector
       signed in as it, still alive — which client, when, by whom. */
   connections: z
     .array(z.object({ id: Uuid, client: z.string(), created_at: z.string(), linked_by_name: z.string() }))

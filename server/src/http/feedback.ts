@@ -96,7 +96,7 @@ const ERR = {
 const MAIL = (language: Language) =>
   say(
     {
-      /* Neutral, and from Tuff: a page's name in the From or the subject
+      /* Neutral, and from Magoris: a page's name in the From or the subject
          would let anybody with a page write "PayPal" where an inbox
          puts its trust. The name is in the body only. */
       subject: ['Confirm your request', 'Confirmez votre demande'],

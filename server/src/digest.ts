@@ -88,14 +88,14 @@ function digestLetter(
   const w = say(
     {
       subject: [
-        (n: number) => (n === 1 ? 'One thing is waiting for you on Tuff' : `${n} things are waiting for you on Tuff`),
-        (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Tuff' : `${n} éléments vous attendent sur Tuff`),
+        (n: number) => (n === 1 ? 'One thing is waiting for you on Magoris' : `${n} things are waiting for you on Magoris`),
+        (n: number) => (one(n, 'fr') ? 'Un élément vous attend sur Magoris' : `${n} éléments vous attendent sur Magoris`),
       ],
       hi: [
         (name: string) => `Hi ${name}, this is what you haven’t read yet.`,
         (name: string) => `Bonjour ${name}, voici ce que vous n’avez pas encore lu.`,
       ],
-      more: [(n: number) => `And ${n} more in Tuff.`, (n: number) => `Et ${n} de plus dans Tuff.`],
+      more: [(n: number) => `And ${n} more in Magoris.`, (n: number) => `Et ${n} de plus dans Magoris.`],
       stop: ['Stop these emails', 'Ne plus recevoir ces e-mails'],
       colon: [':', ' :'],
       daily: ['One email a day, for what you haven’t read.', 'Un e-mail par jour, pour ce que vous n’avez pas lu.'],
@@ -112,12 +112,12 @@ function digestLetter(
     ...(more ? [w.more(more), ''] : []),
     `${w.stop}${w.colon} ${off}`,
     '',
-    '— Tuff',
+    '— Magoris',
   ].join('\n')
   const html = `<!doctype html><html${language === 'fr' ? ' lang="fr"' : ''}><body style="margin:0;background:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
 <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;background:#fff;border-radius:16px;padding:32px">
-<tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Tuff</td></tr>
+<tr><td style="font-size:17px;font-weight:600;color:#1d1d1f;padding-bottom:16px">Magoris</td></tr>
 <tr><td style="font-size:15px;line-height:1.5;color:#3a3a3c;padding-bottom:8px">${esc(w.hi(name))}</td></tr>
 ${[...groups]
   .map(

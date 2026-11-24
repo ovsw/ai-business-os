@@ -94,7 +94,7 @@ export const ERRORS_FR: Record<string, string> = {
   'Use 3 to 40 lowercase letters, numbers and dashes.': 'Utilisez de 3 à 40 lettres minuscules, chiffres et tirets.',
   /* Signing in, signing up and the links mail sends. */
   'Enter a code from your authenticator app.': 'Saisissez un code de votre application d’authentification.',
-  'That didn’t send. Write to hello@usetuff.com.': 'L’envoi a échoué. Écrivez à hello@usetuff.com.',
+  'That didn’t send. Try again in a moment.': 'L’envoi a échoué. Réessayez dans un instant.',
   'Connected tools can’t import.': 'Les outils connectés ne peuvent pas importer.',
   'That doesn’t look like a Linear API key.': 'Cela ne ressemble pas à une clé d’API Linear.',
   'Linear didn’t accept that key.': 'Linear n’a pas accepté cette clé.',
@@ -182,10 +182,10 @@ export const ERRORS_FR: Record<string, string> = {
   'You are no longer in this workspace.': 'Vous ne faites plus partie de cet espace de travail.',
   'Connected tools can’t change how you sign in.': 'Les outils connectés ne peuvent pas changer votre façon de vous connecter.',
   'This sign-in method isn’t set up.': 'Ce moyen de connexion n’est pas configuré.',
-  'Only the Tuff app can do this.': 'Seule l’application Tuff peut faire cela.',
+  'Only the Magoris app can do this.': 'Seule l’application Magoris peut faire cela.',
   'Start again.': 'Recommencez.',
   'This took too long. Try again.': 'Cela a pris trop de temps. Réessayez.',
-  'That account already signs in to another Tuff account.': 'Ce compte permet déjà de se connecter à un autre compte Tuff.',
+  'That account already signs in to another Magoris account.': 'Ce compte permet déjà de se connecter à un autre compte Magoris.',
   'This is how you sign in. Set a password before removing it.':
     'C’est votre moyen de connexion. Définissez un mot de passe avant de le retirer.',
   'Enter a valid email address.': 'Saisissez une adresse e-mail valide.',
@@ -268,26 +268,26 @@ export const ERRORS_FR: Record<string, string> = {
   'Slack isn’t set up on this server.': 'Slack n’est pas configuré sur ce serveur.',
   'That link has run out. Connect Slack again.': 'Ce lien a expiré. Connectez Slack à nouveau.',
   'Slack didn’t confirm it. Try again.': 'Slack ne l’a pas confirmé. Réessayez.',
-  'That Slack workspace is connected to another Tuff workspace.':
-    'Cet espace de travail Slack est connecté à un autre espace de travail Tuff.',
+  'That Slack workspace is connected to another Magoris workspace.':
+    'Cet espace de travail Slack est connecté à un autre espace de travail Magoris.',
   'Slack didn’t answer. Try again in a moment.': 'Slack n’a pas répondu. Réessayez dans un instant.',
   'Connect Slack in the workspace’s settings first.': 'Connectez d’abord Slack dans les paramètres de l’espace de travail.',
-  'Slack stopped accepting Tuff. The owner connects it again in Settings.':
-    'Slack n’accepte plus Tuff. Le propriétaire le reconnecte dans les paramètres.',
-  'Tuff can’t post in that channel. In a private channel, add the app first.':
-    'Tuff ne peut pas publier dans ce canal. Pour un canal privé, ajoutez d’abord l’application.',
+  'Slack stopped accepting Magoris. The owner connects it again in Settings.':
+    'Slack n’accepte plus Magoris. Le propriétaire le reconnecte dans les paramètres.',
+  'Magoris can’t post in that channel. In a private channel, add the app first.':
+    'Magoris ne peut pas publier dans ce canal. Pour un canal privé, ajoutez d’abord l’application.',
   'GitHub isn’t set up on this server.': 'GitHub n’est pas configuré sur ce serveur.',
   'That link has run out. Connect GitHub again.': 'Ce lien a expiré. Connectez GitHub à nouveau.',
   'That installation isn’t one this workspace started.': 'Cette installation n’a pas été lancée depuis cet espace de travail.',
   'That GitHub account is connected to another workspace.': 'Ce compte GitHub est connecté à un autre espace de travail.',
   'Connect GitHub in the workspace’s settings first.': 'Connectez d’abord GitHub dans les paramètres de l’espace de travail.',
-  'The Tuff app can’t see that repository.': 'L’application Tuff n’a pas accès à ce dépôt.',
+  'The Magoris app can’t see that repository.': 'L’application Magoris n’a pas accès à ce dépôt.',
   'Type the repository’s full name to confirm: it’s public, and so will everything synced to it be.':
     'Saisissez le nom complet du dépôt pour confirmer : il est public, et tout ce qui y sera synchronisé le sera aussi.',
   'GitHub didn’t confirm it. Try again.': 'GitHub ne l’a pas confirmé. Réessayez.',
   'That GitHub account is linked to somebody else.': 'Ce compte GitHub est lié à quelqu’un d’autre.',
-  'Connect your own GitHub in Account settings first, so Tuff can see this installation is yours.':
-    'Connectez d’abord votre propre GitHub dans les paramètres du compte, pour que Tuff voie que cette installation est la vôtre.',
+  'Connect your own GitHub in Account settings first, so Magoris can see this installation is yours.':
+    'Connectez d’abord votre propre GitHub dans les paramètres du compte, pour que Magoris voie que cette installation est la vôtre.',
   'Connect your own GitHub with access to that repository to link it.':
     'Connectez votre propre GitHub, avec accès à ce dépôt, pour le lier.',
   'Waiting for GitHub. Try again in a moment.': 'En attente de GitHub. Réessayez dans un instant.',
@@ -420,22 +420,22 @@ export const ERRORS_FR: Record<string, string> = {
   'This server is set up for another email. Use the one in OWNER_EMAIL.':
     'Ce serveur est configuré pour une autre adresse e-mail. Utilisez celle d’OWNER_EMAIL.',
   'That’s the development account. Use your own email.': 'C’est le compte de développement. Utilisez votre propre adresse e-mail.',
-  'Write the sender as tuff@example.com or Tuff <tuff@example.com>.':
-    'Écrivez l’expéditeur sous la forme tuff@exemple.com ou Tuff <tuff@exemple.com>.',
+  'Write the sender as magoris@example.com or Magoris <magoris@example.com>.':
+    'Écrivez l’expéditeur sous la forme magoris@exemple.com ou Magoris <magoris@exemple.com>.',
   'That isn’t a Resend API key.': 'Ce n’est pas une clé API Resend.',
   'Write the server as smtp.example.com, without smtp:// or a port.':
     'Écrivez le serveur sous la forme smtp.exemple.com, sans smtp:// ni port.',
   'Use port 465, 587, 25 or 2525.': 'Utilisez le port 465, 587, 25 ou 2525.',
-  'Without TLS, Tuff only sends through a server on this machine or its own network, with no user or password.':
-    'Sans TLS, Tuff n’envoie que par un serveur sur cette machine ou son réseau, sans nom d’utilisateur ni mot de passe.',
+  'Without TLS, Magoris only sends through a server on this machine or its own network, with no user or password.':
+    'Sans TLS, Magoris n’envoie que par un serveur sur cette machine ou son réseau, sans nom d’utilisateur ni mot de passe.',
   'Mail is set by the server’s environment. Change SMTP_URL or RESEND_API_KEY there.':
     'L’envoi d’e-mails est défini par l’environnement du serveur. Modifiez-y SMTP_URL ou RESEND_API_KEY.',
   'Enter the password. It’s asked again when the server or the user changes.':
     'Saisissez le mot de passe. Il est redemandé quand le serveur ou le nom d’utilisateur change.',
   'Enter the API key.': 'Saisissez la clé API.',
   'Couldn’t find that server. Check its name.': 'Impossible de trouver ce serveur. Vérifiez son nom.',
-  'That server is on a private network. Tuff sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.':
-    'Ce serveur se trouve sur un réseau privé. Tuff n’envoie qu’à des serveurs de messagerie publics, sauf si SMTP_ALLOW_PRIVATE=1 est défini sur le serveur.',
+  'That server is on a private network. Magoris sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.':
+    'Ce serveur se trouve sur un réseau privé. Magoris n’envoie qu’à des serveurs de messagerie publics, sauf si SMTP_ALLOW_PRIVATE=1 est défini sur le serveur.',
   'Not allowed.': 'Action non autorisée.',
 }
 
