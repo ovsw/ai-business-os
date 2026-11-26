@@ -33,12 +33,10 @@ It prints `same` or `different` for every unit file of ours, the Caddy config an
 | Node for Magoris | 22.23.5 (`nodejs` from NodeSource `node_22.x`) | NodeSource |
 | pnpm for Magoris | 9.15.4, through corepack | `packageManager` in `magoris/package.json` |
 | Tailscale | 1.104.7 | Tailscale's apt repository |
-| Magoris | commit `f44e3fa` | `magoris-deploy.sh server <commit>` |
-| Botons | 0.1.1, Node 24.22.3, Claude Code 2.1.331 | `botons-server-install.sh` arguments, `NODE_VERSION` in it |
-| Fleet gateway | commit `0b85ac3` (v0.3.1), Node 24.22.3 | `services/t3-fleet-gateway/README.md` |
-| Hook relay | commit `7d5e08f`, uv 0.13.4, CPython 3.13.16 | `hook-relay-deploy.sh <commit>`, pins in it |
+| Magoris and the hook relay | a commit of `main` | the deploy scripts take commits of `main` only |
+| Botons, Claude Code, Node for Botons and the fleet gateway, the fleet gateway's commit, uv and Python for the relay | see [`versions.env`](../../versions.env) | `versions.env`, read by the install and deploy scripts |
 
-Debian, NodeSource and Tailscale packages install at their newest version; the ones above are what ran.
+Debian, NodeSource and Tailscale packages install at their newest version; the rows for them are what ran. To see pinned beside live for our four pieces: `services/server-versions.sh`.
 
 ## What you need first
 
@@ -142,7 +140,7 @@ The units, then the first deploy, from the checkout of this repo on forge. Deplo
 cd /work/dev/ovs/ai-business-os
 scp magoris/deploy/magoris-app.service magoris/deploy/magoris-worker.service root@159.195.35.169:/etc/systemd/system/
 ssh root@159.195.35.169 'systemctl daemon-reload && systemctl enable magoris-app magoris-worker'
-magoris/deploy/magoris-deploy.sh server
+magoris/deploy/magoris-deploy.sh
 ```
 
 The deploy builds the release, writes the `release.conf` drop-ins, starts both services and checks `/health` ([README](README.md)).
@@ -196,10 +194,10 @@ The first is Botons, the second the fleet gateway, both tailnet only. Check with
 The first run installs the code, the user and `/etc/hook-relay`, and stops with `missing in /etc/hook-relay: secrets.env claude-oauth-token tuff-claude-mcp.json`:
 
 ```sh
-services/hook-relay/hook-relay-deploy.sh <commit>
+services/hook-relay/hook-relay-deploy.sh
 ```
 
-`<commit>` is a commit of this repo; the server ran `7d5e08f` on 2026-11-26. Then the three files, on the server, each written with `umask 077` and its value pasted:
+It deploys `main` as it is on GitHub. Then the three files, on the server, each written with `umask 077` and its value pasted:
 
 - `/etc/hook-relay/secrets.env`, owner `root`, mode 600. The names are in [On the server](../../services/hook-relay/README.md#on-the-server). From forge's `secrets.env`: `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`. `HOOK_RELAY_TUFF_ROUTINE_URL=http://127.0.0.1:7777`. `HOOK_RELAY_FLEET_TOKEN_CLAUDE` is the new `claude` token of step 9. `HOOK_RELAY_HEALTH_TOKEN` is new: `openssl rand -hex 32`.
 - `/etc/hook-relay/claude-oauth-token`, owner `hook-relay`, mode 400: the same value as `/etc/botons/claude-oauth-token`. On the server: `install -m 400 -o hook-relay -g hook-relay /etc/botons/claude-oauth-token /etc/hook-relay/claude-oauth-token`.

@@ -5,7 +5,7 @@ Systemd user services of the AI Business OS. These files are the source: the liv
 | Folder | Service | Live paths (symlinks) |
 | --- | --- | --- |
 | `telegram-mcp-gateway/` | Read-only, token-protected Telegram gateway for Ovi's Grok Bots, `127.0.0.1:8766`, public at `https://forge.skate-themis.ts.net/telegram/mcp` through Tailscale Funnel. It reads through the shared Telegram MCP server on `127.0.0.1:8765`, which stays in the ops repository (`/work/dev/ovs/ops/services/telegram-mcp/`). Moved here from the ops repository on 2026-11-10. | `~/.config/systemd/user/telegram-mcp-gateway.service` |
-| `hook-relay/` | Hook relay: takes channel events, filters them and forwards them to Lois's routines one at a time, `127.0.0.1:8767`, with a token-protected `/health`. Two copies of the same code: on forge for Lois's sources (Basecamp, Gmail, Telegram, Calendar, GitHub, Vercel, Stripe), public under `/hooks` of the Tailscale Funnel; and **on the Magoris server** (system service `hook-relay`) for Magoris's wake-ups of the agents, public at `https://hooks.magoris.com/hooks/tuff/*` (#84). Server deploy: `hook-relay/hook-relay-deploy.sh <commit>`. | forge: `~/.config/systemd/user/hook-relay.service`; server: `/etc/systemd/system/hook-relay.service` |
+| `hook-relay/` | Hook relay: takes channel events, filters them and forwards them to Lois's routines one at a time, `127.0.0.1:8767`, with a token-protected `/health`. Two copies of the same code: on forge for Lois's sources (Basecamp, Gmail, Telegram, Calendar, GitHub, Vercel, Stripe), public under `/hooks` of the Tailscale Funnel; and **on the Magoris server** (system service `hook-relay`) for Magoris's wake-ups of the agents, public at `https://hooks.magoris.com/hooks/tuff/*` (#84). Server deploy: `services/hook-relay/hook-relay-deploy.sh` (commits of main only). | forge: `~/.config/systemd/user/hook-relay.service`; server: `/etc/systemd/system/hook-relay.service` |
 | `tuff-backup/` | Nightly copy of everything the backup agent can read in Tuff, as files in `~/backups/tuff/<date>/` (30 days kept). A timer, no port. See `tuff-backup/README.md`. | `~/.config/systemd/user/tuff-backup.service`, `tuff-backup.timer` |
 | `t3-fleet-gateway/` | **On the Magoris server, not forge** (system service). One MCP address for starting T3 Code workers on any enrolled machine (forge first), tailnet only at `https://magoris.skate-themis.ts.net:8443/mcp`. Replaces `t3-gateway/` once the PM moves to the server. See `t3-fleet-gateway/README.md`. | `/etc/systemd/system/t3-fleet-gateway.service` on the server (installed by its script, not a symlink) |
 | `t3-gateway/` | **Stopped and disabled on forge since 2026-11-24 (#84):** nothing uses it any more (the PM and Claude's workers go through `t3-fleet-gateway/`). Let a sandboxed agent (a project-manager Boton) start and follow T3 Code workers in its own projects, `127.0.0.1:8768`, not public. One token per agent. See `t3-gateway/README.md`. | `~/.config/systemd/user/t3-gateway.service` |
@@ -15,6 +15,18 @@ On the Magoris server, not forge (system services, installed by their own script
 Setting up the Magoris server from scratch, in order (packages, Postgres, firewall, Tailscale, Caddy, each service, the backup, DNS): [`magoris/deploy/SERVER.md`](../magoris/deploy/SERVER.md). Its check that the server's unit files and Caddy config still match this repo: `magoris/deploy/magoris-server-files-check.sh`.
 
 Keys never go here: they stay in `~/.config/ovs/secrets.env`.
+
+## Versions on the Magoris server
+
+Four pieces of ours run on the Magoris server: Magoris, the hook relay, Botons and the fleet gateway. Magoris and the relay are this repo and are deployed from commits of main only ([`magoris/deploy/magoris-deploy.sh`](../magoris/deploy/README.md), `hook-relay/hook-relay-deploy.sh`). Every other version (Botons, the fleet gateway's commit, Claude Code, Node, uv, Python) is pinned in [`versions.env`](../versions.env) at the root of the repo and nowhere else; the deploy and install scripts read it, so changing what runs is a pull request on that file, then the install in that piece's README.
+
+To see whether the server runs what is pinned, from a checkout of main on forge (it only reads; it exits 1 when anything differs or a service is down):
+
+```sh
+services/server-versions.sh
+```
+
+It prints one line per piece and per tool, pinned beside live. For Magoris and the relay, pinned is main on GitHub, and live agrees when the running commit is a commit of main and its folder holds main's code (Markdown and the deploy script left out). A commit that is not on main differs, even with the same code.
 
 - Gateway setup: `cd telegram-mcp-gateway && uv sync`. New token: `./new-token.sh`. Checks: `.venv/bin/python -I check.py [url]` (31 checks, against the running gateway).
 - Hook relay setup: `cd hook-relay && uv sync`. Checks: `.venv/bin/python -I check.py` (in-process, no network or keys). See `hook-relay/README.md`.

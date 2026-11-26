@@ -1,12 +1,16 @@
 #!/bin/sh
 # Install or update boundsj/t3-fleet-gateway on the Magoris server (Debian 13), run as root there.
 #
-#   t3-fleet-gateway-install.sh <commit>
+#   t3-fleet-gateway-install.sh [--dry-run]
 #
-# Idempotent: the first run sets everything up, later runs move the code to <commit>.
+# The commit and the Node version come from versions.env at the root of the repo, copied from main
+# together with this folder (README: Install or update). --dry-run prints them beside what is
+# installed now, and changes nothing.
+#
+# Idempotent: the first run sets everything up, later runs move the code to the pinned commit.
 # What goes where:
 #   /srv/t3-fleet-gateway/node        Node 24 (the gateway refuses Node 22, which the server runs)
-#   /srv/t3-fleet-gateway/app         the gateway's git checkout, detached at <commit>, owned by root
+#   /srv/t3-fleet-gateway/app         the gateway's git checkout, detached at the commit, owned by root
 #   /srv/t3-fleet-gateway/app.old     the code that ran before the last update
 #   /etc/t3-fleet-gateway/config.json settings (written by hand once; never touched here)
 #   /var/lib/t3-fleet-gateway/data    state: gateway.db, gateway.key (mode 700/600)
@@ -17,13 +21,31 @@
 # applies any database migration) before the service starts again.
 set -eu
 
-COMMIT="${1:?usage: t3-fleet-gateway-install.sh <commit>}"
-NODE_VERSION="${NODE_VERSION:-v24.22.3}"
+case "${1:-}" in
+  "") DRY=0 ;;
+  --dry-run) DRY=1 ;;
+  *) echo "usage: t3-fleet-gateway-install.sh [--dry-run]" >&2; exit 2 ;;
+esac
+HERE=$(cd "$(dirname "$0")" && pwd)
+VERSIONS="$HERE/../../versions.env"
+pin() {
+  v=$(sed -n "s/^$1=//p" "$VERSIONS" 2>/dev/null | tail -n 1)
+  [ -n "$v" ] || { echo "no $1 in $VERSIONS (copy it from main with this folder: README, Install or update)" >&2; exit 1; }
+  printf '%s' "$v"
+}
+COMMIT=$(pin FLEET_GATEWAY_COMMIT)
+NODE_VERSION=$(pin NODE_VERSION)
 REPO=https://github.com/boundsj/t3-fleet-gateway.git
 ROOT=/srv/t3-fleet-gateway
 USER_NAME=t3-fleet-gateway
 HOME_DIR=/var/lib/t3-fleet-gateway
-HERE=$(cd "$(dirname "$0")" && pwd)
+
+if [ "$DRY" = 1 ]; then
+  echo "dry run: nothing is changed"
+  echo "  gateway: pinned $COMMIT, running $(git -C "$ROOT/app" rev-parse HEAD 2>/dev/null || echo none) ($(systemctl is-active t3-fleet-gateway || true))"
+  echo "  node:    pinned $NODE_VERSION, installed $("$ROOT/node/bin/node" --version 2>/dev/null || echo none)"
+  exit 0
+fi
 
 # The service user: no login shell, home holds the data and the ssh known_hosts for the pairing command.
 if ! id "$USER_NAME" >/dev/null 2>&1; then

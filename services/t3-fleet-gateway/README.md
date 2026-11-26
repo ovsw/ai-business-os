@@ -17,13 +17,13 @@ to the server (#85, second half). Until then both run side by side; nothing of t
 | Path on the server | What |
 | --- | --- |
 | `/srv/t3-fleet-gateway/app` | the gateway's git checkout, detached at the pinned commit, owned by root |
-| `/srv/t3-fleet-gateway/node` | Node v24.22.3 (the gateway refuses Node 22, which the rest of the server uses) |
+| `/srv/t3-fleet-gateway/node` | Node, the version in `versions.env` (the gateway refuses Node 22, which the rest of the server uses) |
 | `/etc/t3-fleet-gateway/config.json` | settings, mode 600; a copy without anything secret is `config.json` here |
 | `/var/lib/t3-fleet-gateway/data` | `gateway.db` (clients, token hashes, jobs, **forge's T3 credential in plain text**) and `gateway.key`; mode 700/600 |
 | `/var/lib/t3-fleet-gateway/backups/<time>` | data copies the install script makes before each update |
 | `/usr/local/bin/t3-fleet-gateway` | operator CLI (`t3-fleet-gateway doctor`, `hosts status`, `clients list`, …), run as root |
 
-Pinned at `0b85ac32f1ce57d741442b5755e565fa63cd541b` (v0.3.1, 2026-11-23).
+Pinned in `versions.env` at the root of this repo (`FLEET_GATEWAY_COMMIT`), with its Node (`NODE_VERSION`).
 
 Files here: `t3-fleet-gateway-install.sh` (install and update), `t3-fleet-gateway.service` (the unit),
 `t3-fleet-gateway` (the CLI wrapper), `config.json` (the live settings), `fleet-gateway-token-rotate.sh`
@@ -31,22 +31,26 @@ Files here: `t3-fleet-gateway-install.sh` (install and update), `t3-fleet-gatewa
 
 ## Install or update
 
-From forge, copy this folder to the server and run the script with the commit to run:
+Changing the commit or Node is a pull request on `versions.env`. Once it is merged, from a checkout on
+forge, copy this folder and that file as they are on main to the server and run the script there:
 
 ```sh
-ssh root@159.195.35.169 mkdir -p /root/t3-fleet-gateway-deploy
-scp services/t3-fleet-gateway/t3-fleet-gateway-install.sh services/t3-fleet-gateway/t3-fleet-gateway.service services/t3-fleet-gateway/t3-fleet-gateway root@159.195.35.169:/root/t3-fleet-gateway-deploy/
-ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/t3-fleet-gateway-install.sh <commit>
+git fetch origin main
+ssh root@159.195.35.169 'rm -rf /root/t3-fleet-gateway-deploy && mkdir /root/t3-fleet-gateway-deploy'
+git archive origin/main versions.env services/t3-fleet-gateway | ssh root@159.195.35.169 'tar -x -C /root/t3-fleet-gateway-deploy'
+ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/services/t3-fleet-gateway/t3-fleet-gateway-install.sh --dry-run
+ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/services/t3-fleet-gateway/t3-fleet-gateway-install.sh
 ```
 
-It checks out `<commit>` and runs `npm ci --omit=dev --ignore-scripts` in `/srv/t3-fleet-gateway/app.new`
+`--dry-run` prints the pinned commit and Node beside the installed ones and changes nothing. The install
+checks out the pinned commit and runs `npm ci --omit=dev --ignore-scripts` in `/srv/t3-fleet-gateway/app.new`
 while the service keeps running (a failed download leaves it as it was); then it stops the service, backs
 up the data, swaps the code in (the previous code stays in `app.old`), runs `t3-fleet-gateway doctor`
 (which applies any database migration), starts the service again and, once it answers, runs `doctor`
 again and shows its result.
 Read the [changelog](https://github.com/boundsj/t3-fleet-gateway/blob/main/CHANGELOG.md) between the pinned
-commit and the new one first, then update the pin above and in the PR. A newer Node: `NODE_VERSION=v24.x.y`
-in front of the script. Roll back: run it with the old commit. If the new one migrated the database, then
+commit and the new one first, then change the pin in `versions.env` in a PR. Roll back: put the old commit
+back in `versions.env` (a PR) and run the install again. If the new one migrated the database, then
 also `systemctl stop t3-fleet-gateway`, copy the backup's `gateway.*` files back into the data folder,
 `systemctl start t3-fleet-gateway` and check with `t3-fleet-gateway doctor`.
 

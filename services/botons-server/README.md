@@ -20,8 +20,8 @@ through the fleet gateway (`services/t3-fleet-gateway`, #85).
 | Path on the server | What |
 | --- | --- |
 | `/srv/botons/current` | → `/srv/botons/releases/<version>`, the package's app, root-owned |
-| `/srv/botons/node` | Node v24.22.3 (Botons needs 24; the rest of the server runs 22) |
-| `/srv/botons/claude` | Claude Code, pinned (2.1.331), root-owned, no self-update |
+| `/srv/botons/node` | Node, the version in `versions.env` (Botons needs 24; the rest of the server runs 22) |
+| `/srv/botons/claude` | Claude Code, the version in `versions.env`, root-owned, no self-update |
 | `/usr/local/lib/botons/botons-claude` | `BOTONS_CLAUDE_BIN`: adds the server's Claude token, then runs the pinned CLI |
 | `/etc/botons/env` | settings, `root:botons` 0640; the source is `botons.env` here |
 | `/etc/botons/claude-oauth-token` | the server's own Claude token (`CLAUDE_CODE_OAUTH_TOKEN_SERVER` on forge), `botons` 0400 |
@@ -82,14 +82,19 @@ mentioning the PM.
 
 ## Install or update
 
-From forge, copy this folder to the server and run the script with the Botons version (and optionally the
-Claude Code version):
+The versions (Botons, Claude Code, Node) are in `versions.env` at the root of this repo; changing one is a
+pull request on that file. Once it is merged, from a checkout on forge, copy this folder and that file as
+they are on main to the server and run the script there:
 
 ```sh
-ssh root@159.195.35.169 mkdir -p /root/botons-deploy
-scp services/botons-server/* root@159.195.35.169:/root/botons-deploy/
-ssh root@159.195.35.169 /root/botons-deploy/botons-server-install.sh 0.1.1 2.1.331
+git fetch origin main
+ssh root@159.195.35.169 'rm -rf /root/botons-deploy && mkdir /root/botons-deploy'
+git archive origin/main versions.env services/botons-server | ssh root@159.195.35.169 'tar -x -C /root/botons-deploy'
+ssh root@159.195.35.169 /root/botons-deploy/services/botons-server/botons-server-install.sh --dry-run
+ssh root@159.195.35.169 /root/botons-deploy/services/botons-server/botons-server-install.sh
 ```
+
+`--dry-run` prints the pinned versions beside the installed ones and changes nothing.
 
 It installs bubblewrap and socat (Claude Code's sandbox), creates the user, checks Node against nodejs.org's
 SHA-256, takes the package from npm (integrity-checked) and the pinned Claude Code, and installs the units. On
@@ -100,8 +105,10 @@ overwrites `/etc/botons/env`. Then check, every line `✓` or `•`:
 ssh root@159.195.35.169 'cd /srv/botons/current && runuser -u botons -- env -i HOME=/var/lib/botons $(grep -vE "^#|^$" /etc/botons/env | tr "\n" " ") /srv/botons/node/bin/node scripts/doctor.ts'
 ```
 
-Logs: `journalctl -u botons`. Roll back: run the script with the old version (its release folder is kept); a
-newer version may have migrated the database, so restore the backup it made first (below).
+Logs: `journalctl -u botons`. Roll back: put the old version back in `versions.env` (a pull request) and run
+the install again; its release folder is kept, so nothing is downloaded. A newer version may have migrated
+the database, so restore the backup it made first (below). `services/server-versions.sh` shows whether the
+server runs the pinned versions.
 
 ## Backup and restore
 

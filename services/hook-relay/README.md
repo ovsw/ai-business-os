@@ -209,7 +209,7 @@ Since 2026-11-24 (#84) the Magoris source runs on the Magoris server (`ssh root@
 | --- | --- |
 | Service | systemd `hook-relay` (`server/hook-relay.service`), user `hook-relay`, `127.0.0.1:8767` |
 | Code | `/srv/hook-relay/releases/<time>-<commit>`, `/srv/hook-relay/current` → the running one; its `.venv` is made by uv from `uv.lock` |
-| Tools | uv in `/srv/hook-relay/uv/<version>/uv`, CPython in `/srv/hook-relay/python` (pinned in `hook-relay-deploy.sh`) |
+| Tools | uv in `/srv/hook-relay/uv/<version>/uv`, CPython in `/srv/hook-relay/python` (versions in `versions.env` at the root of the repo) |
 | Settings | `/etc/hook-relay/hook-relay.toml` (copy without anything secret: `server/hook-relay.toml`) |
 | Secrets | `/etc/hook-relay/secrets.env` (0600, root): `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_URL` (`http://127.0.0.1:7777`), `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`, `HOOK_RELAY_FLEET_TOKEN_CLAUDE`, `HOOK_RELAY_HEALTH_TOKEN` |
 | Claude Code | Botons' pinned CLI `/srv/botons/claude/bin/claude`, used read-only through `/usr/local/lib/hook-relay/hook-relay-claude`, which adds the server's Claude token from `/etc/hook-relay/claude-oauth-token` (0400, `hook-relay`) |
@@ -217,13 +217,14 @@ Since 2026-11-24 (#84) the Magoris source runs on the Magoris server (`ssh root@
 | State | `/var/lib/hook-relay/state` |
 | Public address | Caddy: `https://hooks.magoris.com/hooks/tuff/*` → `127.0.0.1:8767` (the `/hooks` prefix stripped); everything else there answers 404 |
 
-Deploy or update, from a checkout on forge (copies the code at that commit with `git archive`, never a clone on the server):
+Deploy or update, from a checkout on forge. It takes commits of main on GitHub only (main as it is there by default), copies the code at that commit with `git archive`, never a clone on the server, and takes uv and Python from `versions.env` at that commit:
 
 ```sh
-services/hook-relay/hook-relay-deploy.sh <commit>
+services/hook-relay/hook-relay-deploy.sh --dry-run
+services/hook-relay/hook-relay-deploy.sh
 ```
 
-It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. By hand: `ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay`. The settings, secrets and Claude files in `/etc/hook-relay` are made once and never overwritten by the script. Logs: `journalctl -u hook-relay`.
+It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. To go back to a release still on the server, by hand: `ssh root@159.195.35.169 'ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay'` (`ls /srv/hook-relay/releases` for the names). The settings, secrets and Claude files in `/etc/hook-relay` are made once and never overwritten by the script. Logs: `journalctl -u hook-relay`.
 
 
 ## Adding a source
