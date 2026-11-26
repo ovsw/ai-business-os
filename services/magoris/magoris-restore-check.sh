@@ -13,7 +13,10 @@
 #    address and port instead of the server's) and a copy of the uploaded files.
 # 4. Checks it: /health ok at the same commit, GET /api/me with the Claude agent's token answers as
 #    Claude, the STB-R project and its tasks are there, and one uploaded file comes back whole.
-# 5. Stops it and deletes the folder, also when a step fails.
+# 5. Checks the fleet gateway's data in a copy of its own: SQLite reads it and takes it into WAL mode
+#    as the gateway does when it starts, forge's T3 credential and the bots' tokens are in it, and
+#    the key is 32 bytes.
+# 6. Stops it and deletes the folder, also when a step fails.
 #
 # Never touches the server or its database. The token is read from
 # ~/.config/ovs/secrets.env into a variable and never printed.
@@ -42,7 +45,7 @@ if [[ -z $copy ]]; then
   copy=$ROOT/$latest
 fi
 copy=$(realpath "$copy")
-for f in magoris.dump roles.sql magoris.env manifest.txt; do
+for f in magoris.dump roles.sql magoris.env manifest.txt fleet-gateway/gateway.db fleet-gateway/gateway.key; do
   [[ -s $copy/$f ]] || fail "$copy/$f is missing or empty"
 done
 commit=$(sed -n 's/^commit=//p' "$copy/manifest.txt")
@@ -170,4 +173,16 @@ else
   [[ $got == "$want" ]] || fail "uploaded file $found came back with $got bytes, not $want"
   say "uploaded file $found fetched whole ($got bytes); $uploads files on disk"
 fi
+
+# 5. The fleet gateway's data, in a copy of its own (the backup itself is never opened for writing).
+mkdir -m 700 "$work/fleet-gateway"
+cp "$copy/fleet-gateway/gateway.db" "$copy/fleet-gateway/gateway.key" "$work/fleet-gateway/"
+gw=$work/fleet-gateway/gateway.db
+[[ $(stat -c %s "$work/fleet-gateway/gateway.key") == 32 ]] || fail "the fleet gateway's key is not 32 bytes"
+[[ $(sqlite3 "$gw" 'pragma journal_mode=wal') == wal ]] || fail "SQLite cannot take the fleet gateway's database into WAL mode"
+[[ $(sqlite3 "$gw" 'pragma integrity_check') == ok ]] || fail "the fleet gateway's database does not pass sqlite's integrity_check"
+credentials=$(sqlite3 "$gw" 'select count(*) from host_credentials') || fail "the fleet gateway's database has no host_credentials table"
+families=$(sqlite3 "$gw" 'select count(*) from token_families') || fail "the fleet gateway's database has no token_families table"
+((credentials > 0 && families > 0)) || fail "the fleet gateway's database holds no machine credential or no agent token"
+say "fleet gateway data: schema version $(sqlite3 "$gw" 'pragma user_version'), $credentials machine credential(s), $families agent token famil(ies), key 32 bytes"
 say "ok: a working Magoris was restored from $copy"
