@@ -208,7 +208,7 @@ services/hook-relay/hook-relay-deploy.sh
 
 It deploys `main` as it is on GitHub. Then the three files, on the server, each written with `umask 077` and its value pasted:
 
-- `/etc/hook-relay/secrets.env`, owner `root`, mode 600. The names are in [On the server](../../services/hook-relay/README.md#on-the-server). From forge's `secrets.env`: `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`. `HOOK_RELAY_TUFF_ROUTINE_URL=http://127.0.0.1:7777`. `HOOK_RELAY_FLEET_TOKEN_CLAUDE` is forge's `T3_FLEET_GATEWAY_TOKEN_CLAUDE` (the gateway's data came back in step 9, so the token still works). `HOOK_RELAY_HEALTH_TOKEN` is new: `openssl rand -hex 32`.
+- `/etc/hook-relay/secrets.env`, owner `root`, mode 600. The names are in [On the server](../../services/hook-relay/README.md#on-the-server). From forge's `secrets.env`: `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`. `HOOK_RELAY_TUFF_ROUTINE_URL=http://127.0.0.1:7777`. `HOOK_RELAY_FLEET_TOKEN_CLAUDE` is forge's `T3_FLEET_GATEWAY_TOKEN_CLAUDE` (the gateway's data came back in step 9, so the token still works; if the token was renewed after the copy you restored was made, the copy does not know it: renew it again with `services/t3-fleet-gateway/fleet-gateway-token-rotate.sh` and use the new value). `HOOK_RELAY_HEALTH_TOKEN` is new: `openssl rand -hex 32`.
 - `/etc/hook-relay/claude-oauth-token`, owner `hook-relay`, mode 400: the same value as `/etc/botons/claude-oauth-token`. On the server: `install -m 400 -o hook-relay -g hook-relay /etc/botons/claude-oauth-token /etc/hook-relay/claude-oauth-token`.
 - `/etc/hook-relay/tuff-claude-mcp.json`, owner `hook-relay`, mode 400, with `MAGORIS_TOKEN_CLAUDE` from forge in place of `<token>`:
 
