@@ -35,10 +35,10 @@ SERVER="${SERVER:-root@159.195.35.169}"
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 git -C "$repo" fetch --quiet origin
-[[ $COMMIT == main ]] && COMMIT=origin/main
+[[ $COMMIT == main ]] && COMMIT=refs/remotes/origin/main
 sha=$(git -C "$repo" rev-parse --verify --quiet "$COMMIT^{commit}") ||
   { echo "hook relay: no commit '$COMMIT' here or on GitHub" >&2; exit 1; }
-git -C "$repo" merge-base --is-ancestor "$sha" origin/main ||
+git -C "$repo" merge-base --is-ancestor "$sha" refs/remotes/origin/main ||
   { echo "hook relay: ${sha:0:7} is not a commit of main on GitHub; deploys take commits of main only" >&2; exit 1; }
 pin() {
   local v

@@ -222,7 +222,6 @@ Deploy or update, from a checkout on forge. It takes commits of main on GitHub o
 ```sh
 services/hook-relay/hook-relay-deploy.sh --dry-run
 services/hook-relay/hook-relay-deploy.sh
-services/hook-relay/hook-relay-deploy.sh 24a7d07
 ```
 
 It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. To go back to a release still on the server, by hand: `ssh root@159.195.35.169 'ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay'` (`ls /srv/hook-relay/releases` for the names). The settings, secrets and Claude files in `/etc/hook-relay` are made once and never overwritten by the script. Logs: `journalctl -u hook-relay`.

@@ -60,9 +60,9 @@ if [[ ! -d $src ]]; then
   git -C "$src" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
 fi
 git -C "$src" fetch --quiet --prune origin
-commit=$(git -C "$src" rev-parse --verify --quiet "${wanted:-main}^{commit}") ||
+commit=$(git -C "$src" rev-parse --verify --quiet "${wanted:-refs/heads/main}^{commit}") ||
   { echo "No commit '${wanted:-main}' on GitHub (ovsw/ai-business-os). Push it first." >&2; exit 1; }
-git -C "$src" merge-base --is-ancestor "$commit" main ||
+git -C "$src" merge-base --is-ancestor "$commit" refs/heads/main ||
   { echo "Commit ${commit:0:7} is not on main of ovsw/ai-business-os on GitHub; deploys take commits of main only." >&2; exit 1; }
 [[ $(git -C "$src" cat-file -t "$commit:magoris" 2>/dev/null) == tree ]] ||
   { echo "Commit ${commit:0:7} has no magoris/ folder, so there is no Magoris in it to deploy." >&2; exit 1; }

@@ -41,7 +41,8 @@ v FLEET "$(git -C /srv/t3-fleet-gateway/app rev-parse HEAD)"
 v FLEET_NODE "$(/srv/t3-fleet-gateway/node/bin/node --version)"
 REMOTE
 )
-magoris=$(curl -fsS -m 10 -A server-versions https://app.magoris.com/health | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p')
+# A /health that does not answer is a row that differs, not the end of the report.
+magoris=$(curl -fsS -m 10 -A server-versions https://app.magoris.com/health 2>/dev/null | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p') || magoris=
 get() { sed -n "s/^$1=//p" <<<"$live" | tail -n 1; }
 
 differ=0
@@ -53,8 +54,8 @@ up() { # every unit named is active
   local u
   for u in "$@"; do [[ $(get "STATE_$u") == active ]] || return 1; done
 }
-# A commit of this repo against main: "<short> [(not on main[; same code])]", agrees when its code
-# is main's. $1 the commit (short or full), $2 the folder, then paths of the folder left out.
+# A commit of this repo against main: "<short> [(not on main[; same code])]", agrees when it is a
+# commit of main and its code is main's. $1 the commit (short or full), $2 the folder, then paths of the folder left out.
 code() {
   local short=$1 dir=$2 full note ex=() p
   shift 2
@@ -65,6 +66,7 @@ code() {
   note=
   if ! git -C "$repo" merge-base --is-ancestor "$full" "$main"; then
     note=" (not on main; $([[ $agrees == 1 ]] && echo 'same code' || echo 'other code'))"
+    agrees=0
   elif [[ $full != "$main" ]]; then
     note=$([[ $agrees == 1 ]] && echo ' (older; same code)' || echo ' (older; other code)')
   fi

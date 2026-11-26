@@ -26,7 +26,7 @@ To see whether the server runs what is pinned, from a checkout of main on forge 
 services/server-versions.sh
 ```
 
-It prints one line per piece and per tool, pinned beside live. For Magoris and the relay, pinned is main on GitHub, and live agrees when the running commit's folder holds main's code (Markdown and the deploy script left out); the live column says when that commit is not on main itself.
+It prints one line per piece and per tool, pinned beside live. For Magoris and the relay, pinned is main on GitHub, and live agrees when the running commit is a commit of main and its folder holds main's code (Markdown and the deploy script left out). A commit that is not on main differs, even with the same code.
 
 - Gateway setup: `cd telegram-mcp-gateway && uv sync`. New token: `./new-token.sh`. Checks: `.venv/bin/python -I check.py [url]` (31 checks, against the running gateway).
 - Hook relay setup: `cd hook-relay && uv sync`. Checks: `.venv/bin/python -I check.py` (in-process, no network or keys). See `hook-relay/README.md`.
