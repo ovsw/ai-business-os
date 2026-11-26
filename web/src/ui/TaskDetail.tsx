@@ -1629,6 +1629,7 @@ export function TaskDetail({
                 blockedBy={task.blocked_by ?? []}
                 blocks={task.blocks ?? []}
                 canWrite={canWrite}
+                self={{ projectId, handle: `${projectKey}-${task.number}` }}
                 {...(canWrite && steps.length === 0 && (task.ancestors?.length ?? 0) === 0
                   ? { adding: blocking, onAdding: setBlocking, bare: true }
                   : {})}

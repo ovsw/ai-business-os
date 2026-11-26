@@ -16,7 +16,7 @@ import { typedMentions } from '../naming.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
 import { pageSize } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
-import { relationsOf, tellUnblocked, waitingOnNow, type Waiting } from './blocks.js'
+import { heard, relationsOf, tellUnblocked, waiting, waitingOnNow, type Related, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { liveStatuses } from '../doing.js'
@@ -183,6 +183,15 @@ const Body = z.object({
    * rule holds for whatever reaches the table next.
    */
   parent_id: z.uuid().nullish(),
+
+  /*
+   * The task that waits on this one, made from that task's screen.
+   *
+   * On create and never on `PATCH`, as the parent is. Here and not as a
+   * second request, so a blocker made and not linked — the link refused, the
+   * network gone between the two — is not left behind as a stray task.
+   */
+  blocks: z.uuid().nullish(),
 
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
@@ -574,6 +583,8 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
 
   const id = uuidv7()
   let number: number | null = null
+  /* As the screen it was made from draws it, when it was made to block one. */
+  let blocker: Related | null = null
   const made = await flat(() =>
     withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
       if (!(await isInProject(tx, projectId))) return 'missing' as const
@@ -618,6 +629,11 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (into?.parent_id) return 'nested' as const
       /* A part's steps come with its task; a part does not repeat on its own. */
       if (parent && body.data.repeat) return 'part_repeat' as const
+      /* What will wait on it: a task the caller may change, as adding a
+         blocker on its own screen asks. */
+      const waiter = body.data.blocks ? await waiting(tx, ctx, body.data.blocks) : null
+      if (waiter === 'missing') return 'missing' as const
+      if (waiter === 'forbidden') return 'forbidden' as const
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
@@ -745,9 +761,23 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
        open it at the address a person reads. */
       const [n] = await tx<{ number: number }[]>`select number from task where id = ${id}`
       number = n?.number ?? null
+      /* And the task it was made for now waits on it. A loop cannot come of
+         it — nothing waits on a task made a moment ago — but fifty can. */
+      if (waiter && body.data.blocks) {
+        await tx`
+          insert into task_block (workspace_id, task_id, blocker_id, created_by)
+          values (${ctx.workspaceId}, ${body.data.blocks}, ${id}, ${ctx.actorId})`
+        blocker = (await relationsOf(tx, body.data.blocks)).blocked_by.find((b) => b.id === id) ?? null
+        await heard(tx, ctx, [waiter.project_id, projectId], body.data.blocks)
+      }
       return 'ok' as const
     }),
-  )
+  ).catch((e: unknown) => {
+    if ((e as { constraint_name?: string }).constraint_name === 'task_block_too_many') return 'too_many' as const
+    throw e
+  })
+  if (made === 'too_many') return c.json({ error: { code: 'invalid', message: 'A task can wait on fifty things at most.' } }, 400)
+  if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'has_subtasks' || made === 'invalid_nest') return c.json(missing, 404)
   if (made === 'importing') {
     return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
@@ -759,7 +789,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (made === 'assignee') return c.json(notOnIt, 400)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
-  return made === 'ok' ? c.json({ id, number }, 201) : c.json(missing, 404)
+  return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}) }, 201) : c.json(missing, 404)
 })
 
 /* A subtask is repeated with its task, never on its own. */
@@ -1222,7 +1252,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   return c.json({ text: out.join('\n\n') })
 })
 
-const Patch = Body.partial().omit({ parent_id: true }).extend({
+const Patch = Body.partial().omit({ parent_id: true, blocks: true }).extend({
   /*
    * Put under another task of the same project, or `null` to stand on its
    * own. It was refused here

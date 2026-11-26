@@ -118,7 +118,7 @@ export async function tellUnblocked(tx: Tx, ctx: AuthContext, taskId: string): P
 }
 
 /** The screens watching either end read again. Nothing reaches the feed. */
-async function heard(tx: Tx, ctx: AuthContext, projects: string[], taskId: string): Promise<void> {
+export async function heard(tx: Tx, ctx: AuthContext, projects: string[], taskId: string): Promise<void> {
   for (const projectId of new Set(projects)) {
     await publish(
       `project:${projectId}`,
@@ -130,7 +130,7 @@ async function heard(tx: Tx, ctx: AuthContext, projects: string[], taskId: strin
 }
 
 /** The task that waits, read as the caller, and whether they may change it. */
-async function waiting(tx: Tx, ctx: AuthContext, id: string) {
+export async function waiting(tx: Tx, ctx: AuthContext, id: string) {
   const [row] = await tx<{ author_id: string; project_id: string }[]>`
     select author_id, project_id from task where id = ${id} and deleted_at is null`
   if (!row) return 'missing' as const

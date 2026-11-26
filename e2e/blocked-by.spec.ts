@@ -147,3 +147,59 @@ test('a blocker added on the task screen marks the row and the card, and finishi
   if (SHOTS) await them.locator('[data-notes-panel]').screenshot({ path: `${SHOTS}/blocked-by-note.png` })
   await them.context().close()
 })
+
+test('a blocker is made new from the waiting task’s screen, in the task window', async ({ page }) => {
+  test.setTimeout(60_000)
+  await login(page)
+  await page.goto('/')
+  const stamp = Date.now()
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const ask = (path: string, token: string, body?: unknown) =>
+      fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }).then((r) => r.json())
+    /* A project of its own in the studio this test signed in to. */
+    const me = await ask('/api/me', s.access_token)
+    const project = await ask('/api/projects', s.access_token, { name: `Launch ${n}` })
+    const read = await ask(`/api/projects/${project.id}`, s.access_token)
+    const task = await ask(`/api/projects/${project.id}/tasks`, s.access_token, { title: 'Launch the site' })
+    return { slug: me.workspace.slug as string, projectSlug: read.slug as string, key: read.key as string, number: task.number as number }
+  }, stamp)
+
+  await page.goto(`/${made.slug}/${made.projectSlug}/tasks/${made.number}`)
+  await expect(page.getByTestId('task-title')).toHaveValue('Launch the site', { timeout: 20_000 })
+
+  /* Found nothing by that name: the last row makes it, in the window any
+     task is made in, with what was typed as its title. */
+  await page.getByTestId('add-blocker').click()
+  await page.getByTestId('blocker-find').fill('Get the domain transferred')
+  await page.getByTestId('blocker-new').click()
+  const dialog = page.getByTestId('new-task')
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(`New blocker for ${made.key}-${made.number}`)
+  await expect(page.getByTestId('new-title')).toHaveValue('Get the domain transferred')
+  await page.getByTestId('new-task-body').click()
+  await page.keyboard.type('The registrar needs the auth code.')
+  await dialog.getByTestId('new-priority').click()
+  await page.getByRole('menuitem', { name: /High/ }).click()
+  const sent = page.waitForResponse((r) => /\/api\/projects\/[^/]+\/tasks$/.test(r.url()) && r.request().method() === 'POST')
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  expect((await sent).status()).toBe(201)
+
+  // The window gone, still on the task that waits, the blocker drawn there.
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByTestId('task-title')).toHaveValue('Launch the site')
+  const section = page.getByTestId('blockers')
+  await expect(section.getByRole('heading', { name: 'Blocked by' })).toBeVisible()
+  await expect(section.locator('[data-related]')).toContainText('Get the domain transferred')
+
+  // A task of its own, with its words, that knows what it blocks.
+  await section.locator('[data-open-related]').click()
+  await expect(page.getByTestId('task-title')).toHaveValue('Get the domain transferred', { timeout: 20_000 })
+  await expect(page.getByText('The registrar needs the auth code.')).toBeVisible()
+  await expect(page.getByTestId('blockers').getByRole('heading', { name: 'Blocks' })).toBeVisible()
+  await expect(page.getByTestId('blockers').locator('[data-related]')).toContainText('Launch the site')
+})
