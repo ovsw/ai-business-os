@@ -9,6 +9,8 @@ magoris/deploy/magoris-deploy.sh 24a7d07    # that commit; it must be on main on
 
 Add `--dry-run` to see what it would do without changing anything.
 
+The server's own setup sits here too: the base units `magoris-app.service` and `magoris-worker.service` (the deploy only adds a `release.conf` drop-in to each) and the Caddy config, `Caddyfile`. How to set up a new server from this repo and the nightly backup: [SERVER.md](SERVER.md). To check that the server still matches these files: `magoris/deploy/magoris-server-files-check.sh`.
+
 ## What it does
 
 1. Copies the commit's `magoris/` folder into a new folder under `releases/` and installs and builds it there. A failed build stops here and changes nothing.

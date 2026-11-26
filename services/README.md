@@ -12,6 +12,8 @@ Systemd user services of the AI Business OS. These files are the source: the liv
 
 On the Magoris server, not forge (system services, installed by their own scripts): `botons-server/` (Botons, the PM agents, since #83; see `botons-server/README.md`). The PM no longer uses `t3-gateway/`; nothing else did.
 
+Setting up the Magoris server from scratch, in order (packages, Postgres, firewall, Tailscale, Caddy, each service, the backup, DNS): [`magoris/deploy/SERVER.md`](../magoris/deploy/SERVER.md). Its check that the server's unit files and Caddy config still match this repo: `magoris/deploy/magoris-server-files-check.sh`.
+
 Keys never go here: they stay in `~/.config/ovs/secrets.env`.
 
 ## Versions on the Magoris server
