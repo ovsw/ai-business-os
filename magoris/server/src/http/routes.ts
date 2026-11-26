@@ -119,6 +119,9 @@ export const answerError = (e: Error, c: Context) => {
   /* Too much waiting for the workers already: come back shortly. */
   if (e instanceof Busy) return c.json(busy, 503, { 'retry-after': '5' })
   const code = (e as { code?: string }).code
+  /* The account's previous holder was put out after this request was let
+     in: nothing it would write is written — `auth_still_in`, migration 317, */
+  if (code === '28000') return c.json({ error: { code: 'unauthorized' } }, 401)
   if (code === '23514') {
     return c.json({ error: { code: 'invalid', message: (e as Error).message } }, 400)
   }
@@ -521,7 +524,7 @@ app.post('/auth/login', async (c) => {
   /* Right password, right code, and in no workspace: a session for nowhere
      to a client that can show its screen, said to one that cannot. */
   if ('nowhere' in session) {
-    if (canShowNowhere) return c.json(await startNowhereSession(session.nowhere, metaOf(c)))
+    if (canShowNowhere) return c.json(await startNowhereSession(session.nowhere, { ...metaOf(c), since: session.since }))
     return c.json(NO_WORKSPACE_YET, 403)
   }
   return c.json(session)

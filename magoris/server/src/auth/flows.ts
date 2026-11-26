@@ -33,11 +33,16 @@ export async function startNowhereSession(actorId: string, meta: Meta): Promise<
   await asAuthEverywhere(
     actorId,
     (tx) => tx`
-      insert into refresh_session (id, actor_id, workspace_id, token_hash, user_agent, ip, device, expires_at, family)
+      insert into refresh_session (id, actor_id, workspace_id, token_hash, user_agent, ip, device, expires_at, family, created_at)
       values (${sid}, ${actorId}, null, ${hashToken(refreshToken)},
               ${meta.userAgent ?? null}, ${meta.ip ?? null}, ${meta.device ?? null},
               now() + ${`${REFRESH_TTL_DAYS} days`}::interval,
-              coalesce(auth_family_of(${actorId}, ${meta.from ?? null}::uuid), ${sid}::uuid))`,
+              coalesce(auth_family_of(${actorId}, ${meta.from ?? null}::uuid), ${sid}::uuid),
+              /* Begun: the transaction's start, or the check this session is
+                 made on when that was earlier (Meta.since). The database
+                 writes it ended when the account was put out at or after it:
+                 credential_after_put_out, migration 317. */
+              least(now(), coalesce(${meta.since ?? null}::timestamptz, now())))`,
   )
   return {
     access_token: await issueNowhereToken({ sub: actorId, sid }),
@@ -62,6 +67,12 @@ export type Meta = {
       once joined the owner's line that way. Set here, never taken from the
       client. */
   from?: string | null
+  /** When the credential this session is made on was checked, by the
+      database's clock, when that was before this transaction — a
+      password read and verified, an access token checked as its request
+      arrived (`AuthContext.checkedAt`), a refresh token spent. See the
+      insert in `startSession`. */
+  since?: Date | null
 }
 
 /**
@@ -81,11 +92,16 @@ export async function startSession(actorId: string, workspaceId: string, meta: M
   /* As the person, on the sign-in connection, as above. */
   await asAuthEverywhere(actorId, async (tx) => {
     await tx`
-      insert into refresh_session (id, actor_id, workspace_id, token_hash, user_agent, ip, device, expires_at, family)
+      insert into refresh_session (id, actor_id, workspace_id, token_hash, user_agent, ip, device, expires_at, family, created_at)
       values (${sid}, ${actorId}, ${workspaceId}, ${hashToken(refreshToken)},
               ${meta.userAgent ?? null}, ${meta.ip ?? null}, ${meta.device ?? null},
               now() + ${`${REFRESH_TTL_DAYS} days`}::interval,
-              coalesce(auth_family_of(${actorId}, ${meta.from ?? null}::uuid), ${sid}::uuid))`
+              coalesce(auth_family_of(${actorId}, ${meta.from ?? null}::uuid), ${sid}::uuid),
+              /* Begun: the transaction's start, or the check this session is
+                 made on when that was earlier (Meta.since). The database
+                 writes it ended when the account was put out at or after it:
+                 credential_after_put_out, migration 317. */
+              least(now(), coalesce(${meta.since ?? null}::timestamptz, now())))`
     if (signIn) {
       await tx`
         insert into security_event (id, workspace_id, actor_id, kind, ip, user_agent, meta)
@@ -236,7 +252,11 @@ export async function newWorkspace(
 export async function login(
   input: { email: string; password: string; totp?: string | undefined },
   meta: Meta = {},
-): Promise<Session | 'totp_required' | { unconfirmed: string } | { nowhere: string } | null> {
+): Promise<Session | 'totp_required' | { unconfirmed: string } | { nowhere: string; since: Date } | null> {
+  /* Before the password is read: the session is dated from here, so an
+     account put out while the password was being checked — the old one
+     still read — leaves it ended (`Meta.since`). */
+  const since = await checkedNow()
   const checked = await credentials(input)
   if (checked === null || checked === 'totp_required') return checked
   /* The right password for an address nobody has confirmed: not in yet.
@@ -253,8 +273,14 @@ export async function login(
   })
   /* In no workspace: the caller decides whether this client can be given
      a session for nowhere. */
-  if (!workspaceId) return { nowhere: row.actor_id }
-  return startSession(row.actor_id, workspaceId, meta, 'password')
+  if (!workspaceId) return { nowhere: row.actor_id, since }
+  return startSession(row.actor_id, workspaceId, { ...meta, since }, 'password')
+}
+
+/** The database's clock, for `Meta.since`. */
+export async function checkedNow(): Promise<Date> {
+  const [r] = await asAuth((tx) => tx<{ at: Date }[]>`select statement_timestamp() as at`)
+  return r!.at
 }
 
 /** Whether somebody's address has been confirmed. */
@@ -278,9 +304,15 @@ export async function credentials(input: {
   totp?: string | undefined
 }): Promise<string | 'totp_required' | null> {
   const row = await asAuth(async (tx) => {
-    const [r] = await tx<
-      { actor_id: string; password_hash: string | null; totp_enabled: boolean }[]
-    >`select * from auth_lookup_user(${input.email})`
+    type Found = { actor_id: string; password_hash: string | null; totp_enabled: boolean }
+    const [first] = await tx<Found[]>`select * from auth_lookup_user(${input.email})`
+    if (!first) return first
+    /* Under the account's hold, then read again: a put-out in flight is
+       waited for, so the password read is the one after it — its previous
+       holder's never signs anybody in at the moment it is taken away
+       (migration 317). */
+    await tx`select auth_hold_account(${first.actor_id})`
+    const [r] = await tx<Found[]>`select * from auth_lookup_user(${input.email})`
     return r
   })
 
@@ -419,8 +451,13 @@ export async function refresh(
    * the same token.
    */
   const row = await asAuth(async (tx) => {
-    const [r] = await tx<{ session_id: string; actor_id: string; workspace_id: string | null }[]>`
-      select * from auth_spend_refresh(${hashToken(token)})`
+    /* `spent_at` is when the session was taken, by the database's clock.
+       The session that replaces it is written in another transaction, so
+       it is dated from here: an account put out between the two — after
+       the spend, which waits for a put-out in flight — leaves it ended
+       (`Meta.since`, migration 317). */
+    const [r] = await tx<{ session_id: string; actor_id: string; workspace_id: string | null; spent_at: Date }[]>`
+      select r.*, statement_timestamp() as spent_at from auth_spend_refresh(${hashToken(token)}) r`
     return r ?? null
   })
   if (!row) return removedBy(token)
@@ -481,11 +518,11 @@ export async function refresh(
   if (!workspaceId && !row.workspace_id) {
     const [alive] = await asAuth((tx) => tx<{ name: string }[]>`select name from auth_nowhere(${row.actor_id})`)
     if (!alive) return null
-    return startNowhereSession(row.actor_id, { ...meta, from: row.session_id })
+    return startNowhereSession(row.actor_id, { ...meta, from: row.session_id, since: row.spent_at })
   }
   if (!workspaceId) return null
   /* A refresh rotating, every quarter of an hour: nobody signed in. */
-  return startSession(row.actor_id, workspaceId, { ...meta, from: row.session_id }, null)
+  return startSession(row.actor_id, workspaceId, { ...meta, from: row.session_id, since: row.spent_at }, null)
 }
 
 /**
@@ -530,8 +567,10 @@ export async function issueApiToken(
   name: string,
   projectIds: string[] = [],
   ttlDays = 90,
+  /** When the request asking for it was checked — `Meta.since`. */
+  since: Date | null = null,
 ): Promise<string> {
-  return (await mint(actorId, workspaceId, name, projectIds, ttlDays, null))!
+  return (await mint(actorId, workspaceId, name, projectIds, ttlDays, null, since))!
 }
 
 /**
@@ -549,8 +588,9 @@ export function issueOwnToken(
   name: string,
   projectIds: string[],
   ttlDays: number,
+  since: Date | null = null,
 ): Promise<string | null> {
-  return mint(actorId, workspaceId, name, projectIds, ttlDays, MAX_LIVE_TOKENS)
+  return mint(actorId, workspaceId, name, projectIds, ttlDays, MAX_LIVE_TOKENS, since)
 }
 
 async function mint(
@@ -560,6 +600,7 @@ async function mint(
   projectIds: string[],
   ttlDays: number,
   most: number | null,
+  since: Date | null,
 ): Promise<string | null> {
   const token = generateToken('tok')
   /* On the sign-in connection: a token is inserted by `tracker_auth` alone (migration 308). */
@@ -576,9 +617,12 @@ async function mint(
     }
     await tx`
       insert into api_token
-        (id, workspace_id, actor_id, name, project_ids, token_hash, expires_at)
+        (id, workspace_id, actor_id, name, project_ids, token_hash, expires_at, created_at)
       values (${uuidv7()}, ${workspaceId}, ${actorId}, ${name}, ${projectIds},
-              ${hashToken(token)}, now() + ${`${ttlDays} days`}::interval)`
+              ${hashToken(token)}, now() + ${`${ttlDays} days`}::interval,
+              /* Begun no later than the request asking was checked, as a
+                 session is (writeSession). */
+              least(now(), coalesce(${since}::timestamptz, now())))`
     return true
   })
   if (!made) return null
@@ -656,7 +700,8 @@ export async function enableTotp(actorId: string, code: string): Promise<string[
      begun and left, or begun before beginning asked who it was, is not a
      way to turn the factor on with a code alone (migration 243). */
   const turned = await asAuth(async (tx) => {
-    const [r] = await tx<{ how: 'ok' | 'on' | 'expired' }[]>`select auth_totp_enable(${actorId}) as how`
+    /* Only the secret the code was checked against (migration 317). */
+    const [r] = await tx<{ how: 'ok' | 'on' | 'expired' }[]>`select auth_totp_enable(${actorId}, ${sealed}) as how`
     if (r?.how !== 'ok') return r?.how ?? 'expired'
     await tx`select auth_recovery_replace(${actorId}, ${codes.map((c) => hashToken(c))})`
     return 'ok'
