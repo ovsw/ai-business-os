@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { decodeJwt } from 'jose'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
+import { whoIs } from '../src/http/access.js'
 import { outbox } from '../src/mail.js'
 import { asAuthActor, bounded, withActor as inWorkspaceOf, withoutActor } from '../src/db.js'
 import { checkedNow, issueApiToken, login, refresh, startSession } from '../src/auth/flows.js'
@@ -498,19 +499,27 @@ test('a repository link the holder made stops, and a document they shared to the
 
 /* ------------------------------------- 3. a request let in before the put-out */
 
-/** A body that arrives only when `go` is called: the request is let in first, then waits. */
+/** A body that arrives only when `go` is called: the request is let in first, then waits.
+    `reading`: the handler asked for it — past who is asking, which reads no body. */
 function slowBody(json: unknown) {
   const bytes = new TextEncoder().encode(JSON.stringify(json))
   let go!: () => void
   const gate = new Promise<void>((r) => (go = r))
-  const stream = new ReadableStream({
-    async pull(ctrl) {
-      await gate
-      ctrl.enqueue(bytes)
-      ctrl.close()
+  let asked!: () => void
+  const reading = new Promise<void>((r) => (asked = r))
+  const stream = new ReadableStream(
+    {
+      async pull(ctrl) {
+        asked()
+        await gate
+        ctrl.enqueue(bytes)
+        ctrl.close()
+      },
     },
-  })
-  return { stream, go, length: String(bytes.length) }
+    // Pulled when read, not as soon as it is made.
+    { highWaterMark: 0 },
+  )
+  return { stream, go, reading, length: String(bytes.length) }
 }
 
 /** A by-hand account owning a workspace of its own: signs in anywhere, makes webhooks. */
@@ -522,15 +531,18 @@ async function byHandOwner() {
 
 /** Sent with its body held back; the account put out while it waits; then the body. */
 async function heldBack(token: string, method: string, path: string, json: unknown, actor: string) {
-  const { stream, go, length } = slowBody(json)
-  const req = app.request(path, {
-    method,
-    headers: { 'content-type': 'application/json', 'content-length': length, authorization: `Bearer ${token}` },
-    body: stream,
-    duplex: 'half',
-  } as RequestInit)
-  // Let in: the request is past who is asking before its body is read.
-  await new Promise((r) => setTimeout(r, 200))
+  const { stream, go, reading, length } = slowBody(json)
+  const req = Promise.resolve(
+    app.request(path, {
+      method,
+      headers: { 'content-type': 'application/json', 'content-length': length, authorization: `Bearer ${token}` },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit),
+  )
+  // Let in: the handler is reading the body, so who is asking was checked — and not answered before that.
+  const first = await Promise.race([reading.then(() => 'let in'), req.then(() => 'answered')])
+  assert.equal(first, 'let in')
   await asAuth((tx) => tx`select auth_claim_email(${actor})`)
   go()
   return req
@@ -889,10 +901,28 @@ test('a provider’s ticket for an account put out since it was found is refused
     asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${found})`),
     (e: { code?: string }) => e.code === '28000',
   )
-  // Found by the proof itself (`seen.claimed`): asked with no moment, and good.
-  await asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${null}::timestamptz)`)
   const now = await checkedNow()
   await asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${now})`)
+})
+
+test('a provider’s ticket found by its own proof is good, and refused when the account is put out again after that proof', async () => {
+  const boss = await makeOwner()
+  const h = await holderIn(boss, 'handoff-claimed')
+  // Google vouching for the address: the proof that puts the holder out (`seen.claimed`).
+  const seen: { claimed: boolean; at?: string } = { claimed: false }
+  const who = await whoIs('google', `g-${uuidv7()}`, h.email, true, 'Owner', true, seen)
+  assert.ok(who && typeof who === 'object' && who.actorId === h.actor_id)
+  assert.equal(seen.claimed, true)
+  const at = seen.at!
+  // What the callback asks before its ticket: its own put-out is not "since".
+  await asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${at}::timestamptz)`)
+  // The address by hand again and proved by somebody else in between: refused.
+  await owner()`update app_user set email_by_hand = true where actor_id = ${h.actor_id}`
+  await claim(h.actor_id, 'put-out-handoff-again')
+  await assert.rejects(
+    asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${at}::timestamptz)`),
+    (e: { code?: string }) => e.code === '28000',
+  )
 })
 
 test('a reset that cannot take the account’s hold in time leaves its link good, and the hold leaves the transaction’s lock timeout as it was', async () => {

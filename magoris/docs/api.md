@@ -305,7 +305,7 @@ handoff ticket, `auth_change_password(actor, hash, keep, was)` changes the
 password only over the hash checked (`-1` otherwise, `403 wrong_password`),
 and `auth_totp_enable(actor, secret)` turns on only the secret checked.
 `account_deletion` takes the hold first too.
-Nothing deleted, nothing backfilled.
+Applying migration 317 itself deletes and backfills no rows.
 
 Soft delete with a window **and then a real one**. Only the first half
 existed, so "deleted" meant "kept forever and hidden", which is the answer no

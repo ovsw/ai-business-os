@@ -711,7 +711,17 @@ export function AgentPage({
       )}
 
       {leaving && <Disconnect agent={agent} onClose={() => setLeaving(false)} onGone={onGone} />}
-      {rekeying && <NewToken agent={agent} onClose={() => setRekeying(false)} />}
+      {rekeying && (
+        <NewToken
+          agent={agent}
+          onClose={() => {
+            setRekeying(false)
+            /* A new token starts a stopped agent again (migration 317): the
+               list's answer says so, and leaves it stopped when none was made. */
+            void onChanged()
+          }}
+        />
+      )}
     </div>
   )
 }

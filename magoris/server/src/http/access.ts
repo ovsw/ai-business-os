@@ -380,11 +380,12 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   const { subject, email, verified, name, owns } = said
 
   /* Before the account is found by what the provider said: the ticket below
-     is good only if the account was not put out since — unless finding it
-     was itself the proof that put its previous holder out, when the person
-     here is its new holder (`seen.claimed`). Migration 317. */
+     is good only if the account was not put out since — or, when finding it
+     was itself the proof that put its previous holder out and the person
+     here is its new holder (`seen.claimed`), not put out again since that
+     proof (`seen.at`). Migration 317. */
   const since = await checkedNow()
-  const seen = { claimed: false }
+  const seen: Seen = { claimed: false }
   let who: Awaited<ReturnType<typeof joinByProvider>> | Awaited<ReturnType<typeof whoIs>>
   try {
     who = invite
@@ -414,7 +415,7 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   const made = await asAuth(async (tx) => {
     /* Under the account's hold: a put-out between finding the account and
        this ticket refuses it, and one in flight is waited for. */
-    await tx`select auth_not_put_out_since(${who.actorId}, ${seen.claimed ? null : since}::timestamptz)`
+    await tx`select auth_not_put_out_since(${who.actorId}, ${seen.at ?? since}::timestamptz)`
     await tx`select auth_ticket_make_bound(${hashToken(ticket)}, 'handoff', ${who.actorId}, ${who.workspaceId}, interval '2 minutes', ${binding})`
     return true
   }).catch((e: { code?: string }) => {
@@ -743,7 +744,7 @@ export async function whoIs(
   /** The provider is the authority for the address, not only saw it checked once. */
   owns = verified,
   /** Told whether finding the account proved its address and put its previous holder out. */
-  seen: { claimed: boolean } = { claimed: false },
+  seen: Seen = { claimed: false },
 ): Promise<{ actorId: string; workspaceId: string | null } | 'conflict' | null> {
   const found = await knownActor(p, subject, email, owns, seen)
   if (found === 'conflict') return 'conflict'
@@ -780,6 +781,21 @@ export async function whoIs(
 }
 
 /**
+ * Whether finding the account was the proof that put its previous holder
+ * out (`claimed`), and the database's clock just after that proof (`at`):
+ * later than its own put-out, so the callback's ticket is refused only for
+ * a put-out after it. Text, to the microsecond — a `Date` keeps
+ * milliseconds, and rounded down it could fall before the put-out.
+ */
+type Seen = { claimed: boolean; at?: string }
+
+async function claimed(seen: Seen): Promise<void> {
+  const [r] = await asAuth((tx) => tx<{ at: string }[]>`select statement_timestamp()::text as at`)
+  seen.claimed = true
+  seen.at = r!.at
+}
+
+/**
  * The account a provider's answer is, if there is one: somebody seen this
  * way before, else the account with that email — but only when the provider
  * is the authority for the email, or a provider account claiming somebody's
@@ -790,7 +806,7 @@ async function knownActor(
   subject: string,
   email: string,
   verified: boolean,
-  seen: { claimed: boolean } = { claimed: false },
+  seen: Seen = { claimed: false },
 ): Promise<string | 'conflict' | null> {
   const known = await asAuth(async (tx) => {
     const [r] = await tx<{ actor: string | null }[]>`select auth_identity_actor(${p}, ${subject}) as actor`
@@ -806,7 +822,7 @@ async function knownActor(
     const [acc] = await asAuth((tx) => tx<{ email: string | null }[]>`select auth_email_of(${known}) as email`)
     if (!verified || !email || acc?.email?.toLowerCase() !== email.toLowerCase()) return 'conflict'
     await orClosed(asAuth((tx) => tx`select auth_claim_email(${known})`))
-    seen.claimed = true
+    await claimed(seen)
     return known
   }
   if (!email) return null
@@ -822,7 +838,7 @@ async function knownActor(
   /* On your own server, confirming an address that asked to sign up
      claims the server or is refused (`instance_confirming`). */
   await orClosed(asAuth((tx) => tx`select auth_claim_email(${existing})`))
-  seen.claimed = true
+  await claimed(seen)
   return existing
 }
 
@@ -851,7 +867,7 @@ export async function joinByProvider(
   verified: boolean,
   name: string,
   owns = verified,
-  seen: { claimed: boolean } = { claimed: false },
+  seen: Seen = { claimed: false },
 ): Promise<{ actorId: string; workspaceId: string | null; press?: true } | 'conflict' | 'gone' | 'full' | 'elsewhere' | null> {
   const tokenHash = hashToken(invite)
   const found = await knownActor(p, subject, email, owns, seen)
