@@ -5,6 +5,7 @@ import { TASK_DETAIL as W } from '../../words/taskDetail.js'
 import { Dot, Hairline, Panel, SectionHead, notALogin } from '../kit.jsx'
 import { Round } from './aside.jsx'
 import { Icon } from '../glyphs.jsx'
+import { NewDialog } from '../New.jsx'
 
 /** One end of a relation, as `GET /api/tasks/:id` answers it. */
 export type Related = {
@@ -41,6 +42,7 @@ export function Blockers({
   adding: held,
   onAdding,
   bare = false,
+  self,
 }: {
   taskId: string
   blockedBy: Related[]
@@ -50,13 +52,15 @@ export function Blockers({
   keyOf: (projectId: string) => string | null
   /** What the screen now holds. */
   onChange: (next: Related[]) => void
-  /** The server took it. */
-  onSettled?: () => void
+  /** The server took it — a removal, with the blocker it took away. */
+  onSettled?: (removed?: string) => void
   /** Opened from outside — a button the screen sets beside Add a sub-task. */
   adding?: boolean | undefined
   onAdding?: (to: boolean) => void
   /** No button of its own while there is nothing yet: the screen draws it. */
   bare?: boolean
+  /** The waiting task's project and handle, for a blocker made new in the task window. */
+  self: { projectId: string; handle: string }
 }) {
   const [own, setOwn] = useState(false)
   const adding = held ?? own
@@ -69,6 +73,18 @@ export function Blockers({
   const [lit, setLit] = useState(0)
   const [trouble, setTrouble] = useState<string | null>(null)
   const asked = useRef(0)
+  /* The task window, open on a new blocker, with what was typed as its title. */
+  const [making, setMaking] = useState<string | null>(null)
+  /* Each New task from the search is its own attempt: a window of its own,
+     not the draft of one closed earlier under another title. */
+  const [attempt, setAttempt] = useState(0)
+  /* The attempt on the screen now, and the blockers as they are now — read
+     when a create comes back, which may be after another has begun or
+     finished. */
+  const current = useRef(0)
+  current.current = attempt
+  const latest = useRef(blockedBy)
+  latest.current = blockedBy
 
   const look = (q: string) => {
     const mine = ++asked.current
@@ -132,7 +148,7 @@ export function Blockers({
     onChange(before.filter((x) => x.id !== b.id))
     try {
       await api(`/tasks/${taskId}/blocked-by/${b.id}`, { method: 'DELETE' })
-      onSettled?.()
+      onSettled?.(b.id)
     } catch {
       onChange(before)
     }
@@ -172,6 +188,31 @@ export function Blockers({
     </div>
   )
 
+  /* A full task, made in the window any task is made in: a blocker is not a
+     part of this one, it is a task of its own that this one waits on. */
+  const makeNew = () => {
+    setMaking(text.trim())
+    setAttempt((n) => n + 1)
+    shut()
+  }
+  const dialog = (
+    <NewDialog
+      key={attempt}
+      open={making !== null}
+      what={{ kind: 'task', projectId: self.projectId, list: null, blocks: { id: taskId, handle: self.handle }, title: making ?? '' }}
+      /* Only its own: an earlier attempt finishing late does not shut the
+         one open now. */
+      onClose={() => {
+        if (current.current === attempt) setMaking(null)
+      }}
+      onMade={(made) => {
+        if (!made.blocker) return
+        onChange([...latest.current, made.blocker as Related])
+        onSettled?.()
+      }}
+    />
+  )
+
   const finder = adding && (
     <form
       className="flex flex-col gap-2"
@@ -179,6 +220,7 @@ export function Blockers({
         e.preventDefault()
         const f = found[lit]
         if (f) void add(f)
+        else makeNew()
       }}
     >
       <label
@@ -193,7 +235,7 @@ export function Blockers({
           data-testid="blocker-find"
           value={text}
           role="combobox"
-          aria-expanded={found.length > 0}
+          aria-expanded
           aria-label={W.findBlocker}
           placeholder={W.findBlocker}
           onChange={(e) => {
@@ -210,10 +252,10 @@ export function Blockers({
               shut()
               return
             }
-            if (!found.length) return
             if (e.key === 'ArrowDown') {
               e.preventDefault()
-              setLit((i) => Math.min(i + 1, found.length - 1))
+              /* Past what was found, the row that makes a new one. */
+              setLit((i) => Math.min(i + 1, found.length))
             } else if (e.key === 'ArrowUp') {
               e.preventDefault()
               setLit((i) => Math.max(i - 1, 0))
@@ -223,93 +265,112 @@ export function Blockers({
           style={{ color: 'var(--ink)' }}
         />
       </label>
-      {found.length > 0 && (
-        <div
-          role="listbox"
-          data-testid="blocker-found"
-          data-menu
-          className="flex flex-col overflow-hidden rounded-[var(--r-card)] py-1 bg-surface"
-          style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+      <div
+        role="listbox"
+        data-testid="blocker-found"
+        data-menu
+        className="flex flex-col overflow-hidden rounded-[var(--r-card)] py-1 bg-surface"
+        style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+      >
+        {found.map((f, i) => (
+          <button
+            key={f.id}
+            type="button"
+            role="option"
+            aria-selected={i === lit}
+            /* Pressed before the field lets go, so the blur does not shut
+               the list out from under the press. */
+            onMouseDown={(e) => e.preventDefault()}
+            onMouseEnter={() => setLit(i)}
+            onClick={() => void add(f)}
+            className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+            style={{ height: 'var(--row-h)', background: i === lit ? 'var(--hover)' : 'transparent' }}
+          >
+            <span className="w-20 shrink-0 font-mono text-sm tabular-nums text-ink-3">
+              {f.key}-{f.number}
+            </span>
+            <span className="min-w-px flex-1 truncate">{f.title}</span>
+          </button>
+        ))}
+        {text.trim().length > 0 && found.length === 0 && <span className="px-3 py-1 text-sm text-ink-3">{W.noTaskFound}</span>}
+        <button
+          type="button"
+          role="option"
+          data-testid="blocker-new"
+          aria-selected={lit === found.length}
+          onMouseDown={(e) => e.preventDefault()}
+          onMouseEnter={() => setLit(found.length)}
+          onClick={makeNew}
+          className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+          style={{ height: 'var(--row-h)', background: lit === found.length ? 'var(--hover)' : 'transparent' }}
         >
-          {found.map((f, i) => (
-            <button
-              key={f.id}
-              type="button"
-              role="option"
-              aria-selected={i === lit}
-              /* Pressed before the field lets go, so the blur does not shut
-                 the list out from under the press. */
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setLit(i)}
-              onClick={() => void add(f)}
-              className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
-              style={{ height: 'var(--row-h)', background: i === lit ? 'var(--hover)' : 'transparent' }}
-            >
-              <span className="w-20 shrink-0 font-mono text-sm tabular-nums text-ink-3">
-                {f.key}-{f.number}
-              </span>
-              <span className="min-w-px flex-1 truncate">{f.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {text.trim().length > 0 && found.length === 0 && <span className="px-1 text-sm text-ink-3">{W.noTaskFound}</span>}
+          <Icon name="plusThin" size={16} className="shrink-0 text-ink-3" />
+          <span className="min-w-px flex-1 truncate">{text.trim() ? W.newBlockerNamed(text.trim()) : W.newBlocker}</span>
+        </button>
+      </div>
     </form>
   )
 
   if (blockedBy.length === 0 && blocks.length === 0 && !canWrite) return null
+  /* The window first and always in the same place, so the first blocker
+     drawn does not move it — moved, it would open again on its first title. */
   /* Nothing to show and its button drawn elsewhere: no empty section to
      leave a gap in the column. */
-  if (bare && !adding && blockedBy.length === 0 && blocks.length === 0 && !trouble) return null
+  if (bare && !adding && blockedBy.length === 0 && blocks.length === 0 && !trouble) return <>{dialog}</>
 
   return (
-    <section data-testid="blockers" className="flex shrink-0 flex-col gap-3">
-      {blockedBy.length > 0 && (
-        <>
-          <div className="flex items-center justify-between">
-            <SectionHead>{W.blockedBy}</SectionHead>
-            {canWrite && <Round icon="plusThin" label={W.addBlocker} testId="add-blocker" on={adding} onPress={() => setAdding(!adding)} />}
-          </div>
-          <Panel>
-            {blockedBy.map((b, i) => (
-              <div key={b.id} className="contents">
-                {i > 0 && <Hairline />}
-                {row(b, canWrite)}
-              </div>
-            ))}
-          </Panel>
-        </>
-      )}
-      {finder}
-      {blockedBy.length === 0 && canWrite && !adding && !bare && (
-        <button
-          type="button"
-          data-testid="add-blocker"
-          onClick={() => setAdding(true)}
-          className="flex h-8 items-center gap-2 self-start rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
-        >
-          <Icon name="wait" size={16} />
-          {W.addBlocker}
-        </button>
-      )}
-      {trouble && (
-        <span role="alert" className="px-1 text-sm text-danger">
-          {trouble}
-        </span>
-      )}
-      {blocks.length > 0 && (
-        <>
-          <SectionHead>{W.blocks}</SectionHead>
-          <Panel>
-            {blocks.map((b, i) => (
-              <div key={b.id} className="contents">
-                {i > 0 && <Hairline />}
-                {row(b, false)}
-              </div>
-            ))}
-          </Panel>
-        </>
-      )}
-    </section>
+    <>
+      {dialog}
+      <section data-testid="blockers" className="flex shrink-0 flex-col gap-3">
+        {blockedBy.length > 0 && (
+          <>
+            <div className="flex items-center justify-between">
+              <SectionHead>{W.blockedBy}</SectionHead>
+              {canWrite && (
+                <Round icon="plusThin" label={W.addBlocker} testId="add-blocker" on={adding} onPress={() => setAdding(!adding)} />
+              )}
+            </div>
+            <Panel>
+              {blockedBy.map((b, i) => (
+                <div key={b.id} className="contents">
+                  {i > 0 && <Hairline />}
+                  {row(b, canWrite)}
+                </div>
+              ))}
+            </Panel>
+          </>
+        )}
+        {finder}
+        {blockedBy.length === 0 && canWrite && !adding && !bare && (
+          <button
+            type="button"
+            data-testid="add-blocker"
+            onClick={() => setAdding(true)}
+            className="flex h-8 items-center gap-2 self-start rounded-[var(--r-row)] bg-[var(--track)] pr-3 pl-2 text-base transition-colors mouse:hover:bg-[var(--badge)] text-ink-2"
+          >
+            <Icon name="wait" size={16} />
+            {W.addBlocker}
+          </button>
+        )}
+        {trouble && (
+          <span role="alert" className="px-1 text-sm text-danger">
+            {trouble}
+          </span>
+        )}
+        {blocks.length > 0 && (
+          <>
+            <SectionHead>{W.blocks}</SectionHead>
+            <Panel>
+              {blocks.map((b, i) => (
+                <div key={b.id} className="contents">
+                  {i > 0 && <Hairline />}
+                  {row(b, false)}
+                </div>
+              ))}
+            </Panel>
+          </>
+        )}
+      </section>
+    </>
   )
 }

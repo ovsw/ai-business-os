@@ -65,6 +65,8 @@ export const TASKS = say({
   firstToLast: ['First to last', 'Croissant'],
   lastToFirst: ['Last to first', 'Décroissant'],
   showOnRow: ['Show on each row', 'Afficher sur chaque ligne'],
+  /* The tasks another task waits on, and nothing else. */
+  onlyBlockers: ['Only blockers', 'Seulement les tâches bloquantes'],
   showOnCard: ['Show on each card', 'Afficher sur chaque carte'],
   number: ['Number', 'Numéro'],
   dates: ['Dates', 'Dates'],

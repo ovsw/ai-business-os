@@ -17,6 +17,11 @@ import {
 import { Icon } from '../glyphs.jsx'
 import { asDoc } from '../../data/doc.js'
 import { type Person } from './model.js'
+import { pressInside } from './aside.jsx'
+
+/** A question of the form, as a chip that is pressed anywhere on it. */
+const CHIP_BASE = 'flex h-7 cursor-default items-center gap-2 text-base bg-track transition-colors mouse:hover:bg-[var(--badge)]'
+const CHIP = `${CHIP_BASE} pr-3 pl-2 text-ink`
 
 /** A fact about the task: its name on the left, the value it holds on the right. */
 /**
@@ -153,20 +158,21 @@ export function NewSubtask({
       />
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {/* The same controls the task itself carries: one control per
-            question, wherever the question is asked. */}
-        <span className="flex h-7 items-center gap-2 pr-3 pl-2 text-base bg-track text-ink" style={{ borderRadius: 'var(--r-row)' }}>
+            question, wherever the question is asked. The whole chip opens
+            it, as on a new task, not only the glyph at its start. */}
+        <span onClick={pressInside} className={CHIP} style={{ borderRadius: 'var(--r-row)' }}>
           <Status lists={lists} value={list} said={W.theNewSubTask} onPick={setList} />
           {lists.find((l) => l.id === list)?.name ?? ACTS.list}
         </span>
-        <span className="flex h-7 items-center gap-2 pr-3 pl-2 text-base bg-track text-ink" style={{ borderRadius: 'var(--r-row)' }}>
+        <span onClick={pressInside} className={CHIP} style={{ borderRadius: 'var(--r-row)' }}>
           <PriorityPick value={priority} said={W.theNewSubTask} onPick={setPriority} />
           {priority ? PRIORITY_SAID[priority] : FACTS.priority}
         </span>
-        <span className="flex h-7 items-center gap-2 pr-3 pl-2 text-base bg-track text-ink" style={{ borderRadius: 'var(--r-row)' }}>
+        <span onClick={pressInside} className={CHIP} style={{ borderRadius: 'var(--r-row)' }}>
           <WhoPick people={people} value={who} said={W.theNewSubTask} size={20} onPick={setWho} />
           {namesOf(people, who) || FACTS.assignee}
         </span>
-        <span className="flex h-7 items-center gap-2 px-3 text-base bg-track" style={{ borderRadius: 'var(--r-row)' }}>
+        <span onClick={pressInside} className={`${CHIP_BASE} px-3`} style={{ borderRadius: 'var(--r-row)' }}>
           <LabelPick all={allLabels} value={labels} said={W.theNewSubTask} onMake={onMakeLabel} onPick={setLabels} />
         </span>
         <span className="ml-auto flex items-center gap-2">

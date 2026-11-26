@@ -98,6 +98,9 @@ export const TASK_DETAIL = say({
   blocks: ['Blocks', 'Bloque'],
   addBlocker: ['Add a blocker', 'Ajouter une tâche bloquante'],
   findBlocker: ['Find the task it waits on', 'Trouver la tâche attendue'],
+  /* The last row of the blocker search: a full task, made in the task window. */
+  newBlocker: ['New task…', 'Nouvelle tâche…'],
+  newBlockerNamed: [(t: string) => `New task “${t}”…`, (t: string) => `Nouvelle tâche « ${t} »…`],
   removeBlocker: [(handle: string) => `Remove ${handle}`, (handle: string) => `Retirer ${handle}`],
   blockerLoop: ['That would make a loop: it already waits on this task.', 'Cela créerait une boucle : elle attend déjà cette tâche.'],
   blockerFailed: ['Couldn’t add it. Try again.', 'Impossible de l’ajouter. Réessayez.'],

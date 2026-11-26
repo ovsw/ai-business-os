@@ -5601,6 +5601,7 @@ public enum API {
         public let assigneeID: String?
         public let assigneeIDS: [String]?
         public let authorID: String?
+        public let blocking: Bool?
         public let completedAt: String?
         public let createdAt: String?
         public let cycleID: String?
@@ -5622,6 +5623,7 @@ public enum API {
             case assigneeID = "assignee_id"
             case assigneeIDS = "assignee_ids"
             case authorID = "author_id"
+            case blocking
             case completedAt = "completed_at"
             case createdAt = "created_at"
             case cycleID = "cycle_id"
@@ -5641,10 +5643,11 @@ public enum API {
             case waitingOn = "waiting_on"
         }
 
-        public init(assigneeID: String?, assigneeIDS: [String]?, authorID: String?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, number: Int, parentID: String?, picture: TaskPicture?, priority: String?, taskInProjectRepeat: Repeat?, sortKey: String?, startsAt: String?, title: String, updatedAt: String?, waitingOn: [String]?) {
+        public init(assigneeID: String?, assigneeIDS: [String]?, authorID: String?, blocking: Bool?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, number: Int, parentID: String?, picture: TaskPicture?, priority: String?, taskInProjectRepeat: Repeat?, sortKey: String?, startsAt: String?, title: String, updatedAt: String?, waitingOn: [String]?) {
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
             self.authorID = authorID
+            self.blocking = blocking
             self.completedAt = completedAt
             self.createdAt = createdAt
             self.cycleID = cycleID

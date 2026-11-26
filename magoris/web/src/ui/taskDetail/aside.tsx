@@ -179,7 +179,7 @@ export function Fact({
   )
 }
 
-function pressInside(e: React.MouseEvent<HTMLElement>): void {
+export function pressInside(e: React.MouseEvent<HTMLElement>): void {
   /* Not a press that came out of the control's own menu, or one on the
      control itself, which answers by itself. */
   if ((e.target as Element).closest('[role="menu"], [data-over], button, select, input')) return

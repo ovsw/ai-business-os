@@ -100,6 +100,8 @@ export type Route =
       who?: string
       /** Which labels, by id, comma-separated; absent is any. */
       labels?: string
+      /** `1` for only the tasks another task waits on; absent is every task. */
+      blockers?: string
       /**
        * Which one list is on the screen, or absent for all of them.
        *
@@ -278,6 +280,7 @@ export function parse(url: string): Route {
       ...(q.get('dir') ? { dir: q.get('dir')! } : {}),
       ...(q.get('who') ? { who: q.get('who')! } : {}),
       ...(q.get('labels') ? { labels: q.get('labels')! } : {}),
+      ...(q.get('blockers') ? { blockers: q.get('blockers')! } : {}),
       ...(q.get('list') ? { list: q.get('list')! } : {}),
     }
   }
@@ -416,6 +419,7 @@ export function format(r: Route): string {
         ['dir', r.dir, 'asc'],
         ['who', r.who, 'all'],
         ['labels', r.labels, ''],
+        ['blockers', r.blockers, ''],
         // No fallback it is ever equal to: absent is "all of them", and the
         // id of a list is never the word.
         ['list', r.list, ''],

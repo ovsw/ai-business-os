@@ -27,6 +27,7 @@ export function listView({
   onNavigate,
   meId,
   labels,
+  blockers,
   tasks,
   view,
   wide,
@@ -52,7 +53,7 @@ export function listView({
   paneReady,
   pane,
 }: Pick<TasksProps, 'canWrite' | 'canMake' | 'group' | 'sort' | 'dir' | 'who' | 'list' | 'onNavigate' | 'meId'> &
-  Required<Pick<TasksProps, 'labels'>> &
+  Required<Pick<TasksProps, 'labels' | 'blockers'>> &
   Pick<
     TaskData,
     'tasks' | 'view' | 'wide' | 'panel' | 'shows' | 'setShows' | 'people' | 'lists' | 'load' | 'more' | 'unread' | 'taskWhat'
@@ -483,6 +484,7 @@ export function listView({
               dir={dir}
               who={who}
               labels={labels}
+              blockers={blockers}
               people={people}
               meId={meId}
               allLabels={allLabels}

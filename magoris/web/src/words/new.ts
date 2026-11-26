@@ -8,6 +8,8 @@ export const NEW = say({
   /** What the pickers call the task: "Assignee of the new task". */
   theNewTask: ['the new task', 'la nouvelle tâche'],
   taskTitle: ['Task title', 'Titre de la tâche'],
+  /* The head of the window when the task is made to block another. */
+  newBlockerFor: [(handle: string) => `New blocker for ${handle}`, (handle: string) => `Nouvelle tâche bloquante pour ${handle}`],
   noList: ['No list', 'Sans liste'],
   noOne: ['No one', 'Personne'],
   labels: [(n: number) => (n === 1 ? `${n} label` : `${n} labels`), (n: number) => (one(n) ? `${n} étiquette` : `${n} étiquettes`)],
@@ -18,5 +20,7 @@ export const NEW = say({
      task — Linear's words for it. */
   createMore: ['Create more', 'Créer d’autres'],
   taskCreated: ['Task created', 'Tâche créée'],
+  /* Create pressed and no answer came: the window keeps what was written. */
+  couldNotCreate: ['Couldn’t create it. Try again.', 'Impossible de créer. Réessayez.'],
   openIt: ['Open', 'Ouvrir'],
 })

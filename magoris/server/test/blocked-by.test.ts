@@ -295,3 +295,66 @@ test('finishing or reopening a blocker answers the tasks it blocks with what the
   assert.equal(quiet.status, 200)
   assert.deepEqual(quiet.body.rewaits, [])
 })
+
+test('a row says whether it is a blocker, by the relation alone, for the Only blockers filter', async () => {
+  const s = await scene()
+  const page = await task(s.web, s.token, 'Landing page', { list_id: s.webTodo })
+  const copy = await task(s.web, s.token, 'Approve the copy', { list_id: s.webTodo })
+  const logo = await task(s.mob, s.token, 'Logo files', { list_id: s.mobTodo })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, false)
+
+  await post(`/api/tasks/${page.id}/blocked-by`, s.token, { task_id: copy.id })
+  await post(`/api/tasks/${page.id}/blocked-by`, s.token, { task_id: logo.id })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, true)
+  assert.equal((await rowOf(s.mob, s.token, logo.id)).blocking, true, 'across projects too')
+  assert.equal((await rowOf(s.web, s.token, page.id)).blocking, false, 'waiting is not blocking')
+
+  // Still one when what it blocks is done; not once that task is deleted, nor the relation gone.
+  await patch(`/api/tasks/${page.id}`, s.token, { list_id: s.webDone })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, true)
+  await del(`/api/tasks/${page.id}/blocked-by/${copy.id}`, s.token)
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, false)
+  await del(`/api/tasks/${page.id}`, s.token)
+  assert.equal((await rowOf(s.mob, s.token, logo.id)).blocking, false)
+
+  // Someone who cannot see the waiting task does not see a blocker.
+  const other = await task(s.mob, s.token, 'Store listing', { list_id: s.mobTodo })
+  const shared = await task(s.web, s.token, 'Shared copy', { list_id: s.webTodo })
+  await post(`/api/tasks/${other.id}/blocked-by`, s.token, { task_id: shared.id })
+  assert.equal((await rowOf(s.web, s.token, shared.id)).blocking, true)
+  assert.equal((await rowOf(s.web, s.onlyWeb.token, shared.id)).blocking, false)
+})
+
+test('a blocker made from the waiting task’s screen is made and linked at once, never one without the other', async () => {
+  const s = await scene()
+  const page = await task(s.web, s.token, 'Landing page', { list_id: s.webTodo })
+
+  const made = await post(`/api/projects/${s.web}/tasks`, s.token, {
+    title: 'Get the logo files',
+    list_id: s.webTodo,
+    priority: 'high',
+    blocks: page.id,
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  assert.equal(made.body.blocker.id, made.body.id, 'answered as the screen draws a blocker')
+  assert.equal(made.body.blocker.number, made.body.number)
+  const waiting = await get(`/api/tasks/${page.id}`, s.token)
+  assert.deepEqual(
+    waiting.body.task.blocked_by.map((b: J) => b.id),
+    [made.body.id],
+  )
+  const blocker = await get(`/api/tasks/${made.body.id}`, s.token)
+  assert.equal(blocker.body.task.priority, 'high')
+  assert.equal(blocker.body.task.parent_id, null, 'a task of its own, not a part')
+
+  // A task the maker cannot see: refused, and nothing made.
+  const hidden = await task(s.mob, s.token, 'App icon', { list_id: s.mobTodo })
+  const before = ((await get(`/api/projects/${s.web}/tasks`, s.onlyWeb.token)).body.tasks as J[]).length
+  const refused = await post(`/api/projects/${s.web}/tasks`, s.onlyWeb.token, { title: 'Stray', blocks: hidden.id })
+  assert.equal(refused.status, 404, JSON.stringify(refused.body))
+  assert.equal(((await get(`/api/projects/${s.web}/tasks`, s.onlyWeb.token)).body.tasks as J[]).length, before)
+
+  // Never set by an edit.
+  const edited = await patch(`/api/tasks/${made.body.id}`, s.token, { blocks: hidden.id })
+  assert.equal((await get(`/api/tasks/${hidden.id}`, s.token)).body.task.blocked_by.length, 0, JSON.stringify(edited.body))
+})
