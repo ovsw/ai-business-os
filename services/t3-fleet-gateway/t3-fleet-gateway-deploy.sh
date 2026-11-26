@@ -75,6 +75,8 @@ echo "  running now: $code ($(systemctl is-active t3-fleet-gateway)), gateway ${
 c=/etc/t3-fleet-gateway/config.json
 if [ -L $c ]; then
   echo "  settings: $c links to $(readlink $c)"
+elif [ ! -e $c ]; then
+  echo "  settings: no $c yet; the deploy makes it a link into the release"
 elif [ "$(sha256sum < $c | cut -d' ' -f1)" = "$1" ]; then
   echo "  settings: $c is the same as the repo's; the deploy makes it a link into the release"
 else
@@ -167,8 +169,8 @@ if [ ! -L "$base/current" ] && [ -d "$base/app" ]; then
 fi
 old=$(readlink -f "$base/current" 2>/dev/null || true)
 [ -d "$old" ] || old=""
-if [ -f "$config" ] && [ ! -L "$config" ]; then
-  if [ -n "$old" ] && [ ! -e "$old/ai-business-os/config.json" ]; then
+if [ ! -L "$config" ]; then
+  if [ -f "$config" ] && [ -n "$old" ] && [ ! -e "$old/ai-business-os/config.json" ]; then
     install -d -m 755 "$old/ai-business-os"
     install -m 644 "$config" "$old/ai-business-os/config.json"
   fi

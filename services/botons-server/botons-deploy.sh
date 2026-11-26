@@ -66,6 +66,8 @@ base=/srv/botons
 echo "  running now: $(basename "$(readlink -f $base/current)") ($(systemctl is-active botons)), Botons $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' $base/current/package.json | head -n 1), Claude Code $($base/claude/bin/claude --version 2>/dev/null | cut -d' ' -f1), Node $($base/node/bin/node --version 2>/dev/null)"
 if [ -L /etc/botons/env ]; then
   echo "  settings: /etc/botons/env links to $(readlink /etc/botons/env)"
+elif [ ! -e /etc/botons/env ]; then
+  echo "  settings: no /etc/botons/env yet; the deploy makes it a link into the release"
 elif [ "$(sha256sum < /etc/botons/env | cut -d' ' -f1)" = "$1" ]; then
   echo "  settings: /etc/botons/env is the same as the repo's; the deploy makes it a link into the release"
 else
@@ -147,10 +149,10 @@ missing=""
 [ -s /etc/botons/claude-oauth-token ] || missing="$missing /etc/botons/claude-oauth-token"
 [ -f "$data/botons.db" ] || missing="$missing $data/botons.db"
 if [ -n "$missing" ] && [ -n "$old" ]; then echo "botons: missing:$missing; nothing switched (README: Deploy)"; rm -rf "$new"; exit 1; fi
-# Once, from the old layout: the settings file becomes a link into the release, and the release
-# that runs now keeps the file it ran with, so going back to it brings that file back.
-if [ -f /etc/botons/env ] && [ ! -L /etc/botons/env ]; then
-  if [ -n "$old" ] && [ ! -e "$old/ai-business-os/botons.env" ]; then
+# Once (a new server, or the old layout): the settings file becomes a link into the release, and
+# the release that runs now keeps the file it ran with, so going back to it brings that file back.
+if [ ! -L /etc/botons/env ]; then
+  if [ -f /etc/botons/env ] && [ -n "$old" ] && [ ! -e "$old/ai-business-os/botons.env" ]; then
     install -d -m 755 "$old/ai-business-os"
     install -m 644 /etc/botons/env "$old/ai-business-os/botons.env"
   fi

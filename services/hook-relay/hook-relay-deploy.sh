@@ -63,6 +63,8 @@ echo "  running now: $(basename "$(readlink -f /srv/hook-relay/current)") ($(sys
 c=/etc/hook-relay/hook-relay.toml
 if [ -L $c ]; then
   echo "  settings: $c links to $(readlink $c)"
+elif [ ! -e $c ]; then
+  echo "  settings: no $c yet; the deploy makes it a link into the release"
 elif [ "$(sha256sum < $c | cut -d' ' -f1)" = "$1" ]; then
   echo "  settings: $c is the same as the repo's; the deploy makes it a link into the release"
 else
@@ -112,11 +114,11 @@ for f in secrets.env claude-oauth-token tuff-claude-mcp.json; do [ -s "/etc/hook
 if [ -n "$missing" ]; then echo "hook relay: missing in /etc/hook-relay:$missing; nothing switched"; exit 1; fi
 
 old=$(readlink -f "$base/current" 2>/dev/null || true)
-# Once: the settings file becomes a link into the release, and the release that runs now keeps the
-# file it ran with, so going back to it brings that file back.
+# Once (a new server, or the file of before): the settings file becomes a link into the release, and
+# the release that runs now keeps the file it ran with, so going back to it brings that file back.
 config=/etc/hook-relay/hook-relay.toml
-if [ -f "$config" ] && [ ! -L "$config" ]; then
-  if [ -n "$old" ] && [ -d "$old/server" ] && ! cmp -s "$config" "$old/server/hook-relay.toml"; then
+if [ ! -L "$config" ]; then
+  if [ -f "$config" ] && [ -n "$old" ] && [ -d "$old/server" ] && ! cmp -s "$config" "$old/server/hook-relay.toml"; then
     install -m 0644 "$config" "$old/server/hook-relay.toml"
   fi
   ln -sfn "$base/current/server/hook-relay.toml" "$config.new" && mv -T "$config.new" "$config"
