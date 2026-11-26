@@ -27,6 +27,15 @@ data class Contract (
     @SerialName("Actor")
     val actor: Actor? = null,
 
+    @SerialName("AddressLink")
+    val addressLink: AddressLink? = null,
+
+    @SerialName("AddressLinkAccount")
+    val addressLinkAccount: AddressLinkAccount? = null,
+
+    @SerialName("AddressLinkKind")
+    val addressLinkKind: AddressLinkKind? = null,
+
     @SerialName("AgentFacePick")
     val agentFacePick: AgentFacePick? = null,
 
@@ -796,6 +805,29 @@ data class Actor (
     @SerialName("updated_at")
     val updatedAt: String
 )
+
+@Serializable
+data class AddressLink (
+    val account: AddressLinkAccount,
+    val email: String,
+    val kind: AddressLinkKind,
+
+    @SerialName("needs_session")
+    val needsSession: Boolean
+)
+
+@Serializable
+data class AddressLinkAccount (
+    val email: String,
+    val id: String,
+    val name: String
+)
+
+@Serializable
+enum class AddressLinkKind(val value: String) {
+    @SerialName("approve") Approve("approve"),
+    @SerialName("email") Email("email");
+}
 
 @Serializable
 data class AgentFacePick (
