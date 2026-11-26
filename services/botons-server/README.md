@@ -71,7 +71,8 @@ ssh root@159.195.35.169 'cd /var/lib/botons && runuser -u botons -- env -i HOME=
 
 Keys live in Botons' database (Settings → Connectors on the page). `BOTONS_OAUTH_ALLOW=127.0.0.1` only lets
 Botons' own "Test" button reach the gateway's loopback address; the agents' Claude Code connects either way.
-The old `t3` connector (forge's `services/t3-gateway`) is still defined but no Boton uses it.
+The old `t3` connector (`http://127.0.0.1:8768/mcp`, the old forge-only T3 gateway, removed from this repo in #101) is
+still defined but no Boton uses it; it goes after Ovi's yes.
 
 How the PM uses the workers is in Magoris, in the STB-R document "How agents work on STB-R", section "Handing
 code to a worker": `work_start` (project `stb-r`, a `requestId`), the `jobId` commented on the task, `fleet_status`

@@ -1,5 +1,5 @@
 [Unit]
-Description=Magoris backup: the server's database, uploads and settings, copied to ~/backups/magoris
+Description=Magoris backup: the server's database, uploads, settings, Botons and fleet gateway data, copied to ~/backups/magoris
 After=network-online.target
 
 [Service]

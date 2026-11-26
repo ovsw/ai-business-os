@@ -38,7 +38,7 @@ The copies in forge's `secrets.env` of tokens that only the server uses are the 
 | `TELEGRAM_GATEWAY_TOKEN` | The Telegram gateway on forge (`services/telegram-mcp-gateway`) and the relay's Telegram source. |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram tools on forge, outside this repo. |
 | `TUFF_BACKUP_TOKEN` | `services/tuff-backup` and the move script. Goes with Tuff (#81). |
-| `T3_GATEWAY_TOKEN_STB_R_PM` | The old T3 gateway (`services/t3-gateway`). Goes with it (#101). |
+| `T3_GATEWAY_TOKEN_STB_R_PM` | Nothing: the old T3 gateway, whose code left this repo in #101. Goes after Ovi's yes, with the `t3` connector in Botons. |
 | `UNSPLASH_ACCESS_KEY`, `WEBFLOW_API_TOKEN`, `FORMSPARK_FORM_ID`, `GEMINI_API_KEY`, `NETLIFY_TOKEN`, `AIRTABLE_TOKEN`, `CLARK_COSTS_PASSWORD`, `AIRBNB_NAME_1` to `_3`, `AIRBNB_ICAL_1` to `_3`, and every key that starts with `MDC_`, `RBP_`, `MFR_` or `CAC_` | Client sites and other tools. Nothing in this repo reads them. |
 
 ### Other files
@@ -50,8 +50,12 @@ The copies in forge's `secrets.env` of tokens that only the server uses are the 
 | `magoris-dev.env` | The development copy of Magoris on forge: `PORT`, `APP_URL`, `DATABASE_URL`, `DATABASE_URL_APP`, `DATABASE_URL_WORKER`, `JWT_SECRET`, `UPDATE_CHECK`, `DEV_EMAIL`, `DEV_PASSWORD` | The development copy (`magoris_dev` database, port 8788) |
 | `magoris-db.env` | `POSTGRES_PASSWORD` | Postgres on forge, for the development copy |
 | `magoris-forge.env` | Ids, sign-in and tokens of the trial copy: eight keys that start with `MAGORIS_FORGE_` | Nothing: the trial copy was removed on 2026-11-26. An old copy, see below. |
-| `t3-gateway.toml` | The old T3 gateway's settings | Goes with it (#101) |
+| `t3-gateway.toml` | The old T3 gateway's settings | Nothing since #101 removed its code. Goes after Ovi's yes. |
 | `netcup-scp-token.json`, `rclone.conf`, `rclone-both.conf`, `billing-browser/` | Sign-ins for the server host's control panel, cloud drives and a browser profile | Tools outside this repo |
+
+### The nightly backup
+
+`~/backups/magoris/<date>/` holds copies of the server's secrets: `magoris.env`, `roles.sql` (password hashes), Botons' database and, since #101, the fleet gateway's `gateway.db` and `gateway.key`. Files 0600, folders 0700, outside every repository ([BACKUP.md](magoris/BACKUP.md)).
 
 ## The Magoris server: `/etc`
 
@@ -70,7 +74,7 @@ Secrets on the server that are not in `/etc`:
 
 | Where | Holds |
 |---|---|
-| `/var/lib/t3-fleet-gateway/data` (`gateway.db`, `gateway.key`) | The fleet gateway's callers' tokens (hashed), forge's T3 credential and the key that encrypts it. Not in the nightly backup yet (#101). |
+| `/var/lib/t3-fleet-gateway/data` (`gateway.db`, `gateway.key`) | The fleet gateway's callers' tokens (hashed), forge's T3 credential (in plain text) and the key that signs its approval codes. In the nightly backup since #101. |
 | `/var/lib/t3-fleet-gateway/.ssh` | The key the gateway uses to reach forge for pairing |
 | `/var/lib/botons/.botons/botons.db` | Botons' connector tokens (the PM's Magoris and fleet tokens) and its own sign-ins. In the nightly backup. |
 | Magoris's database | Agents' tokens (hashed) and the GitHub connection, encrypted with `ENCRYPTION_KEY` |

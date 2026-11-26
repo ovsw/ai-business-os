@@ -13,6 +13,7 @@ Each service's own README has the details. This page puts the steps in order and
 | Magoris code, `/srv/magoris/current` | [`magoris/`](..), put there by [`magoris-deploy.sh`](magoris-deploy.sh) |
 | Botons, its units and settings | [`services/botons-server/`](../../services/botons-server) |
 | Fleet gateway, its unit and settings | [`services/t3-fleet-gateway/`](../../services/t3-fleet-gateway) |
+| Data: Magoris's database, uploads and `/etc/magoris.env`; Botons' agents and workspaces; the fleet gateway's `gateway.db` and `gateway.key` | not in the repo: the nightly backup on forge ([BACKUP.md](../../services/magoris/BACKUP.md)) |
 | Hook relay, its unit and settings | [`services/hook-relay/`](../../services/hook-relay) (the server's files are in `server/`) |
 
 Check that the server still matches the repo, from forge:
@@ -165,7 +166,14 @@ The paired devices are in the backup, so the hook relay's key still works. A bro
 
 ## 9. Fleet gateway
 
-Deploy it ([Deploy](../../services/t3-fleet-gateway/README.md#deploy)); its settings come with the release. Then its ssh key, from forge:
+Its data comes from the backup, before its first start: the enrolled machines, forge's T3 credential and the bots' tokens. So no machine is enrolled again and every bot token keeps working. Use the newest copy: the gateway renews forge's credential about every 25 days. The user and the data folder, then the two files, from forge (`<date>` is the copy's folder):
+
+```sh
+ssh root@159.195.35.169 'useradd --system --home-dir /var/lib/t3-fleet-gateway --create-home --shell /usr/sbin/nologin t3-fleet-gateway && install -d -m 700 -o t3-fleet-gateway -g t3-fleet-gateway /var/lib/t3-fleet-gateway/data'
+tar -C ~/backups/magoris/<date>/fleet-gateway -cf - gateway.db gateway.key | ssh root@159.195.35.169 'cd /var/lib/t3-fleet-gateway/data && tar --no-same-owner -xf - && chown t3-fleet-gateway:t3-fleet-gateway gateway.db gateway.key && chmod 600 gateway.db gateway.key'
+```
+
+Then deploy it ([Deploy](../../services/t3-fleet-gateway/README.md#deploy)): its settings come with the release, and it starts on the restored data. Then its ssh key and forge's host key, from forge:
 
 ```sh
 services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh
@@ -173,13 +181,11 @@ ssh root@159.195.35.169 'runuser -u t3-fleet-gateway -- ssh-keygen -t ed25519 -N
 ssh root@159.195.35.169 'ssh-keyscan -t ed25519 forge.skate-themis.ts.net >> /var/lib/t3-fleet-gateway/.ssh/known_hosts && chown t3-fleet-gateway:t3-fleet-gateway /var/lib/t3-fleet-gateway/.ssh/known_hosts && systemctl restart t3-fleet-gateway'
 ```
 
-The nightly backup does not hold the gateway's data (`gateway.db`, `gateway.key`), so its machines and bot tokens start empty:
+forge does not need the new ssh key (Tailscale SSH lets the server in). Only forge is enrolled today; a MacBook enrolled later would need the new key's public half in its steps ([The MacBook](../../services/t3-fleet-gateway/README.md#the-macbook-86-ovis-steps)).
 
-- Enroll forge: [Enroll a machine](../../services/t3-fleet-gateway/README.md#enroll-a-machine). The MacBook needs the new key's public half in its steps there.
-- Make the two bot tokens again, `STB-R PM` and `claude`, with the same machines and projects as before: [Bot tokens](../../services/t3-fleet-gateway/README.md#bot-tokens), "A new bot".
-- Put the new tokens in forge's `~/.config/ovs/secrets.env` (`T3_FLEET_GATEWAY_TOKEN_STB_R_PM`, `T3_FLEET_GATEWAY_TOKEN_CLAUDE`), the PM's in Botons' `fleet` connector (Settings → Connectors on the Botons page), and Claude's in the hook relay's secrets (next step).
+The bots' tokens stay as they were: the PM's is in Botons' `fleet` connector (restored with Botons in step 8), Claude's goes into the hook relay's secrets in step 11, from forge's `T3_FLEET_GATEWAY_TOKEN_CLAUDE`.
 
-Check: `ssh root@159.195.35.169 t3-fleet-gateway doctor`, every line `OK`.
+Check: `ssh root@159.195.35.169 t3-fleet-gateway doctor`, every line `OK`, and `ssh root@159.195.35.169 t3-fleet-gateway hosts status`, forge reachable with its credential active.
 
 ## 10. Tailscale serve
 
@@ -202,7 +208,7 @@ services/hook-relay/hook-relay-deploy.sh
 
 It deploys `main` as it is on GitHub. Then the three files, on the server, each written with `umask 077` and its value pasted:
 
-- `/etc/hook-relay/secrets.env`, owner `root`, mode 600. The names are in [On the server](../../services/hook-relay/README.md#on-the-server). From forge's `secrets.env`: `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`. `HOOK_RELAY_TUFF_ROUTINE_URL=http://127.0.0.1:7777`. `HOOK_RELAY_FLEET_TOKEN_CLAUDE` is the new `claude` token of step 9. `HOOK_RELAY_HEALTH_TOKEN` is new: `openssl rand -hex 32`.
+- `/etc/hook-relay/secrets.env`, owner `root`, mode 600. The names are in [On the server](../../services/hook-relay/README.md#on-the-server). From forge's `secrets.env`: `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`. `HOOK_RELAY_TUFF_ROUTINE_URL=http://127.0.0.1:7777`. `HOOK_RELAY_FLEET_TOKEN_CLAUDE` is forge's `T3_FLEET_GATEWAY_TOKEN_CLAUDE` (the gateway's data came back in step 9, so the token still works; if the token was renewed after the copy you restored was made, the copy does not know it: renew it again with `services/t3-fleet-gateway/fleet-gateway-token-rotate.sh` and use the new value). `HOOK_RELAY_HEALTH_TOKEN` is new: `openssl rand -hex 32`.
 - `/etc/hook-relay/claude-oauth-token`, owner `hook-relay`, mode 400: the same value as `/etc/botons/claude-oauth-token`. On the server: `install -m 400 -o hook-relay -g hook-relay /etc/botons/claude-oauth-token /etc/hook-relay/claude-oauth-token`.
 - `/etc/hook-relay/tuff-claude-mcp.json`, owner `hook-relay`, mode 400, with `MAGORIS_TOKEN_CLAUDE` from forge in place of `<token>`:
 

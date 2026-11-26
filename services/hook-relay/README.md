@@ -241,4 +241,7 @@ cd services/hook-relay && uv sync
 
 `check.py` starts the app and a fake Lois endpoint on free local ports, with made-up secrets and settings in a temporary folder, prints one line per check and exits 0 when all pass. For Gmail and Telegram it replaces `call_gws()` and `call_gateway()` with canned answers over a made-up mailbox and made-up chats.
 
-`hook-relay.service` is the systemd user unit. It is not installed or enabled yet; that happens with Ovi in #28 (symlink into `~/.config/systemd/user/`, then `systemctl --user enable --now hook-relay`).
+Two units, one per machine:
+
+- forge: `hook-relay.service`, a systemd user unit, installed and enabled: `~/.config/systemd/user/hook-relay.service` is a link to it in the main checkout (`/work/dev/ovs/ai-business-os`). A change is live after it is merged, pulled there, and `systemctl --user restart hook-relay`.
+- The Magoris server: `server/hook-relay.service`, a system unit, put in place by `hook-relay-deploy.sh` ([On the server](#on-the-server)).
