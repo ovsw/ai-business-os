@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Nightly copy of the Magoris server to forge: the database, the uploaded files, the settings and
-# Botons (the PM agents).
+# Nightly copy of the Magoris server to forge: the database, the uploaded files, the settings,
+# Botons (the PM agents) and the fleet gateway's data.
 #
 #   magoris-backup.sh          make today's copy, check it, remove copies older than 30 days
 #   magoris-backup.sh check    check the newest copy only
@@ -14,11 +14,17 @@
 #   storage/       the uploaded files; a file already in the day before is a hard link to it
 #   botons/        Botons' own backup, made on the server at this run: botons.db (a consistent copy),
 #                  workspaces.tar.gz and manifest.json (restore: services/botons-server/README.md)
+#   fleet-gateway/ the fleet gateway's gateway.db (a consistent copy, made while it runs) and
+#                  gateway.key: its machines, bot tokens and forge's T3 credential
 #   manifest.txt   when, which commit the server ran, where the files were, how many
 #
 # Where the uploads live is read from the server's settings at every run (STORAGE_DIR), never fixed
 # here. Every failure exits non-zero with a line starting "magoris-backup: FAILED", so the systemd
 # unit fails and says why in the journal; nothing is pruned after a failed run.
+#
+# forge is off overnight, so the run often starts the moment forge boots, before the network is up.
+# It first waits for the server to answer over ssh: up to MAGORIS_BACKUP_TRIES tries (10), with
+# MAGORIS_BACKUP_TRY_PAUSE seconds (30) between them. If the server never answers, the run fails.
 set -Eeuo pipefail
 umask 077
 
@@ -27,6 +33,9 @@ ROOT=${MAGORIS_BACKUP_DIR:-$HOME/backups/magoris}
 KEEP_DAYS=${MAGORIS_BACKUP_KEEP_DAYS:-30}
 SERVER_ENV=${MAGORIS_SERVER_ENV:-/etc/magoris.env}
 BOTONS_BACKUPS=${MAGORIS_BOTONS_BACKUPS:-/var/lib/botons/.botons/backups}
+FLEET_DATA=${MAGORIS_FLEET_DATA:-/var/lib/t3-fleet-gateway/data}
+TRIES=${MAGORIS_BACKUP_TRIES:-10}
+TRY_PAUSE=${MAGORIS_BACKUP_TRY_PAUSE:-30}
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 "$HOST")
 
 fail() {
@@ -34,6 +43,20 @@ fail() {
   exit 1
 }
 trap 'fail "line $LINENO: \"$BASH_COMMAND\" exited $?"' ERR
+
+# Wait until the server answers over ssh. Fails after the last try, with ssh's own last error.
+wait_for_server() {
+  local try err
+  for ((try = 1; try <= TRIES; try++)); do
+    if err=$("${SSH[@]}" true 2>&1); then
+      ((try == 1)) || echo "magoris-backup: the server answered on try $try"
+      return 0
+    fi
+    echo "magoris-backup: try $try of $TRIES: the server does not answer (${err##*$'\n'})" >&2
+    ((try == TRIES)) || sleep "$TRY_PAUSE"
+  done
+  fail "the server ($HOST) did not answer over ssh after $TRIES tries"
+}
 
 # What the server runs with, as key=value lines. Only names and paths; no secret leaves this step.
 server_facts() {
@@ -52,9 +75,11 @@ port=$(get PORT)
 commit=$(curl -fsS --max-time 10 "http://127.0.0.1:${port:-8787}/health" 2>/dev/null | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p' || true)
 echo "storage_dir=$(realpath -m "$storage")"
 echo "database=$db"
-# Else the release folder the app runs from, when it is named by its commit; else GIT_SHA.
+# Else the release folder the app runs from: magoris-deploy.sh names it <date>-<time>-<commit>
+# (an older one was the bare commit); else GIT_SHA.
 if [[ -z $commit ]]; then
   release=$(basename "$(readlink -f "$(systemctl show magoris-app -p WorkingDirectory --value)")")
+  release=${release##*-}
   if [[ $release =~ ^[0-9a-f]{7,40}$ ]]; then commit=$release; fi
 fi
 echo "commit=${commit:-$(get GIT_SHA)}"
@@ -88,7 +113,25 @@ check_copy() {
   want=$(sed -n 's/^storage_files=//p' "$dir/manifest.txt" 2>/dev/null)
   [[ $files == "$want" ]] || fail "$dir/storage has $files files, the server had ${want:-?}"
   check_botons "$dir/botons"
-  echo "magoris-backup: ok $dir: dump $(stat -c %s "$dump") bytes, $entries tables with data, $files uploaded files, botons $(sed -n 's/^botons_backup=//p' "$dir/manifest.txt")"
+  check_fleet_gateway "$dir/fleet-gateway"
+  echo "magoris-backup: ok $dir: dump $(stat -c %s "$dump") bytes, $entries tables with data, $files uploaded files, botons $(sed -n 's/^botons_backup=//p' "$dir/manifest.txt"), fleet gateway data"
+}
+
+# Check the fleet gateway part of a copy: a database SQLite can read, holding forge's T3 credential
+# and the bots' tokens, and the 32-byte key; the folder 0700 and both files 0600.
+check_fleet_gateway() {
+  local dir=$1 db=$1/gateway.db n
+  [[ -d $dir ]] || fail "$dir is missing"
+  [[ $(stat -c %a "$dir") == 700 ]] || fail "$dir is not 0700"
+  [[ -s $db ]] || fail "$db is missing or empty"
+  [[ -s $dir/gateway.key ]] || fail "$dir/gateway.key is missing or empty"
+  [[ $(stat -c %a "$db") == 600 && $(stat -c %a "$dir/gateway.key") == 600 ]] || fail "the files in $dir are not 0600"
+  [[ $(stat -c %s "$dir/gateway.key") == 32 ]] || fail "$dir/gateway.key is not 32 bytes"
+  [[ $(sqlite3 -readonly "$db" 'pragma quick_check' 2>/dev/null) == ok ]] || fail "$db does not pass sqlite's quick_check"
+  for table in host_credentials token_families; do
+    n=$(sqlite3 -readonly "$db" "select count(*) from $table" 2>/dev/null) || fail "$db has no $table table"
+    ((n > 0)) || fail "$db holds nothing in $table"
+  done
 }
 
 # Check the Botons part of a copy: a database SQLite can read, with its agents in it, an archive of the
@@ -117,6 +160,31 @@ copy_botons() {
   mkdir "$1/botons"
   "${SSH[@]}" "tar -C '$BOTONS_BACKUPS/$name' -cf - ." | tar -C "$1/botons" -xf -
   echo "$name"
+}
+
+# Copy the fleet gateway's data into $1/fleet-gateway while the gateway keeps running. gateway.db is
+# SQLite with a WAL, so a plain copy of the file could be torn: SQLite's own online backup makes a
+# consistent copy, as the gateway's user (so nothing it makes in the data folder belongs to root), in
+# a private temporary folder beside the data, switched out of WAL mode so it is one whole file.
+copy_fleet_gateway() {
+  local dest=$1/fleet-gateway
+  mkdir -m 700 "$dest"
+  "${SSH[@]}" "runuser -u t3-fleet-gateway -- python3 -I - '$FLEET_DATA/gateway.db'" >"$dest/gateway.db" <<'PY'
+import os, sqlite3, sys, tempfile
+path = sys.argv[1]
+src = sqlite3.connect(f"file:{path}?mode=rw", uri=True)
+with tempfile.TemporaryDirectory(dir=os.path.dirname(os.path.dirname(path))) as tmp:
+    copy = os.path.join(tmp, "gateway.db")
+    dst = sqlite3.connect(copy)
+    src.backup(dst)
+    src.close()
+    dst.execute("pragma journal_mode=delete")
+    dst.close()
+    with open(copy, "rb") as f:
+        sys.stdout.buffer.write(f.read())
+PY
+  "${SSH[@]}" "cat '$FLEET_DATA/gateway.key'" >"$dest/gateway.key"
+  chmod 600 "$dest/gateway.db" "$dest/gateway.key"
 }
 
 # Copy the uploads into $1/storage. A file the previous copy already has (same path, same size) is
@@ -181,6 +249,7 @@ run() {
   rm -rf "$work"
   mkdir "$work"
 
+  wait_for_server
   facts=$(server_facts) || fail "could not read the server's settings over ssh ($HOST)"
   storage=$(fact storage_dir "$facts")
   db=$(fact database "$facts")
@@ -197,6 +266,7 @@ run() {
   chmod 600 "$work/magoris.env" "$work/roles.sql"
   counts=$(copy_storage "$work" "$storage" "$prev")
   botons=$(copy_botons "$work")
+  copy_fleet_gateway "$work"
 
   cat >"$work/manifest.txt" <<EOF
 finished=$(date -Iseconds)
@@ -209,6 +279,8 @@ storage_fetched=${counts#* }
 dump_bytes=$(stat -c %s "$work/magoris.dump")
 botons_backup=$botons
 botons_dir=$BOTONS_BACKUPS
+fleet_gateway_dir=$FLEET_DATA
+fleet_gateway_db_bytes=$(stat -c %s "$work/fleet-gateway/gateway.db")
 EOF
 
   # Checked before it counts as a copy; then today's earlier copy, if any, gives way to it.
@@ -218,7 +290,7 @@ EOF
   fi
   mv "$work" "$ROOT/$day"
   rm -rf "${ROOT:?}/$day.replaced"
-  echo "magoris-backup: copied commit ${commit:-unknown}, database $db, ${counts% *} uploads (${counts#* } new) from $storage, Botons backup $botons"
+  echo "magoris-backup: copied commit ${commit:-unknown}, database $db, ${counts% *} uploads (${counts#* } new) from $storage, Botons backup $botons, fleet gateway data from $FLEET_DATA"
   prune
   check_copy "$ROOT/$(newest)"
 }
