@@ -141,6 +141,16 @@ chmod -R go-w,a+rX "$new"
 
 # Stop the gateway and copy its data; the copy is what a go-back puts back.
 systemctl stop t3-fleet-gateway 2>/dev/null || true
+# The gateway is stopped from here until it is started below. If a step in between fails (the data
+# copy, the move from the old layout), do not leave it stopped: point current back at the release
+# that ran and start that one. The data was not touched, so no copy is put back.
+recover() {
+  echo "fleet gateway: the deploy failed midway; starting what ran before again; look now: systemctl status t3-fleet-gateway"
+  [ -z "${old:-}" ] || { ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"; }
+  systemctl reset-failed t3-fleet-gateway 2>/dev/null || true
+  systemctl start t3-fleet-gateway || true
+}
+trap recover ERR
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 saved=$home/backups/$stamp
 if [ -f "$home/data/gateway.db" ]; then
@@ -185,6 +195,7 @@ systemctl daemon-reload
 systemctl enable --quiet t3-fleet-gateway
 # A failed start must not end the script here (set -e): the check below fails and switches back.
 systemctl start t3-fleet-gateway || echo "fleet gateway: start of $release failed"
+trap - ERR
 
 # Healthy: the service runs from the release named and answers on its port.
 healthy() {
@@ -224,6 +235,8 @@ if [ -n "$old" ]; then
   systemctl stop t3-fleet-gateway 2>/dev/null || true
   put_back
   ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"
+  # A release that kept failing may have used up the unit's starts; clear that count first.
+  systemctl reset-failed t3-fleet-gateway 2>/dev/null || true
   systemctl start t3-fleet-gateway || true
   if healthy "$old"; then
     echo "fleet gateway: went back to $(basename "$old") with the data copied before the switch; it answers"

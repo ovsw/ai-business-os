@@ -158,7 +158,9 @@ echo "hook relay: $release did not report healthy within 30 s"
 journalctl -u hook-relay -n 15 --no-pager | cut -c1-200
 if [ -n "$old" ] && [ -d "$old" ]; then
   ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"
-  systemctl restart hook-relay
+  # A release that kept failing may have used up the unit's starts; clear that count first.
+  systemctl reset-failed hook-relay 2>/dev/null || true
+  systemctl restart hook-relay || echo "hook relay: the restart failed; look now: systemctl status hook-relay"
   echo "hook relay: went back to $(basename "$old")"
 else
   echo "hook relay: no earlier release to go back to; the service is left on $release"

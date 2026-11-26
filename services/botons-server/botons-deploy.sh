@@ -163,6 +163,15 @@ fi
 # Stop, let Botons back itself up with the code that ran, switch.
 echo "botons: stopping (running turns get up to 2 minutes to finish)"
 systemctl stop botons 2>/dev/null || true
+# Botons is stopped from here until it is started below. If a step in between fails, do not leave
+# it stopped: point current back at the release that ran and start that one.
+recover() {
+  echo "botons: the deploy failed midway; starting $(basename "${old:-$new}") again; look now: systemctl status botons"
+  [ -z "${old:-}" ] || { ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"; }
+  systemctl reset-failed botons 2>/dev/null || true
+  systemctl start botons || true
+}
+trap recover ERR
 if [ -n "$old" ] && ! runuser -u botons -- env HOME="$home" BOTONS_HOME="$data" "$base/node/bin/node" "$old/scripts/backup.ts" >/dev/null; then
   systemctl start botons || true
   echo "botons: Botons' backup failed; nothing switched, $(basename "$old") is started again"
@@ -185,6 +194,7 @@ systemctl enable --quiet botons botons-backup.timer
 systemctl start botons-backup.timer
 # A failed start must not end the script here (set -e): the check below fails and switches back.
 systemctl start botons || echo "botons: start of $release failed"
+trap - ERR
 
 # Healthy: the service runs from the release named and /api/health answers ok.
 healthy() {
@@ -214,7 +224,9 @@ echo "botons: $release did not answer healthy within 60 s"
 journalctl -u botons -n 15 --no-pager | cut -c1-200
 if [ -n "$old" ]; then
   ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"
-  systemctl restart botons
+  # A release that kept failing may have used up the unit's starts; clear that count first.
+  systemctl reset-failed botons 2>/dev/null || true
+  systemctl restart botons || true
   if healthy "$old"; then
     echo "botons: went back to $(basename "$old"), which answers healthy"
   else

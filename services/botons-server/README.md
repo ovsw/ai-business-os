@@ -104,9 +104,9 @@ to the release that ran before and that one starts again. The newest five releas
 
 Going back: every deploy ends with the line that goes back to the release before it, by hand
 (`ln -sfn <release> /srv/botons/current && systemctl restart botons`); the settings come back with it, Node
-and Claude Code stay. A newer Botons may have migrated the database, so an older one may then refuse it:
-restore the backup the deploy let Botons make (below), or deploy an older commit of `main`, which brings back
-its versions too. `services/server-versions.sh` shows whether the server runs the pinned versions.
+and Claude Code stay. To bring an older Node or Claude Code back too, deploy an older commit of `main`. A newer
+Botons may have migrated the database, so an older one may then refuse it: no deploy fixes that, restore the
+backup the deploy let Botons make (below). `services/server-versions.sh` shows whether the server runs the pinned versions.
 
 On a new server the first deploy puts the release in place and stops with `not started; missing:
 /etc/botons/claude-oauth-token ... botons.db`: put those there ([SERVER.md](../../magoris/deploy/SERVER.md),
