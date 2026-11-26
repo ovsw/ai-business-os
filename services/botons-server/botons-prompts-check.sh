@@ -23,10 +23,10 @@ console.log(JSON.stringify({ bots, routines }));
 NODE
 )
 
-LIVE="$live" python3 - "$repo/prompts" <<'PY'
+python3 - "$repo/prompts" 3<<<"$live" <<'PY'
 import json, os, pathlib, re, sys
 
-live = json.loads(os.environ["LIVE"])
+live = json.load(os.fdopen(3))
 texts = {}  # what Botons holds: key -> text
 for b in live["bots"]:
     texts[("bot", b["name"])] = b["instructions"] or ""
