@@ -3,7 +3,9 @@
 #
 #   magoris-restore-check.sh [copy folder]     (default: the newest in ~/backups/magoris)
 #
-# 1. Builds the commit the server ran (from the copy's manifest) in a temporary folder.
+# 1. Builds the commit the server ran (from the copy's manifest) in a temporary folder. That is a
+#    commit of ovsw/ai-business-os with the app in magoris/, or an older one from before Magoris moved
+#    in, with the app at the root; this repo holds both.
 # 2. Makes a throwaway Postgres cluster there (initdb, 127.0.0.1 only, port 5490), loads roles.sql
 #    and restores magoris.dump into it. Over TCP only the roles' own passwords get in (scram-sha-256,
 #    as in the copy's roles.sql); postgres itself only through a socket in the private work folder.
@@ -21,7 +23,7 @@ umask 077
 ROOT=${MAGORIS_BACKUP_DIR:-$HOME/backups/magoris}
 PG_PORT=${MAGORIS_RESTORE_PG_PORT:-5490}
 APP_PORT=${MAGORIS_RESTORE_PORT:-8790}
-REPO=${MAGORIS_REPO:-https://github.com/ovsw/magoris.git}
+REPO=${MAGORIS_REPO:-https://github.com/ovsw/ai-business-os.git}
 SECRETS=${MAGORIS_SECRETS_FILE:-$HOME/.config/ovs/secrets.env}
 UA=magoris-restore-check
 
@@ -66,8 +68,12 @@ say "copy $copy, commit $commit, work folder $work"
 # 1. The code, as the server runs it.
 git clone --quiet --filter=blob:none "$REPO" "$work/src"
 git -C "$work/src" -c advice.detachedHead=false checkout --quiet "$commit"
-pnpm_version=$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$work/src/package.json")
-(cd "$work/src" && npx --yes "pnpm@${pnpm_version:-9}" install --frozen-lockfile && npx --yes "pnpm@${pnpm_version:-9}" build) \
+# The app is in magoris/ in newer commits, at the root in older ones.
+app=$work/src
+if [[ $(git -C "$work/src" cat-file -t HEAD:magoris 2>/dev/null) == tree ]]; then app=$work/src/magoris; fi
+[[ -f $app/package.json ]] || fail "commit $commit has no Magoris in it"
+pnpm_version=$(sed -n 's/.*"packageManager": *"pnpm@\([^"]*\)".*/\1/p' "$app/package.json")
+(cd "$app" && npx --yes "pnpm@${pnpm_version:-9}" install --frozen-lockfile && npx --yes "pnpm@${pnpm_version:-9}" build) \
   >"$work/build.log" 2>&1 || { tail -n 20 "$work/build.log" >&2; fail "the build failed"; }
 say "built $(git -C "$work/src" log --format='%h %s' -1 | cut -c1-80)"
 
@@ -109,7 +115,7 @@ GIT_SHA=$(git -C "$work/src" rev-parse --short=7 HEAD)
 EOF
 grep -E '^DATABASE_URL[A-Z_]*=' "$work/restore.env" | grep -vqE "^[^@]*@127\\.0\\.0\\.1:$PG_PORT/$db([?\"']|$)" &&
   fail "a DATABASE_URL could not be pointed at the throwaway database"
-(cd "$work/src" && exec env -i HOME="$HOME" PATH="$PATH" node --env-file="$work/restore.env" \
+(cd "$app" && exec env -i HOME="$HOME" PATH="$PATH" node --env-file="$work/restore.env" \
   --conditions=compiled server/dist/main.js) >"$work/app.log" 2>&1 &
 app_pid=$!
 base=http://127.0.0.1:$APP_PORT

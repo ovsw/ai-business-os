@@ -1,33 +1,36 @@
 #!/usr/bin/env bash
-# Puts a commit of ovsw/magoris on the netcup server, or on the copy on forge.
+# Puts Magoris, as it is in a commit of ovsw/ai-business-os, on the netcup server or on the copy on forge.
 #
-#   services/magoris/magoris-deploy.sh server [<commit>]   # default: main on GitHub
-#   services/magoris/magoris-deploy.sh forge  [<commit>]   # default: HEAD of /work/dev/ovs/magoris
+#   magoris/deploy/magoris-deploy.sh server [<commit>]   # default: main on GitHub
+#   magoris/deploy/magoris-deploy.sh forge  [<commit>]   # default: HEAD of the checkout this script is in
 #
 # Options, after the target:
 #   --dry-run            say what would happen and change nothing
 #   --test-failed-start  build as usual, then make the new release throw on start,
 #                        to try the way back for real
 #
-# In order: copies the commit into a new release folder, installs and builds it
-# there, saves the database, points "current" at the new release, restarts
-# both services and waits until /health reports that commit from the new
-# folder. If it does not, "current" goes back to the release that ran before,
+# Run it on forge, from this repo. Magoris is the magoris/ folder of the repo;
+# that folder alone is the release, so the app sits at the release's root.
+#
+# In order: copies the commit's magoris/ folder into a new release folder,
+# installs and builds it there, saves the database, points "current" at the
+# new release, restarts both services and waits until /health reports that
+# commit from the new folder. If it does not, "current" goes back to the release that ran before,
 # the services are restarted on it, and the script says so and exits non-zero.
 # The newest releases are kept (MAGORIS_KEEP, default 5) and older ones go.
 #
-# The server only takes commits that are on a branch of github.com/ovsw/magoris:
+# The server only takes commits that are on a branch of github.com/ovsw/ai-business-os:
 # they come from a mirror the script keeps and fetches on every run, never
-# from the working folder on forge. The forge copy takes any commit of the
-# working folder, pushed or not.
+# from a checkout on forge. The forge copy takes any commit of the checkout
+# this script is in (a worktree counts), pushed or not.
 #
 # Uploads and other state live outside the releases, in the folders the
 # settings file names (STORAGE_DIR, BACKUP_DIR); a deploy never touches them.
 #
 # Settings, all optional:
 #   MAGORIS_HOST    the server, as ssh knows it      (default root@159.195.35.169)
-#   MAGORIS_REPO    the working folder for forge     (default /work/dev/ovs/magoris)
-#   MAGORIS_MIRROR  the mirror for the server        (default ~/.cache/magoris-deploy/magoris.git)
+#   MAGORIS_REPO    a checkout of this repo, for forge (default the one this script is in)
+#   MAGORIS_MIRROR  the mirror for the server        (default ~/.cache/magoris-deploy/ai-business-os.git)
 #   MAGORIS_KEEP    how many releases stay           (default 5)
 set -euo pipefail
 
@@ -56,30 +59,34 @@ keep=${MAGORIS_KEEP:-5}
 [[ $keep =~ ^[0-9]+$ && $keep -ge 2 ]] || { echo "MAGORIS_KEEP must be 2 or more" >&2; exit 2; }
 
 if [[ $target == server ]]; then
-  src=${MAGORIS_MIRROR:-$HOME/.cache/magoris-deploy/magoris.git}
+  src=${MAGORIS_MIRROR:-$HOME/.cache/magoris-deploy/ai-business-os.git}
   if [[ ! -d $src ]]; then
     git init --quiet --bare "$src"
-    git -C "$src" remote add origin https://github.com/ovsw/magoris.git
+    git -C "$src" remote add origin https://github.com/ovsw/ai-business-os.git
     git -C "$src" config remote.origin.fetch '+refs/heads/*:refs/heads/*'
   fi
   git -C "$src" fetch --quiet --prune origin
   commit=$(git -C "$src" rev-parse --verify --quiet "${wanted:-main}^{commit}") ||
-    { echo "No commit '${wanted:-main}' on GitHub (ovsw/magoris). Push it first." >&2; exit 1; }
+    { echo "No commit '${wanted:-main}' on GitHub (ovsw/ai-business-os). Push it first." >&2; exit 1; }
   if [[ -z $(git -C "$src" branch --contains "$commit") ]]; then
-    echo "Commit ${commit:0:7} is on no branch of ovsw/magoris on GitHub. Push it first." >&2
+    echo "Commit ${commit:0:7} is on no branch of ovsw/ai-business-os on GitHub. Push it first." >&2
     exit 1
   fi
 else
-  src=${MAGORIS_REPO:-/work/dev/ovs/magoris}
+  # The checkout this script is in: from a worktree, that worktree.
+  src=${MAGORIS_REPO:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
   commit=$(git -C "$src" rev-parse --verify --quiet "${wanted:-HEAD}^{commit}") ||
     { echo "No commit '${wanted:-HEAD}' in $src." >&2; exit 1; }
-  if [[ -z $wanted && -n $(git -C "$src" status --porcelain --untracked-files=no) ]]; then
-    echo "Note: $src has changes that are not committed; they are not part of ${commit:0:7}." >&2
+  if [[ -z $wanted && -n $(git -C "$src" status --porcelain --untracked-files=no -- magoris) ]]; then
+    echo "Note: $src/magoris has changes that are not committed; they are not part of ${commit:0:7}." >&2
   fi
 fi
+[[ $(git -C "$src" cat-file -t "$commit:magoris" 2>/dev/null) == tree ]] ||
+  { echo "Commit ${commit:0:7} has no magoris/ folder, so there is no Magoris in it to deploy." >&2; exit 1; }
 short=${commit:0:7}
 name=$(date -u +%Y%m%d-%H%M%S)-$short
 
+# GIT_SHA in release.env is that commit of this repo; /health reports it.
 # Everything after the copy runs where the app runs: on the server over ssh, or
 # here for forge. It is one function so that nothing it starts can read the
 # rest of the script from stdin.
@@ -278,16 +285,18 @@ run_there() {
 }
 
 say_target=$([[ $target == server ]] && echo "$host" || echo "forge")
-if [[ $dry == 0 ]]; then
-  echo "Copying $short to $say_target, release $name"
+if [[ $dry == 1 ]]; then
+  echo "Would copy magoris/ of $short from $src to $say_target, release $name"
+else
+  echo "Copying magoris/ of $short to $say_target, release $name"
   if [[ $target == server ]]; then
-    git -C "$src" archive --format=tar "$commit" | ssh -o BatchMode=yes "$host" "
+    git -C "$src" archive --format=tar "$commit:magoris" | ssh -o BatchMode=yes "$host" "
       set -e
       mkdir -p /srv/magoris/releases && mkdir /srv/magoris/releases/$name
       tar -x -C /srv/magoris/releases/$name && chown -R magoris:magoris /srv/magoris/releases/$name"
   else
     mkdir -p "$HOME/.local/share/magoris/releases" && mkdir "$HOME/.local/share/magoris/releases/$name"
-    git -C "$src" archive --format=tar "$commit" | tar -x -C "$HOME/.local/share/magoris/releases/$name"
+    git -C "$src" archive --format=tar "$commit:magoris" | tar -x -C "$HOME/.local/share/magoris/releases/$name"
   fi
 fi
 

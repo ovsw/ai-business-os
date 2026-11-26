@@ -1,18 +1,23 @@
 # What Magoris changed from Tuff
 
 Magoris starts from [Tuff](https://github.com/usetuff/tuff) 1.1.0, commit `4153110`.
-This file lists every change of ours on top of it. It is the list to work through
-when a new Tuff release is taken in.
+This file lists every change of ours on top of it.
+
+Since 2026-11-26 Magoris lives in the folder `magoris/` of
+[ovsw/ai-business-os](https://github.com/ovsw/ai-business-os). Before that it had
+a repo of its own, ovsw/magoris. The commits in the table below are commits of that
+old repo; they came along with the code and are in this repo's history. The issues
+in the table are that old repo's issues, written `ovsw/magoris#N`.
 
 ## Changes of ours
 
-| Change | Issue | Commits | At an upstream update |
+| Change | Issue | Commits | How it sits on Tuff's code |
 |---|---|---|---|
-| Tuff's workflows that close pull requests and publish Tuff's releases are removed | #1 | `88a19e5` | Keep both removed. |
-| The name, the icons, and what the app says about itself are Magoris's. Tuff's issue templates, contributing guide, security policy, code of conduct and one support address are removed | #2 | `9f8859c`, `2ca8b2e` | The widest change (166 files). Expect conflicts wherever Tuff touched its own name or icons. New text of Tuff's that says "Tuff" to a person gets the same rename. |
-| The agent hand-over limit is a server setting: `AGENT_CHAIN_MOST` (default 3) and `AGENT_HANDOFFS_PER_HOUR` (default 60). Our servers run with `AGENT_CHAIN_MOST=20` | #3 | `a26059e` | Keep. If Tuff makes the limit a setting itself, take theirs and drop ours. |
-| A typed `@Name` or `@id` is stored as a mention, in what agents write through the agent tools and in what people save over HTTP | #4 | `a26059e`, `fa48072` | Keep. Conflicts are likely in the save paths under `server/src/http` and in `server/src/mcp/tools.ts`; the matching itself is in `server/src/naming.ts`, a file of ours. |
-| CI also runs on pull requests: the `check` job only, and not for Markdown alone. Tuff runs it on pushes to main only | #7 | this row's pull request | Keep our `on:` block and the two `if:` lines in `.github/workflows/ci.yml`; take Tuff's changes to the jobs themselves. |
+| Tuff's workflows that close pull requests and publish Tuff's releases are removed | ovsw/magoris#1 | `88a19e5` | Keep both removed. |
+| The name, the icons, and what the app says about itself are Magoris's. Tuff's issue templates, contributing guide, security policy, code of conduct and one support address are removed | ovsw/magoris#2 | `9f8859c`, `2ca8b2e` | The widest change (166 files). Code taken from Tuff that touches its own name or icons needs the same rename. New text of Tuff's that says "Tuff" to a person gets the same rename. |
+| The agent hand-over limit is a server setting: `AGENT_CHAIN_MOST` (default 3) and `AGENT_HANDOFFS_PER_HOUR` (default 60). Our servers run with `AGENT_CHAIN_MOST=20` | ovsw/magoris#3 | `a26059e` | Keep. If Tuff makes the limit a setting itself, we may take their way and drop ours. |
+| A typed `@Name` or `@id` is stored as a mention, in what agents write through the agent tools and in what people save over HTTP | ovsw/magoris#4 | `a26059e`, `fa48072` | Keep. It touches the save paths under `server/src/http` and `server/src/mcp/tools.ts`; the matching itself is in `server/src/naming.ts`, a file of ours. |
+| CI runs from this repo's root workflow, `.github/workflows/magoris-ci.yml`: the `check` job only, on pull requests and pushes to main that change something under `magoris/`, and not for Markdown alone. Tuff's two Docker jobs are dropped, since we do not use the Docker install. Tuff runs all three on pushes to main only | ovsw/magoris#7, ovsw/ai-business-os#102 | `3764f59`, and the pull request of ovsw/ai-business-os#102 | Ours now. Tuff's `.github/` folder is not kept. |
 
 ## Left as Tuff's on purpose
 
@@ -22,17 +27,17 @@ when a new Tuff release is taken in.
 - Inner names nobody sees: cookies, key labels, the update check.
 - The licence, AGPL-3.0-only, and Tuff's copyright notices. These must stay.
 
-## Taking in a new Tuff release
+## Tuff's later releases
 
-1. `git fetch upstream` and merge the release tag into a branch off `main`.
-2. Go down the table above: for each row, check the change is still there and still needed.
-3. Look for new places that show the name Tuff to a person, and rename them.
-4. Run `pnpm typecheck`, `pnpm lint` and the server tests.
-5. Try it on the trial copy before the server.
-6. Change "starts from" at the top of this file only if the fork is restarted; otherwise add a line here saying which Tuff release was merged and when.
+Tuff is where Magoris started, not a source we merge from. When a Tuff release
+adds a feature or a fix, we decide whether we want it. If we do, we read how Tuff
+did it and write our own, with an issue and a pull request like any other change.
+
+The Tuff releases we have looked at, and what we took or skipped from each, will
+be listed here (ovsw/ai-business-os#103).
 
 ## How changes are made here
 
-- Every change to the code gets an issue in this repository, a branch and a pull request that closes the issue.
-- A change that makes Magoris differ from Tuff in a new way adds a row to the table above, in the same pull request.
-- Issues about our servers, the hook relay and the agents belong in `ovsw/ai-business-os`, not here.
+- Every change to Magoris gets an issue in [ovsw/ai-business-os](https://github.com/ovsw/ai-business-os), a branch and a pull request that closes the issue.
+- The table above is the record up to the move into this repo. Later changes are this repo's history under `magoris/`.
+- Magoris stays under AGPL-3.0-only, and Tuff's copyright notices stay in place.

@@ -7,6 +7,10 @@ Tuff 1.1.0. It is a separate project: it is not Tuff, and it is not made or
 supported by Tuff's authors. The name Tuff and its logo belong to them and are
 not used here.
 
+Magoris lives in the folder `magoris/` of
+[ovsw/ai-business-os](https://github.com/ovsw/ai-business-os). Changes to it are
+issues and pull requests there.
+
 ## License
 
 Magoris is licensed under [AGPL-3.0-only](LICENSE), as Tuff is. Tuff's copyright
@@ -21,12 +25,15 @@ the source of the version they use.
 - How many agents in a row may hand work on is a server setting.
 - A typed `@Name` becomes a mention without being picked from the list.
 
-The full list, with the reason for each change and what to do with it when a new
-Tuff release is taken in, is in [FORK.md](FORK.md).
+The full list, with the reason for each change and how each sits on Tuff's code,
+is in [FORK.md](FORK.md). Tuff is where Magoris started, not a source we merge
+from; FORK.md also says how a change from a later Tuff release is taken.
 
 `CHANGELOG.md` is Tuff's own, up to 1.1.0.
 
 ## Running it
+
+Every command here runs in the `magoris/` folder.
 
 ```bash
 pnpm install
@@ -38,7 +45,7 @@ pnpm test        # the server's tests need a Postgres database
 ### Developing on your own machine
 
 The code runs against a database of its own, never the one an installed
-Magoris uses. Its settings live in `.env.dev` at the root of the checkout,
+Magoris uses. Its settings live in `.env.dev` in the `magoris/` folder,
 which is not committed:
 
 ```bash
@@ -77,3 +84,6 @@ named there. The worker is only needed for mail, webhooks and the digest.
 files are still Tuff's, unchanged: they describe Tuff's Docker install and
 Tuff's published images, and have not been adapted to Magoris yet.
 `docs/api.md` and `docs/architecture.md` describe the code.
+
+`deploy/` holds our own deploy script, which puts a commit on the server or on
+the copy on forge: see [deploy/README.md](deploy/README.md).
