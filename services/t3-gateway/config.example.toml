@@ -1,8 +1,0 @@
-# ~/.config/ovs/t3-gateway.toml: one table per agent. Its token is T3_GATEWAY_TOKEN_<NAME> in secrets.env
-# (./new-token.sh example-pm makes it).
-
-[agents.example-pm]
-# Full paths of the T3 Code projects this agent may start workers in.
-projects = ["/work/dev/example/site"]
-# Workers at work at once (default 3).
-max_running = 3
