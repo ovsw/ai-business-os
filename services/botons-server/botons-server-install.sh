@@ -1,9 +1,13 @@
 #!/bin/sh
 # Install or update Botons (npm package getbotons) on the Magoris server (Debian 13), run as root there.
 #
-#   botons-server-install.sh <botons version> [<claude code version>]
+#   botons-server-install.sh [--dry-run]
 #
-# Idempotent: the first run sets everything up, later runs move to the given versions.
+# The versions (Botons, Claude Code, Node) come from versions.env at the root of the repo, copied
+# from main together with this folder (README: Install or update). --dry-run prints them beside what
+# is installed now, and changes nothing.
+#
+# Idempotent: the first run sets everything up, later runs move to the pinned versions.
 # What goes where:
 #   /srv/botons/node                   Node 24 (Botons needs >= 24; the server's own Node is 22)
 #   /srv/botons/releases/<version>     the package from npm, root-owned; /srv/botons/current -> it
@@ -18,15 +22,34 @@ set -eu
 # The service user must be able to read and run what root puts in /srv/botons, whatever root's umask is.
 umask 022
 
-VERSION="${1:?usage: botons-server-install.sh <botons version> [<claude code version>]}"
-CLAUDE_VERSION="${2:-2.1.331}"
-NODE_VERSION="${NODE_VERSION:-v24.22.3}"
+case "${1:-}" in
+  "") DRY=0 ;;
+  --dry-run) DRY=1 ;;
+  *) echo "usage: botons-server-install.sh [--dry-run]" >&2; exit 2 ;;
+esac
+HERE=$(cd "$(dirname "$0")" && pwd)
+VERSIONS="$HERE/../../versions.env"
+pin() {
+  v=$(sed -n "s/^$1=//p" "$VERSIONS" 2>/dev/null | tail -n 1)
+  [ -n "$v" ] || { echo "no $1 in $VERSIONS (copy it from main with this folder: README, Install or update)" >&2; exit 1; }
+  printf '%s' "$v"
+}
+VERSION=$(pin BOTONS_VERSION)
+CLAUDE_VERSION=$(pin CLAUDE_CODE_VERSION)
+NODE_VERSION=$(pin NODE_VERSION)
 ROOT=/srv/botons
 USER_NAME=botons
 HOME_DIR=/var/lib/botons
 DATA="$HOME_DIR/.botons"
-HERE=$(cd "$(dirname "$0")" && pwd)
 NPM="$ROOT/node/bin/npm"
+
+if [ "$DRY" = 1 ]; then
+  echo "dry run: nothing is changed"
+  echo "  botons: pinned $VERSION, running $(basename "$(readlink -f "$ROOT/current" || echo none)") ($(systemctl is-active botons || true))"
+  echo "  claude: pinned $CLAUDE_VERSION, installed $("$ROOT/claude/bin/claude" --version 2>/dev/null | cut -d' ' -f1)"
+  echo "  node:   pinned $NODE_VERSION, installed $("$ROOT/node/bin/node" --version 2>/dev/null || echo none)"
+  exit 0
+fi
 
 # bubblewrap and socat: Claude Code's sandbox for the agents' own commands (Botons checks for both).
 for pkg in bubblewrap socat; do

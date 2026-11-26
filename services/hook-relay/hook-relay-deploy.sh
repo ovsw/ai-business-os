@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Deploy the hook relay to the Magoris server, from a checkout on forge:
 #
-#   services/hook-relay/hook-relay-deploy.sh <commit>
+#   services/hook-relay/hook-relay-deploy.sh [<commit>] [--dry-run]
+#
+# <commit> must be a commit of main on GitHub (default: main as it is there now); the script
+# fetches origin first. --dry-run says what would happen, reads the server, and changes nothing.
 #
 # Copies services/hook-relay at <commit> to the server (git archive over ssh: the repo is private,
 # the server never clones it), makes /srv/hook-relay/releases/<time>-<commit> with its own venv
-# (uv, pinned below, from uv.lock, on a pinned CPython), installs the unit and the Claude wrapper,
-# switches /srv/hook-relay/current, restarts and checks /health. When the check fails it switches
-# back to the release that ran before and restarts that one.
+# (uv from uv.lock, on CPython; both versions from versions.env at <commit>), installs the unit and
+# the Claude wrapper, switches /srv/hook-relay/current, restarts and checks /health. When the check
+# fails it switches back to the release that ran before and restarts that one.
 #
 # Made once by hand, never overwritten here (the script stops before switching if one is missing):
 #   /etc/hook-relay/secrets.env           0600 root      the relay's keys (README, "On the server")
@@ -15,19 +18,48 @@
 #   /etc/hook-relay/tuff-claude-mcp.json  0400 hook-relay Claude's Magoris connector
 # /etc/hook-relay/hook-relay.toml is installed from server/hook-relay.toml only when there is none.
 #
-# Go back by hand: ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay
+# Go back to a release still on the server, by hand (ls /srv/hook-relay/releases for the names):
+#   ssh root@159.195.35.169 'ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay'
 set -euo pipefail
 
-COMMIT="${1:?usage: hook-relay-deploy.sh <commit>}"
+COMMIT=main DRY=0
+for arg in "$@"; do
+  case $arg in
+    --dry-run) DRY=1 ;;
+    -*) echo "usage: hook-relay-deploy.sh [<commit>] [--dry-run]" >&2; exit 2 ;;
+    *) COMMIT=$arg ;;
+  esac
+done
 SERVER="${SERVER:-root@159.195.35.169}"
-UV_VERSION=0.13.4
-UV_SHA256=28d4385f9f9d1d1c7654d85b3855e0e2615b2f6cc13136a2edff858bbdc16ff1  # uv-x86_64-unknown-linux-musl.tar.gz
-PYTHON_VERSION=3.13.16
 
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
-sha=$(git -C "$repo" rev-parse --verify "$COMMIT^{commit}")
+git -C "$repo" fetch --quiet origin
+[[ $COMMIT == main ]] && COMMIT=origin/main
+sha=$(git -C "$repo" rev-parse --verify --quiet "$COMMIT^{commit}") ||
+  { echo "hook relay: no commit '$COMMIT' here or on GitHub" >&2; exit 1; }
+git -C "$repo" merge-base --is-ancestor "$sha" origin/main ||
+  { echo "hook relay: ${sha:0:7} is not a commit of main on GitHub; deploys take commits of main only" >&2; exit 1; }
+pin() {
+  local v
+  v=$(git -C "$repo" show "$sha:versions.env" 2>/dev/null | sed -n "s/^$1=//p" | tail -n 1)
+  [[ -n $v ]] || { echo "hook relay: ${sha:0:7} has no $1 in versions.env (older than that file?); go back by hand instead, see the top of this script" >&2; exit 1; }
+  printf '%s' "$v"
+}
+UV_VERSION=$(pin UV_VERSION)
+UV_SHA256=$(pin UV_SHA256)
+PYTHON_VERSION=$(pin PYTHON_VERSION)
 release="$(date -u +%Y%m%d-%H%M%S)-${sha:0:7}"
+
+if [[ $DRY == 1 ]]; then
+  echo "hook relay: dry run, nothing is changed"
+  echo "  would deploy ${sha:0:7} to $SERVER as release $release, with uv $UV_VERSION and Python $PYTHON_VERSION"
+  # shellcheck disable=SC2016 # expanded on the server
+  ssh -o BatchMode=yes "$SERVER" '
+    echo "  running now: $(basename "$(readlink -f /srv/hook-relay/current)") ($(systemctl is-active hook-relay)), $(sed -n "s/^uv = /uv /p; s/^version_info = /Python /p" /srv/hook-relay/current/.venv/pyvenv.cfg | paste -sd " ")"
+    for f in secrets.env claude-oauth-token tuff-claude-mcp.json; do [ -s "/etc/hook-relay/$f" ] || echo "  missing: /etc/hook-relay/$f (the deploy would stop before switching)"; done'
+  exit 0
+fi
 echo "hook relay: deploying ${sha:0:7} to $SERVER as release $release"
 
 git -C "$repo" archive --format=tar "$sha" services/hook-relay \
