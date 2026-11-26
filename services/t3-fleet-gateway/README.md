@@ -16,43 +16,51 @@ to the server (#85, second half). Until then both run side by side; nothing of t
 
 | Path on the server | What |
 | --- | --- |
-| `/srv/t3-fleet-gateway/app` | the gateway's git checkout, detached at the pinned commit, owned by root |
+| `/srv/t3-fleet-gateway/current` | → `/srv/t3-fleet-gateway/releases/<time>-<commit>`: the gateway's code at the pinned commit with its dependencies, root-owned, with this folder at that commit in `ai-business-os/` and `release.env` (both commits) |
+| `/srv/t3-fleet-gateway/mirror.git` | a mirror of the gateway's repo, where the releases come from |
 | `/srv/t3-fleet-gateway/node` | Node, the version in `versions.env` (the gateway refuses Node 22, which the rest of the server uses) |
-| `/etc/t3-fleet-gateway/config.json` | settings, mode 600; a copy without anything secret is `config.json` here |
+| `/etc/t3-fleet-gateway/config.json` | settings: a link to `/srv/t3-fleet-gateway/current/ai-business-os/config.json`, so always `config.json` here at the deployed commit (nothing secret in it) |
 | `/var/lib/t3-fleet-gateway/data` | `gateway.db` (clients, token hashes, jobs, **forge's T3 credential in plain text**) and `gateway.key`; mode 700/600 |
-| `/var/lib/t3-fleet-gateway/backups/<time>` | data copies the install script makes before each update |
+| `/var/lib/t3-fleet-gateway/backups/<time>` | data copies the deploy makes before each switch, the newest ten kept |
 | `/usr/local/bin/t3-fleet-gateway` | operator CLI (`t3-fleet-gateway doctor`, `hosts status`, `clients list`, …), run as root |
 
 Pinned in `versions.env` at the root of this repo (`FLEET_GATEWAY_COMMIT`), with its Node (`NODE_VERSION`).
 
-Files here: `t3-fleet-gateway-install.sh` (install and update), `t3-fleet-gateway.service` (the unit),
+Files here: `t3-fleet-gateway-deploy.sh` (deploy), `t3-fleet-gateway.service` (the unit),
 `t3-fleet-gateway` (the CLI wrapper), `config.json` (the live settings), `fleet-gateway-token-rotate.sh`
 (renew a bot token, run on forge), `t3-pairing-only.sh` (SSH forced command for the MacBook).
 
-## Install or update
+## Deploy
 
-Changing the commit or Node is a pull request on `versions.env`. Once it is merged, from a checkout on
-forge, copy this folder and that file as they are on main to the server and run the script there:
+From a checkout on forge, a commit of `main` as it is on GitHub (default: `main` now):
 
 ```sh
-git fetch origin main
-ssh root@159.195.35.169 'rm -rf /root/t3-fleet-gateway-deploy && mkdir /root/t3-fleet-gateway-deploy'
-git archive origin/main versions.env services/t3-fleet-gateway | ssh root@159.195.35.169 'tar -x -C /root/t3-fleet-gateway-deploy'
-ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/services/t3-fleet-gateway/t3-fleet-gateway-install.sh --dry-run
-ssh root@159.195.35.169 /root/t3-fleet-gateway-deploy/services/t3-fleet-gateway/t3-fleet-gateway-install.sh
+services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh --dry-run
+services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh
 ```
 
-`--dry-run` prints the pinned commit and Node beside the installed ones and changes nothing. The install
-checks out the pinned commit and runs `npm ci --omit=dev --ignore-scripts` in `/srv/t3-fleet-gateway/app.new`
-while the service keeps running (a failed download leaves it as it was); then it stops the service, backs
-up the data, swaps the code in (the previous code stays in `app.old`), runs `t3-fleet-gateway doctor`
-(which applies any database migration), starts the service again and, once it answers, runs `doctor`
-again and shows its result.
-Read the [changelog](https://github.com/boundsj/t3-fleet-gateway/blob/main/CHANGELOG.md) between the pinned
-commit and the new one first, then change the pin in `versions.env` in a PR. Roll back: put the old commit
-back in `versions.env` (a PR) and run the install again. If the new one migrated the database, then
-also `systemctl stop t3-fleet-gateway`, copy the backup's `gateway.*` files back into the data folder,
-`systemctl start t3-fleet-gateway` and check with `t3-fleet-gateway doctor`.
+`--dry-run` shows what runs now beside what would be deployed, and whether the settings are the repo's, and
+changes nothing. Changing the gateway's commit or Node is a pull request on `versions.env`; changing the
+settings, the unit or the CLI wrapper is a pull request on this folder; then a deploy. Read the
+[changelog](https://github.com/boundsj/t3-fleet-gateway/blob/main/CHANGELOG.md) between the pinned commit and
+the new one before changing the pin.
+
+A deploy makes a new release folder (the gateway's code from the mirror, `npm ci --omit=dev
+--ignore-scripts`, this folder in `ai-business-os/`) while the service keeps running, and Node (checked against
+nodejs.org's SHA-256) when `versions.env` names another version. Then it stops the service, copies the data to
+`backups/<time>`, installs the unit and the CLI wrapper, switches `current`, starts the service (which applies
+any database migration) and waits up to 30 seconds for it to answer from the new release. If it does not, the
+data copy is put back, `current` goes back to the release that ran before and that one starts again. Once it
+answers, `t3-fleet-gateway doctor` runs and its result is shown. The newest five releases are kept.
+
+Going back: every deploy ends with the line that goes back to the release before it, by hand
+(`ln -sfn <release> /srv/t3-fleet-gateway/current && systemctl restart t3-fleet-gateway`; the settings come
+back with it), and the line that also puts back the data copy, for when the newer gateway migrated the
+database (what changed since is lost).
+
+The first deploy moves the old layout over, once: the code in `/srv/t3-fleet-gateway/app` becomes the release
+`<time>-app`, with the settings file it ran with, and `/etc/t3-fleet-gateway/config.json` becomes the link. The
+data is not moved.
 
 The gateway's SSH key (for the pairing command on machines reached over ssh) is the service user's
 `/var/lib/t3-fleet-gateway/.ssh/id_ed25519`, without a passphrase (the pairing command runs with
@@ -61,7 +69,7 @@ already exists; on a new server, make one as root with
 `runuser -u t3-fleet-gateway -- ssh-keygen -t ed25519 -N "" -C t3-fleet-gateway@magoris -f /var/lib/t3-fleet-gateway/.ssh/id_ed25519`.
 forge does not need it (Tailscale SSH lets the server in).
 
-The first install also needed, once: the config, the forge host key for the service user
+The first install also needed, once: the forge host key for the service user
 (`ssh-keygen -F forge.skate-themis.ts.net -f /root/.ssh/known_hosts` into
 `/var/lib/t3-fleet-gateway/.ssh/known_hosts`), `tailscale serve --bg --https=8443 http://127.0.0.1:3790`
 on the server and `tailscale serve --bg --https=3774 http://127.0.0.1:3773` on forge.
@@ -73,11 +81,10 @@ Logs: `journalctl -u t3-fleet-gateway`.
 
 A machine needs T3 Code running, Claude Code signed in, Tailscale, an HTTPS address for T3 on the
 tailnet, and a way for the gateway to run `t3 auth pairing create` there. Then: add it under `hosts` in
-`/etc/t3-fleet-gateway/config.json` (and `config.json` here), give projects on it an alias under
-`projects`, and on the server:
+`config.json` here, give projects on it an alias under `projects`, merge that, deploy
+(`services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh`), and on the server:
 
 ```sh
-systemctl restart t3-fleet-gateway
 t3-fleet-gateway hosts enroll <host id>
 t3-fleet-gateway doctor
 ```

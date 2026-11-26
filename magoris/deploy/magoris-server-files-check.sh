@@ -9,7 +9,8 @@
 #
 # It checks:
 #   - every unit file of ours in /etc/systemd/system, and the Caddy config;
-#   - the settings and wrapper files that the install scripts copy from this repo.
+#   - the settings and wrapper files that the deploy scripts put there from this repo (a settings file
+#     is a link into the running release; the check reads what it points at).
 # It also lists any other file in /etc/systemd/system, which has no source here (a new unit to bring in),
 # and the release.conf drop-ins, which magoris-deploy.sh writes on each deploy (not compared).
 #

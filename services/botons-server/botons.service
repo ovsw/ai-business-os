@@ -1,5 +1,5 @@
-# Botons (npm package getbotons) on the Magoris server: the PM agents. Installed by
-# botons-server-install.sh into /etc/systemd/system. API and page on 127.0.0.1:7777 only; the tailnet
+# Botons (npm package getbotons) on the Magoris server: the PM agents. Installed into
+# /etc/systemd/system by botons-deploy.sh on every deploy. API and page on 127.0.0.1:7777 only; the tailnet
 # reaches them through `tailscale serve` at https://magoris.skate-themis.ts.net:4443. Every API call needs
 # a paired device's token (Botons trusts no address, loopback included).
 [Unit]

@@ -34,7 +34,7 @@ It prints `same` or `different` for every unit file of ours, the Caddy config an
 | pnpm for Magoris | 9.15.4, through corepack | `packageManager` in `magoris/package.json` |
 | Tailscale | 1.104.7 | Tailscale's apt repository |
 | Magoris and the hook relay | a commit of `main` | the deploy scripts take commits of `main` only |
-| Botons, Claude Code, Node for Botons and the fleet gateway, the fleet gateway's commit, uv and Python for the relay | see [`versions.env`](../../versions.env) | `versions.env`, read by the install and deploy scripts |
+| Botons, Claude Code, Node for Botons and the fleet gateway, the fleet gateway's commit, uv and Python for the relay | see [`versions.env`](../../versions.env) | `versions.env`, read by the deploy scripts |
 
 Debian, NodeSource and Tailscale packages install at their newest version; the rows for them are what ran. To see pinned beside live for our four pieces: `services/server-versions.sh`.
 
@@ -44,7 +44,7 @@ Debian, NodeSource and Tailscale packages install at their newest version; the r
 - forge, with a checkout of this repo, the nightly backup in `~/backups/magoris/<date>/` and `~/.config/ovs/secrets.env`.
 - Ovi, for three sign-ins: Tailscale, the `magoris.com` zone at Cloudflare, and a Botons pairing approval in the browser.
 
-The commands below, and in the READMEs they link, use the current address `root@159.195.35.169`. For a server at another address, write its address wherever that one appears, and put it in front of the scripts that default to it: `MAGORIS_HOST=root@<address>` for `magoris-deploy.sh` and `magoris-server-files-check.sh`, `SERVER=root@<address>` for `hook-relay-deploy.sh`, and an `Environment=MAGORIS_BACKUP_HOST=root@<address>` line in forge's `services/magoris/magoris-backup.service`.
+The commands below, and in the READMEs they link, use the current address `root@159.195.35.169`. For a server at another address, write its address wherever that one appears, and put it in front of the scripts that default to it: `MAGORIS_HOST=root@<address>` for `magoris-deploy.sh` and `magoris-server-files-check.sh`, `SERVER=root@<address>` for `hook-relay-deploy.sh`, `botons-deploy.sh` and `t3-fleet-gateway-deploy.sh`, and an `Environment=MAGORIS_BACKUP_HOST=root@<address>` line in forge's `services/magoris/magoris-backup.service`.
 
 Every command runs on forge from the repo's folder, unless it starts with `ssh`, or the step says "on the server".
 
@@ -147,7 +147,11 @@ The deploy builds the release, writes the `release.conf` drop-ins, starts both s
 
 ## 8. Botons
 
-Install it as in [Install or update](../../services/botons-server/README.md#install-or-update), the three commands there. On a new server it stops with `not started; missing: /etc/botons/claude-oauth-token ... botons.db`.
+The first deploy, from forge, installs Botons, puts the release in place and stops with `not started; missing: /etc/botons/claude-oauth-token ... botons.db`:
+
+```sh
+services/botons-server/botons-deploy.sh
+```
 
 The server's Claude token, from forge:
 
@@ -155,17 +159,16 @@ The server's Claude token, from forge:
 grep '^CLAUDE_CODE_OAUTH_TOKEN_SERVER=' ~/.config/ovs/secrets.env | cut -d= -f2- | tr -d '"\n' | ssh root@159.195.35.169 'umask 077; cat > /etc/botons/claude-oauth-token && chown botons:botons /etc/botons/claude-oauth-token && chmod 400 /etc/botons/claude-oauth-token'
 ```
 
-The agents and their workspaces come from the backup: the two commands in [Backup and restore](../../services/botons-server/README.md#backup-and-restore). They end by starting Botons. Then run the install command once more (`ssh root@159.195.35.169 /root/botons-deploy/botons-server-install.sh 0.1.1 2.1.331`): this time it enables `botons` and `botons-backup.timer`.
+The agents and their workspaces come from the backup: the two commands in [Backup and restore](../../services/botons-server/README.md#backup-and-restore). They end by starting Botons. Then deploy once more (`services/botons-server/botons-deploy.sh`): this time it enables `botons` and `botons-backup.timer` and checks that Botons answers.
 
 The paired devices are in the backup, so the hook relay's key still works. A browser at the new address pairs again ([Who can reach it](../../services/botons-server/README.md#who-can-reach-it)).
 
 ## 9. Fleet gateway
 
-Install it as in [Install or update](../../services/t3-fleet-gateway/README.md#install-or-update), with the pinned commit. Then its settings and its ssh key, from forge:
+Deploy it ([Deploy](../../services/t3-fleet-gateway/README.md#deploy)); its settings come with the release. Then its ssh key, from forge:
 
 ```sh
-scp services/t3-fleet-gateway/config.json root@159.195.35.169:/etc/t3-fleet-gateway/config.json
-ssh root@159.195.35.169 'chown t3-fleet-gateway:t3-fleet-gateway /etc/t3-fleet-gateway/config.json && chmod 600 /etc/t3-fleet-gateway/config.json'
+services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh
 ssh root@159.195.35.169 'runuser -u t3-fleet-gateway -- ssh-keygen -t ed25519 -N "" -C t3-fleet-gateway@magoris -f /var/lib/t3-fleet-gateway/.ssh/id_ed25519'
 ssh root@159.195.35.169 'ssh-keyscan -t ed25519 forge.skate-themis.ts.net >> /var/lib/t3-fleet-gateway/.ssh/known_hosts && chown t3-fleet-gateway:t3-fleet-gateway /var/lib/t3-fleet-gateway/.ssh/known_hosts && systemctl restart t3-fleet-gateway'
 ```
