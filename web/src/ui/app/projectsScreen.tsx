@@ -182,6 +182,7 @@ export function projectsScreen({
             list={beneath.view === 'projects' ? (beneath.list ?? look.list ?? null) : null}
             who={beneath.view === 'projects' ? (beneath.who ?? 'all') : 'all'}
             labels={beneath.view === 'projects' ? (beneath.labels ?? '') : ''}
+            blockers={beneath.view === 'projects' && beneath.blockers === '1'}
             /* Files' place; `''` while the address names a thing inside
                  the tool instead, so nothing settles a kind over it. */
             kind={beneath.view === 'projects' ? (beneath.kind ?? (beneath.at || beneath.objectId ? '' : null)) : null}
@@ -199,7 +200,7 @@ export function projectsScreen({
               const mode = to.mode ?? onProject?.mode
               /* The rest of how the list is being looked at, carried
                    through unless this navigation says otherwise. */
-              const look = { group: 'group', sort: 'sort', dir: 'dir', who: 'who', labels: 'labels' } as const
+              const look = { group: 'group', sort: 'sort', dir: 'dir', who: 'who', labels: 'labels', blockers: 'blockers' } as const
               const kept: Record<string, string> = {}
               for (const key of Object.values(look)) {
                 const said = (to as Record<string, string | undefined>)[key] ?? onProject?.[key]

@@ -3995,6 +3995,8 @@ data class TaskInProject (
     @SerialName("author_id")
     val authorID: String? = null,
 
+    val blocking: Boolean? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 

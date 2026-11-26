@@ -52,8 +52,8 @@ export function Blockers({
   keyOf: (projectId: string) => string | null
   /** What the screen now holds. */
   onChange: (next: Related[]) => void
-  /** The server took it. */
-  onSettled?: () => void
+  /** The server took it — a removal, with the blocker it took away. */
+  onSettled?: (removed?: string) => void
   /** Opened from outside — a button the screen sets beside Add a sub-task. */
   adding?: boolean | undefined
   onAdding?: (to: boolean) => void
@@ -148,7 +148,7 @@ export function Blockers({
     onChange(before.filter((x) => x.id !== b.id))
     try {
       await api(`/tasks/${taskId}/blocked-by/${b.id}`, { method: 'DELETE' })
-      onSettled?.()
+      onSettled?.(b.id)
     } catch {
       onChange(before)
     }

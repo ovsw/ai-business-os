@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login, shownAs } from './helpers.js'
+import { login, shownAs, viewAnswers } from './helpers.js'
 
 /**
  * Blocked by.
@@ -146,6 +146,57 @@ test('a blocker added on the task screen marks the row and the card, and finishi
   await expect(note).toHaveCount(1, { timeout: 20_000 })
   if (SHOTS) await them.locator('[data-notes-panel]').screenshot({ path: `${SHOTS}/blocked-by-note.png` })
   await them.context().close()
+})
+
+test('Only blockers narrows the list and the board to what other tasks wait on, and says so in the address', async ({ page }) => {
+  test.setTimeout(60_000)
+  await login(page)
+  await page.goto('/')
+  const made = await page.evaluate(async (n) => {
+    const s = JSON.parse(localStorage.getItem('session') ?? 'null') as { access_token: string }
+    const ask = (path: string, body?: unknown) =>
+      fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { authorization: `Bearer ${s.access_token}`, 'x-api-version': '1', 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }).then((r) => r.json())
+    /* A project of its own in the studio this test signed in to. */
+    const me = await ask('/api/me')
+    const project = await ask('/api/projects', { name: `Blockers ${n}` })
+    const read = await ask(`/api/projects/${project.id}`)
+    const launch = await ask(`/api/projects/${project.id}/tasks`, { title: 'Launch the site' })
+    const domain = await ask(`/api/projects/${project.id}/tasks`, { title: 'Transfer the domain' })
+    await ask(`/api/projects/${project.id}/tasks`, { title: 'Write the about page' })
+    await ask(`/api/tasks/${launch.id}/blocked-by`, { task_id: domain.id })
+    /* A part of the blocker that blocks nothing itself. */
+    await ask(`/api/tasks/${domain.id}/steps`, { title: 'Unlock it at the registrar' })
+    return { slug: me.workspace.slug as string, projectSlug: read.slug as string }
+  }, Date.now())
+
+  await page.goto(`/${made.slug}/${made.projectSlug}/tasks`)
+  await shownAs(page, 'list')
+  const rows = page.locator('[data-task]')
+  // Three tasks and the blocker's part.
+  await expect(rows).toHaveCount(4, { timeout: 20_000 })
+  await viewAnswers(page, true)
+  await page.getByTestId('view-blockers').click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Transfer the domain')
+  // Its part is not a blocker, so it is not under it here.
+  await expect(page.getByText('Unlock it at the registrar')).toHaveCount(0)
+  await expect(page).toHaveURL(/[?&]blockers=1/)
+
+  // The board, from the same answer.
+  await shownAs(page, 'board')
+  const cards = page.locator('[data-card]')
+  await expect(cards).toHaveCount(1, { timeout: 20_000 })
+  await expect(cards.first()).toContainText('Transfer the domain')
+
+  // Off again, everything back.
+  await viewAnswers(page, true)
+  await page.getByTestId('view-blockers').click()
+  await expect(cards).toHaveCount(3)
+  await expect(page).not.toHaveURL(/blockers=/)
 })
 
 test('a blocker is made new from the waiting task’s screen, in the task window', async ({ page }) => {

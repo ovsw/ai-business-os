@@ -239,7 +239,14 @@ const listColumns = (tx: Tx) => tx`
                        join task b on b.id = tb.blocker_id
                        join project bp on bp.id = b.project_id
                        where tb.task_id = t.id and b.deleted_at is null and b.completed_at is null
-                         and bp.deleted_at is null), '[]') as waiting_on`
+                         and bp.deleted_at is null), '[]') as waiting_on,
+             /* A blocker: some task this reader can see waits on it, done
+                or not — the relation is what makes it one. */
+             exists (select 1 from task_block tb
+                     join task w on w.id = tb.task_id
+                     join project wp on wp.id = w.project_id
+                     where tb.blocker_id = t.id and w.deleted_at is null
+                       and wp.deleted_at is null) as blocking`
 
 /** A file a picture names, as this reader may open it. */
 type Readable = { id: string; key: string; pixel_width: number | null; pixel_height: number | null }

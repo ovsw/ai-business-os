@@ -31,6 +31,7 @@ export function boardView({
   onNavigate,
   meId,
   labels,
+  blockers,
   view,
   wide,
   panel,
@@ -60,7 +61,7 @@ export function boardView({
   partsSaid,
   columnPane,
 }: Pick<TasksProps, 'canMake' | 'group' | 'sort' | 'dir' | 'who' | 'list' | 'onNavigate' | 'meId'> &
-  Required<Pick<TasksProps, 'labels'>> &
+  Required<Pick<TasksProps, 'labels' | 'blockers'>> &
   Pick<
     TaskData,
     | 'view'
@@ -708,6 +709,7 @@ export function boardView({
               dir={dir}
               who={who}
               labels={labels}
+              blockers={blockers}
               people={people}
               meId={meId}
               allLabels={allLabels}

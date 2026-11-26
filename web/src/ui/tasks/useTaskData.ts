@@ -29,8 +29,9 @@ export function useTaskData({
   onNavigate,
   meId,
   labels,
+  blockers,
 }: Pick<TasksProps, 'projectId' | 'revision' | 'openId' | 'mode' | 'group' | 'sort' | 'dir' | 'who' | 'list' | 'onNavigate' | 'meId'> &
-  Required<Pick<TasksProps, 'labels'>>) {
+  Required<Pick<TasksProps, 'labels' | 'blockers'>>) {
   /* `null` until the first answer: an empty list is a claim, and one made
      before the server has spoken is a claim that is usually false. Seeded
      from the last answer, so coming back to this tab is not a cold start —
@@ -318,7 +319,8 @@ export function useTaskData({
    */
   /* Not on a scratch board, whose own read answers the whole board and
      knows no `by=list`. */
-  const byList = !onABoard() && (view === 'board' || group === 'list') && sort === 'manual' && dir !== 'desc' && who === 'all' && !labels
+  const byList =
+    !onABoard() && (view === 'board' || group === 'list') && sort === 'manual' && dir !== 'desc' && who === 'all' && !labels && !blockers
   /** Where each list's read stands: how many it holds (parts left out),
       how many of those have been read, and where the rest is read from. */
   const [stands, setStands] = useState<Record<string, Stand>>(() => recall(`stands:${projectId}`) ?? {})
@@ -839,6 +841,10 @@ export function useTaskData({
     [who, meId],
   )
   const fitsLabels = useCallback((t: Task) => wantLabels.size === 0 || (t.labels ?? []).some((l) => wantLabels.has(l.id)), [wantLabels])
+  /* And only the blockers, when asked: what another task waits on. Its own
+     test, not folded into the labels: a part takes its parent's labels, but
+     not its parent's being a blocker. */
+  const fitsBlockers = useCallback((t: Task) => !blockers || Boolean(t.blocking), [blockers])
 
   const byColumn = useMemo(() => {
     const map = new Map<string, Task[]>(lists.map((l) => [l.id, []]))
@@ -847,7 +853,7 @@ export function useTaskData({
          the scale of a column, and four cards for one task's parts is noise
          — the card carries the count instead. */
       if (t.parent_id) continue
-      if (!fitsWho(t) || !fitsLabels(t)) continue
+      if (!fitsWho(t) || !fitsLabels(t) || !fitsBlockers(t)) continue
       if (t.list_id) map.get(t.list_id)?.push(t)
     }
     /* Each column in the order asked for. The cards were pushed in the
@@ -856,7 +862,7 @@ export function useTaskData({
        answers on one screen and not on the other it is drawn on. */
     for (const [id, rows] of map) map.set(id, inOrder(rows, sort, dir))
     return map
-  }, [tasks, lists, fitsWho, fitsLabels, sort, dir])
+  }, [tasks, lists, fitsWho, fitsLabels, fitsBlockers, sort, dir])
 
   /**
    * Where the pointer is pointing, in the board's terms.
@@ -910,6 +916,7 @@ export function useTaskData({
     setPriority,
     fitsWho,
     fitsLabels,
+    fitsBlockers,
     byColumn,
     EDGE,
   } as const

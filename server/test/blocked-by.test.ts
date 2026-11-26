@@ -296,6 +296,35 @@ test('finishing or reopening a blocker answers the tasks it blocks with what the
   assert.deepEqual(quiet.body.rewaits, [])
 })
 
+test('a row says whether it is a blocker, by the relation alone, for the Only blockers filter', async () => {
+  const s = await scene()
+  const page = await task(s.web, s.token, 'Landing page', { list_id: s.webTodo })
+  const copy = await task(s.web, s.token, 'Approve the copy', { list_id: s.webTodo })
+  const logo = await task(s.mob, s.token, 'Logo files', { list_id: s.mobTodo })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, false)
+
+  await post(`/api/tasks/${page.id}/blocked-by`, s.token, { task_id: copy.id })
+  await post(`/api/tasks/${page.id}/blocked-by`, s.token, { task_id: logo.id })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, true)
+  assert.equal((await rowOf(s.mob, s.token, logo.id)).blocking, true, 'across projects too')
+  assert.equal((await rowOf(s.web, s.token, page.id)).blocking, false, 'waiting is not blocking')
+
+  // Still one when what it blocks is done; not once that task is deleted, nor the relation gone.
+  await patch(`/api/tasks/${page.id}`, s.token, { list_id: s.webDone })
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, true)
+  await del(`/api/tasks/${page.id}/blocked-by/${copy.id}`, s.token)
+  assert.equal((await rowOf(s.web, s.token, copy.id)).blocking, false)
+  await del(`/api/tasks/${page.id}`, s.token)
+  assert.equal((await rowOf(s.mob, s.token, logo.id)).blocking, false)
+
+  // Someone who cannot see the waiting task does not see a blocker.
+  const other = await task(s.mob, s.token, 'Store listing', { list_id: s.mobTodo })
+  const shared = await task(s.web, s.token, 'Shared copy', { list_id: s.webTodo })
+  await post(`/api/tasks/${other.id}/blocked-by`, s.token, { task_id: shared.id })
+  assert.equal((await rowOf(s.web, s.token, shared.id)).blocking, true)
+  assert.equal((await rowOf(s.web, s.onlyWeb.token, shared.id)).blocking, false)
+})
+
 test('a blocker made from the waiting task’s screen is made and linked at once, never one without the other', async () => {
   const s = await scene()
   const page = await task(s.web, s.token, 'Landing page', { list_id: s.webTodo })
