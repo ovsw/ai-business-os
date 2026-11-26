@@ -63,7 +63,7 @@ It takes the newest copy (or the folder given), builds the commit named in its m
 
 ## Restore onto a server
 
-Not tried yet on a real server; the trial restore above does the same steps on forge. On a fresh server with Postgres 17 and the Magoris code at the commit in `manifest.txt`, services stopped, from forge (`<date>` is the copy's folder):
+Not tried yet on a real server; the trial restore above does the same steps on forge. A whole new server, with everything else it runs, is set up by [`magoris/deploy/SERVER.md`](../../magoris/deploy/SERVER.md), which uses these steps. On a fresh server with Postgres 17 and the Magoris code deployed from `main` (it brings an older database forward when it starts; the commit in `manifest.txt` only says what the copy was made from), services stopped, from forge (`<date>` is the copy's folder):
 
 ```sh
 cd ~/backups/magoris/<date>

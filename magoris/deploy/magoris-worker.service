@@ -1,0 +1,19 @@
+[Unit]
+Description=Magoris: the background worker (mail, webhooks, clear-out)
+After=magoris-app.service
+Wants=magoris-app.service
+
+[Service]
+User=magoris
+Group=magoris
+WorkingDirectory=/srv/magoris/app
+EnvironmentFile=/etc/magoris.env
+ExecStart=/usr/bin/node --conditions=compiled server/dist/worker.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
