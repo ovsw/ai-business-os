@@ -2,8 +2,8 @@
 
 One MCP address where agents (the STB-R PM first) start and follow T3 Code workers on any enrolled
 coding machine. It is [boundsj/t3-fleet-gateway](https://github.com/boundsj/t3-fleet-gateway) (MIT),
-run unchanged on the Magoris server. It replaces `services/t3-gateway` (forge only) once the PM moves
-to the server (#85, second half). Until then both run side by side; nothing of the old gateway changed.
+run unchanged on the Magoris server. Its callers: the STB-R PM in Botons and Claude's agent in the hook
+relay, both on the same server. It replaced the old forge-only T3 gateway, which was removed in #101.
 
 ## What runs where
 
@@ -20,7 +20,7 @@ to the server (#85, second half). Until then both run side by side; nothing of t
 | `/srv/t3-fleet-gateway/mirror.git` | a mirror of the gateway's repo, where the releases come from |
 | `/srv/t3-fleet-gateway/node` | Node, the version in `versions.env` (the gateway refuses Node 22, which the rest of the server uses) |
 | `/etc/t3-fleet-gateway/config.json` | settings: a link to `/srv/t3-fleet-gateway/current/ai-business-os/config.json`, so always `config.json` here at the deployed commit (nothing secret in it) |
-| `/var/lib/t3-fleet-gateway/data` | `gateway.db` (clients, token hashes, jobs, **forge's T3 credential in plain text**) and `gateway.key`; mode 700/600 |
+| `/var/lib/t3-fleet-gateway/data` | `gateway.db` (clients, token hashes, jobs, **forge's T3 credential in plain text**) and `gateway.key`; mode 700/600. Copied every morning to forge by the Magoris backup (`services/magoris/BACKUP.md`), so a new server starts from it ([SERVER.md](../../magoris/deploy/SERVER.md), step 9) |
 | `/var/lib/t3-fleet-gateway/backups/<time>` | data copies the deploy makes before each switch, the newest ten kept |
 | `/usr/local/bin/t3-fleet-gateway` | operator CLI (`t3-fleet-gateway doctor`, `hosts status`, `clients list`, …), run as root |
 
@@ -132,8 +132,8 @@ the bots that may use it. (The `t3 …` words must match `t3-pairing-only.sh` ex
 ## Bot tokens
 
 The PM's client is `stb-r-pm` (client id `QBmJo4Ei5IiZvoba`): Operate on forge only, projects `stb-r`
-only. Its token is `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` in forge's `~/.config/ovs/secrets.env`; it must
-also go into the server's secrets when Botons moves there (#83). **It expires 2027-02-22 11:43 UTC.**
+only. Its token is `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` in forge's `~/.config/ovs/secrets.env` and in the PM's
+`fleet` connector in Botons on the server. **It expires 2027-02-22 11:43 UTC.**
 
 Renew (on forge, a week or more before expiry; the old token keeps working 7 more days):
 
@@ -162,27 +162,22 @@ Inspect and cut off: `t3-fleet-gateway clients list`, `clients tokens <client id
 
 ## What the PM uses
 
-Today (`services/t3-gateway`, `http://127.0.0.1:8768/mcp` on forge): `start_worker(project path, title,
-message, base, branch)`, `message_worker`, `read_worker`, `list_workers`.
+Botons' `fleet` connector: `http://127.0.0.1:3790/mcp` (the gateway on the same machine), with the PM's token as
+the key (`services/botons-server/README.md`). The tools, with `Authorization: Bearer <token>`:
 
-Through the fleet gateway (`https://magoris.skate-themis.ts.net:8443/mcp`, `Authorization: Bearer <token>`):
+- `work_start {project: "stb-r", title, task, requestId}`: `requestId` is required; retry a lost call with the
+  same id and input, never a new one. Returns a `jobId` (state `queued`); the thread id and link come once it
+  launches. The branch is `fleet/<jobId>` from `main`; there is no `base` or `branch` choice.
+- `work_continue {jobId, message, requestId}`; a worker's question: `work_respond`.
+- `work_status {jobId}` (state, latest reply excerpt, PRs, `hostUnreachableSince`, `lastError`) and
+  `work_messages {jobId}` for full replies.
+- `work_list`, or `work_feed {cursor}` for every change since the saved `nextCursor`.
+- `fleet_status`: machines, whether each answers, projects, queue; `work_cancel`, `work_settle`.
 
-| Today | Fleet gateway |
-| --- | --- |
-| `start_worker {project: "/work/dev/stb/setebaidservices.org-2026", title, message}` | `work_start {project: "stb-r", title, task, requestId}`: `requestId` is new and required; retry a lost call with the same id and input, never a new one. Returns a `jobId` (state `queued`); the thread id and link come once it launches. Branch is `fleet/<jobId>` from `main`; there is no `base` or `branch` choice. |
-| `message_worker {thread, message}` | `work_continue {jobId, message, requestId}`; a worker's question: `work_respond` |
-| `read_worker {thread, messages}` | `work_status {jobId}` (state, latest reply excerpt, PRs, `hostUnreachableSince`, `lastError`) and `work_messages {jobId}` for full replies |
-| `list_workers` | `work_list`, or `work_feed {cursor}` for every change since the saved `nextCursor` |
-| — | `fleet_status`: machines, whether each answers, projects, queue; `work_cancel`, `work_settle` |
-
-The worker is an ordinary T3 thread on forge, `full-access` like today's workers, with the T3 project's
-model (Opus 5.5). It knows only its brief, so the brief still says where to report (a comment on the
-Magoris task). "idle" means its turn ended, not that it worked: read the reply.
-
-To switch the PM (second half of #85): in Botons, a service with URL
-`https://magoris.skate-themis.ts.net:8443/mcp` and `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` as the key; tick the
-PM; replace `t3` in its instructions with the tools above; tell it to keep each job's `jobId` on the task;
-then remove the old `t3` service from the PM.
+The worker is an ordinary T3 thread on forge, `full-access`, with the T3 project's model (Opus 5.5). It knows
+only its brief, so the brief says where to report (a comment on the Magoris task). "idle" means its turn ended,
+not that it worked: read the reply. How the PM hands work over is in Magoris, in the STB-R document "How agents
+work on STB-R".
 
 ## When no machine is online
 
