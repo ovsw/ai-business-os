@@ -403,3 +403,33 @@ test('a forwarded letter is seen: the new address is told whose account it now s
   assert.match(note.text, /the Magoris account Mallory/)
   assert.match(note.text, /If this wasn’t you/)
 })
+
+/* A Google sign-in made under the old address goes in the transaction that
+   makes the change (migration 151): made after it, a letter that failed —
+   or a restart while it was sent — left it on the account for good, the
+   link already spent. */
+test('a Google sign-in under the old address goes with the change, even when the letter after it fails', async () => {
+  const stamp = fresh()
+  const me = await someone(stamp, 'oldgoogle')
+  await asTableOwner()`
+    insert into auth_identity (id, actor_id, provider, subject, email)
+    values (${uuidv7()}, ${me.actor_id}, 'google', ${`oldgoogle-${stamp}`}, ${me.email})`
+  const to = `oldgoogle-new${stamp}@example.com`
+  assert.equal((await post('/api/me/email', { email: to, password: PASSWORD }, me.access_token)).status, 202)
+  const token = linkIn(to)!
+  // The note to the new address fails, after the change has committed.
+  const push = outbox.push
+  outbox.push = (...mails) => {
+    if (mails.some((m) => m.to === to && /now signs in/.test(m.subject))) throw new Error('mail down')
+    return push.apply(outbox, mails)
+  }
+  try {
+    assert.equal((await confirm(token, me.access_token)).status, 500)
+  } finally {
+    outbox.push = push
+  }
+  assert.equal(await emailOf(me.actor_id), to)
+  const [ids] = await asTableOwner()<{ n: number }[]>`
+    select count(*)::int as n from auth_identity where actor_id = ${me.actor_id} and provider = 'google'`
+  assert.equal(ids?.n, 0)
+})

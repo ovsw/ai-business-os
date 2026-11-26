@@ -424,10 +424,18 @@ export async function confirmLink(
 ): Promise<
   { kind: 'changed'; email: string; actorId: string; putOut: boolean } | { kind: 'taken' | 'gone' | 'not_this_account'; email: string }
 > {
-  const [r] = await asAuth(
-    (tx) => tx<{ said: string; actor_id: string | null; email: string | null; old: string | null; put_out: boolean }[]>`
-      select * from auth_email_confirm(${hashToken(token)}, ${session}::uuid)`,
-  )
+  const [r] = await asAuth(async (tx) => {
+    const rows = await tx<{ said: string; actor_id: string | null; email: string | null; old: string | null; put_out: boolean }[]>`
+      select * from auth_email_confirm(${hashToken(token)}, ${session}::uuid)`
+    const c = rows[0]
+    /* A Google sign-in made under the old address goes with it: the company
+       that owns that inbox owns that Google account too, and hands both to
+       whoever comes next — migration 151. In the same transaction as the
+       change: after it, a letter below that failed, or a restart while it
+       was sent, left it on the account for good, the link already spent. */
+    if (c?.said === 'changed' && c.actor_id && c.old) await tx`select auth_identity_forget(${c.actor_id}, ${c.old})`
+    return rows
+  })
   if (r?.said === 'not_this_account') return { kind: 'not_this_account', email: '' }
   if (r?.said === 'taken') return { kind: 'taken', email: r.email ?? '' }
   if (r?.said !== 'changed' || !r.actor_id || !r.email) return { kind: 'gone', email: '' }
@@ -439,10 +447,6 @@ export async function confirmLink(
      was put out: then the new address is sent the letter that chooses a
      password, which says it already. */
   if (!r.put_out) await tellNewAddress(base, t.actor_id, t.email, screen)
-  /* A Google sign-in made under the old address goes with it: the company
-     that owns that inbox owns that Google account too, and hands both to
-     whoever comes next — migration 151. */
-  if (old) await asAuth((tx) => tx`select auth_identity_forget(${t.actor_id}, ${old})`)
   if (old && old.toLowerCase() !== t.email.toLowerCase()) {
     /* Told after, not asked before: the new address proved itself, and the
        old one is where somebody would first notice a change they did not
