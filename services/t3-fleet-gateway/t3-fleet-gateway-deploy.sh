@@ -146,6 +146,11 @@ systemctl stop t3-fleet-gateway 2>/dev/null || true
 # that ran and start that one. The data was not touched, so no copy is put back.
 recover() {
   echo "fleet gateway: the deploy failed midway; starting what ran before again; look now: systemctl status t3-fleet-gateway"
+  # The move from the old layout stopped between moving app and linking current: move app back,
+  # since the unit that is installed still runs from there.
+  if [ -n "${moved:-}" ] && [ -d "$moved" ] && [ ! -L "$base/current" ] && [ ! -e "$base/app" ]; then
+    mv "$moved" "$base/app" || true
+  fi
   [ -z "${old:-}" ] || { ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"; }
   systemctl reset-failed t3-fleet-gateway 2>/dev/null || true
   systemctl start t3-fleet-gateway || true
