@@ -20,8 +20,12 @@ export const AHEAD_MS = 60_000
 export const BACK_MS = 120_000
 /** A request about to carry a token this close to its end waits for the renewal. */
 export const SPENT_MS = 5_000
-/** After a renewal that brought nothing usable, the next is not asked ahead sooner. */
+/** After a renewal that brought nothing usable, the next is not asked ahead
+    sooner — but for the one more try after an answer that never came. */
 export const RETRY_MS = 30_000
+/** After a renewal that got no answer, the one more try comes this soon:
+    inside the server's ten seconds of grace for a token it spent. */
+export const SOON_MS = 3_000
 /** The longest a timer is set for; past it, it only looks again. A browser
     fires anything over 2³¹ ms at once, and the timer would spin. */
 export const MAX_WAIT_MS = 15 * 60_000
@@ -96,6 +100,13 @@ export function renewAhead(deps: {
      nothing is asked ahead for it again, and the next request's 401 signs
      out, as it always did. A new session is a new token, and starts afresh. */
   let refusedFor: string | null = null
+  /* The token whose renewal got no answer. The server may have spent its
+     refresh token all the same, and gives the session again only for ten
+     seconds, so it is asked once more inside them, whatever is left on the
+     token — once, so a server that is down is not asked every few seconds.
+     A new session is a new token, and owes nothing. */
+  let owedFor: string | null = null
+  const owed = () => owedFor !== null && deps.current()?.access_token === owedFor
 
   /* How long the token has left, or null when this is not to renew ahead. */
   const left = (): number | null => {
@@ -124,15 +135,17 @@ export function renewAhead(deps: {
       .then(
         (ok) => {
           if (!ok) refusedFor = asked
-          return ok
+          return { ok, threw: false }
         },
-        () => false,
+        () => ({ ok: false, threw: true }),
       )
-      .then((ok) => {
+      .then(({ ok, threw }) => {
+        const again = threw && asked !== null && owedFor !== asked
+        owedFor = again ? asked : null
         /* A renewal that worked holds nothing back — unless the token it
            brought is already due, when asking at once would never stop. */
         const l = left()
-        pausedUntil = ok && l !== null && l > AHEAD_MS ? Number.NEGATIVE_INFINITY : now() + RETRY_MS
+        pausedUntil = again ? now() + SOON_MS : ok && l !== null && l > AHEAD_MS ? Number.NEGATIVE_INFINITY : now() + RETRY_MS
         return ok
       })
       .finally(() => {
@@ -148,7 +161,7 @@ export function renewAhead(deps: {
     if (flying) return
     const l = left()
     if (l === null) return
-    const wait = Math.min(Math.max(l - AHEAD_MS, pausedUntil - now(), 0), MAX_WAIT_MS)
+    const wait = Math.min(Math.max(owed() ? 0 : l - AHEAD_MS, pausedUntil - now(), 0), MAX_WAIT_MS)
     timer = setTimer(fire, wait)
   }
 
@@ -157,7 +170,7 @@ export function renewAhead(deps: {
     const l = left()
     /* Another tab may have renewed meanwhile, or the wait was only the
        longest a timer is set for: then this is only a look again. */
-    if (l !== null && l <= AHEAD_MS && go()) return
+    if (l !== null && (l <= AHEAD_MS || owed()) && go()) return
     schedule()
   }
 

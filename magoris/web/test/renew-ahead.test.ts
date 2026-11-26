@@ -1,6 +1,6 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AHEAD_MS, MAX_WAIT_MS, RETRY_MS, expiresAt, renewAhead, stamped } from '../src/data/renewAhead.js'
+import { AHEAD_MS, MAX_WAIT_MS, RETRY_MS, SOON_MS, expiresAt, renewAhead, stamped } from '../src/data/renewAhead.js'
 
 /*
  * The session is renewed ahead of its end, not after a burst of 401s.
@@ -151,7 +151,7 @@ test('a refused renewal is not asked ahead again for that token: the 401 path de
   assert.deepEqual(f.c.pending(), [], 'no timer left asking')
 })
 
-test('a renewal that could not be made is asked again thirty seconds on, not on every request and tick', async () => {
+test('a renewal that got no answer is asked once more inside the grace, then thirty seconds on, not on every request and tick', async () => {
   const f = fixture(30_000)
   f.says('offline')
   f.a.reschedule()
@@ -161,10 +161,39 @@ test('a renewal that could not be made is asked again thirty seconds on, not on 
   assert.equal(f.a.before(), null, 'paused: the request goes and the 401 path has it')
   f.a.returned()
   assert.equal(f.renewals(), 1)
-  assert.deepEqual(f.c.pending(), [1 + RETRY_MS])
-  f.says('ok')
-  await f.c.go(1 + RETRY_MS)
+  assert.deepEqual(f.c.pending(), [1 + SOON_MS], 'inside the server’s ten seconds')
+  await f.c.go(1 + SOON_MS)
   assert.equal(f.renewals(), 2)
+  await f.answer()
+  assert.deepEqual(f.c.pending(), [1 + SOON_MS + RETRY_MS], 'no answer again: thirty seconds on')
+  f.says('ok')
+  await f.c.go(1 + SOON_MS + RETRY_MS)
+  assert.equal(f.renewals(), 3)
+})
+
+test('a tab come back whose renewal got no answer asks once more inside the grace, not a minute before the end', async () => {
+  const f = fixture(110_000)
+  f.says('offline')
+  f.a.returned()
+  assert.equal(f.renewals(), 1)
+  await f.answer()
+  assert.deepEqual(f.c.pending(), [SOON_MS])
+  f.says('ok')
+  await f.c.go(SOON_MS)
+  assert.equal(f.renewals(), 2)
+  await f.answer()
+  assert.deepEqual(f.c.pending(), [SOON_MS + 15 * MIN - AHEAD_MS], 'renewed: back to a minute before the end')
+})
+
+test('a renewal that got no answer owes nothing once another tab renewed', async () => {
+  const f = fixture(110_000)
+  f.says('offline')
+  f.a.returned()
+  await f.answer()
+  f.renewedElsewhere(20 * MIN)
+  f.a.reschedule()
+  await f.c.go(10 * MIN)
+  assert.equal(f.renewals(), 1)
 })
 
 test('a renewal another tab made is only looked at when the timer fires', async () => {
@@ -209,7 +238,10 @@ test('when a token ends is counted on this clock from when it came', () => {
  * origin, sharing one storage, one lock and one server whose refresh tokens
  * are spent by use, and which refuses any access token it did not give.
  */
-function browser(opts: { locks?: boolean; slow?: Promise<void> } = {}) {
+function browser(opts: { locks?: boolean; slow?: Promise<void>; lose?: number } = {}) {
+  /* Answers to a refresh that never reach the tab, after the server spent
+     the token: a connection that died on the way back. */
+  let lose = opts.lose ?? 0
   const win = new EventTarget()
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
   const kept = new Map<string, string>()
@@ -241,21 +273,41 @@ function browser(opts: { locks?: boolean; slow?: Promise<void> } = {}) {
       return run
     },
   }
-  const server = { refreshes: 0, refused: 0, spent: new Map<string, number>(), live: new Set<string>() }
+  const server = {
+    refreshes: 0,
+    refused: 0,
+    spent: new Map<string, { n: number; at: number }>(),
+    live: new Set<string>(),
+  }
   const said = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
   const fetch = async (url: string, init: RequestInit = {}) => {
     if (url.endsWith('/auth/refresh')) {
       await opts.slow
       server.refreshes++
       const { refresh_token } = JSON.parse(String(init.body)) as { refresh_token: string }
-      /* Spent already: the grace answers with the same session. */
+      /* Spent already: the grace answers with the same session, for ten
+         seconds; after them it is a spent token, refused. */
       const again = server.spent.get(refresh_token)
       if (again !== undefined) {
-        return said(200, { access_token: `new${again}`, refresh_token: `r${again}`, actor_id: 'me', workspace_id: 'w', expires_in: 900 })
+        if (Date.now() - again.at > 10_000) {
+          server.refused++
+          return said(401, { error: { code: 'unauthorized' } })
+        }
+        return said(200, {
+          access_token: `new${again.n}`,
+          refresh_token: `r${again.n}`,
+          actor_id: 'me',
+          workspace_id: 'w',
+          expires_in: 900,
+        })
       }
       const n = server.refreshes
-      server.spent.set(refresh_token, n)
+      server.spent.set(refresh_token, { n, at: Date.now() })
       server.live.add(`new${n}`)
+      if (lose > 0) {
+        lose--
+        throw new TypeError('Failed to fetch')
+      }
       return said(200, { access_token: `new${n}`, refresh_token: `r${n}`, actor_id: 'me', workspace_id: 'w', expires_in: 900 })
     }
     const bearer = String((init.headers as Record<string, string>).authorization ?? '').replace('Bearer ', '')
@@ -419,6 +471,38 @@ test('through api.ts: a renewal for the workspace left lands after the move, and
     assert.equal((await two.api<{ bearer: string }>('/read')).bearer, 'new1')
     assert.equal(b.server.refreshes, 1)
     assert.equal((await one.api<{ bearer: string }>('/read')).bearer, 'wtok')
+  }))
+
+/*
+ * The timer's renewal reached the server, which spent the refresh token, and
+ * its answer was lost on the way back. The old token still works for its
+ * last minute, so no request is refused to set the 401 path going: the one
+ * more try has to come from here, inside the server's ten seconds of grace,
+ * or the token is spent with nothing kept and the tab is signed out when the
+ * old one ends.
+ */
+test('through api.ts: a renewal whose answer was lost is asked again inside the grace, and gets the session it lost', () =>
+  inAClock(async () => {
+    const b = browser({ lose: 1 })
+    b.server.live.add('old')
+    b.storage.setItem('session', kept(15 * MIN))
+    const api = await tab()
+    await settled()
+    mock.timers.tick(14 * MIN + 1)
+    await settled()
+    await settled()
+    assert.equal(b.server.refreshes, 1, 'the timer renewed, and its answer was lost')
+    assert.equal(api.stored()?.refresh_token, 'r0')
+    for (let s = 0; s < 40; s++) {
+      mock.timers.tick(1000)
+      await settled()
+      await settled()
+    }
+    assert.equal(b.server.refused, 0, 'nothing refused')
+    assert.equal(api.stored()?.refresh_token, 'r1', 'the session the lost answer carried')
+    assert.equal(b.server.refreshes, 2)
+    b.server.live.delete('old')
+    assert.equal((await api.api<{ bearer: string }>('/read')).bearer, 'new1')
   }))
 
 test('through api.ts: a renewed token’s end is counted from when it was asked for', () =>
