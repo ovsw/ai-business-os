@@ -21,7 +21,7 @@ in the table are that old repo's issues, written `ovsw/magoris#N`.
 
 ## Left as Tuff's on purpose
 
-- The Docker install: the scripts, the compose files, the `Dockerfile` and `docs/self-hosting.md`. We run without Docker.
+- The Docker install: the scripts, the compose files, the `Dockerfile` and `docs/self-hosting.md`, apart from its section "What leaves your server", which is ours and held true by `server/test/what-leaves.test.ts` (#124). We run without Docker.
 - `CHANGELOG.md`, which is Tuff's own up to 1.1.0.
 - The database migrations.
 - Inner names nobody sees: cookies, key labels, the update check.
