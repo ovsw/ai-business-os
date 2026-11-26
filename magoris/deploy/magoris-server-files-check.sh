@@ -48,10 +48,12 @@ for ((i = 0; i < ${#files[@]}; i += 2)); do server_paths+=("${files[i]}"); done
 
 # One ssh call: a checksum per known path ("missing" when absent), then every regular file in /etc/systemd/system.
 remote=$(ssh -o BatchMode=yes "$host" bash -s -- "${server_paths[@]}" <<'REMOTE'
+set -o pipefail
 for p in "$@"; do
   if [ -f "$p" ]; then printf 'sum %s %s\n' "$(sha256sum "$p" | cut -d' ' -f1)" "$p"; else printf 'sum missing %s\n' "$p"; fi
 done
-find /etc/systemd/system -type f | sort | sed 's/^/unit /'
+# A find that could not read a folder gives a short list; the check must not pass on one.
+find /etc/systemd/system -type f | sort | sed 's/^/unit /' || { echo "could not list /etc/systemd/system" >&2; exit 1; }
 REMOTE
 )
 

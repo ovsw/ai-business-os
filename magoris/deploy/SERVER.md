@@ -136,15 +136,16 @@ install -d -m 700 -o magoris -g magoris /srv/magoris /srv/magoris/data /srv/mago
 
 The database, the uploads and `/etc/magoris.env` come from the backup: follow [Restore onto a server](../../services/magoris/BACKUP.md#restore-onto-a-server), both blocks, but leave out its last line (`systemctl start magoris-app magoris-worker`); the deploy below starts the services. `roles.sql` brings the roles: `tracker` (owner of the database `magoris`) and `tracker_app`, `tracker_worker`, `tracker_auth`.
 
-The units, then the first deploy of the commit in the backup's `manifest.txt`:
+The units, then the first deploy, from the checkout of this repo on forge. Deploy `main`, not the commit in the backup's `manifest.txt`: the code brings an older database forward when it starts (`MIGRATE_ON_START=1` in the unit), and the deploy script refuses a commit from before 2026-11-26, which has no `magoris/` folder.
 
 ```sh
+cd /work/dev/ovs/ai-business-os
 scp magoris/deploy/magoris-app.service magoris/deploy/magoris-worker.service root@159.195.35.169:/etc/systemd/system/
 ssh root@159.195.35.169 'systemctl daemon-reload && systemctl enable magoris-app magoris-worker'
-magoris/deploy/magoris-deploy.sh server <commit from manifest.txt>
+magoris/deploy/magoris-deploy.sh server
 ```
 
-The deploy builds the release, writes the `release.conf` drop-ins, starts both services and checks `/health` ([README](README.md)). Then bring it up to date with `magoris/deploy/magoris-deploy.sh server`.
+The deploy builds the release, writes the `release.conf` drop-ins, starts both services and checks `/health` ([README](README.md)).
 
 ## 8. Botons
 
