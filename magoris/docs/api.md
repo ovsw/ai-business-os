@@ -1072,7 +1072,7 @@ was chosen.
 | --- | --- | --- |
 | POST | `/api/tasks/:id/blocked-by` | edit `:id`; `{ task_id }` — `:id` now waits on `task_id` |
 | DELETE | `/api/tasks/:id/blocked-by/:blockerId` | edit `:id`; it no longer waits on it |
-| POST | `/api/projects/:id/tasks` with `blocks` | a new task that `blocks` (a task id, edit needed there) waits on, made and linked in one transaction — the task screen's Add a blocker form; answers `{ id, number, blocker }`, `blocker` as `POST /blocked-by` draws it. On create only, never on `PATCH` |
+| POST | `/api/projects/:id/tasks` with `blocks` | a new task that `blocks` (a task id, edit needed there) waits on, made and linked in one transaction — the task screen's Add a blocker form; answers `{ id, number, blocker, task }`, `blocker` as `POST /blocked-by` draws it and `task` as the project's list draws it. On create only, never on `PATCH` |
 
 A task can wait on another; the other **blocks** it. A field on Task kept in
 `task_block` (migration 224): workspace, `task_id` (the one that waits),

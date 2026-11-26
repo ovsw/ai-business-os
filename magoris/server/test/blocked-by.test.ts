@@ -338,6 +338,8 @@ test('a blocker made from the waiting task’s screen is made and linked at once
   assert.equal(made.status, 201, JSON.stringify(made.body))
   assert.equal(made.body.blocker.id, made.body.id, 'answered as the screen draws a blocker')
   assert.equal(made.body.blocker.number, made.body.number)
+  assert.equal(made.body.task.id, made.body.id, 'and as the list draws it, for the list behind')
+  assert.equal(made.body.task.blocking, true)
   const waiting = await get(`/api/tasks/${page.id}`, s.token)
   assert.deepEqual(
     waiting.body.task.blocked_by.map((b: J) => b.id),

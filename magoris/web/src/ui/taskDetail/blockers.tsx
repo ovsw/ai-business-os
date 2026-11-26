@@ -39,6 +39,7 @@ export function Blockers({
   keyOf,
   onChange,
   onSettled,
+  onMadeRow,
   adding: held,
   onAdding,
   bare = false,
@@ -52,8 +53,11 @@ export function Blockers({
   keyOf: (projectId: string) => string | null
   /** What the screen now holds. */
   onChange: (next: Related[]) => void
-  /** The server took it — a removal, with the blocker it took away. */
+  /** The server took it — a removal, with the blocker it took away; or
+      refused an addition, with the task that was drawn as one. */
   onSettled?: (removed?: string) => void
+  /** A blocker made new, as its project's list draws it, and that project. */
+  onMadeRow?: (row: unknown, projectId: string) => void
   /** Opened from outside — a button the screen sets beside Add a sub-task. */
   adding?: boolean | undefined
   onAdding?: (to: boolean) => void
@@ -139,6 +143,9 @@ export function Blockers({
       onSettled?.()
     } catch (e) {
       onChange(before)
+      /* Drawn as a blocker a moment ago; whether it still is one — of
+         something else — only the server knows. */
+      onSettled?.(f.id)
       setTrouble(e instanceof Refused && e.status === 409 ? W.blockerLoop : W.blockerFailed)
     }
   }
@@ -207,7 +214,12 @@ export function Blockers({
       }}
       onMade={(made) => {
         if (!made.blocker) return
-        onChange([...latest.current, made.blocker as Related])
+        /* Kept at once: another create back before the next render starts
+           from this one, not from the list without it. */
+        const next = [...latest.current, made.blocker as Related]
+        latest.current = next
+        onChange(next)
+        if (made.task && made.projectId) onMadeRow?.(made.task, made.projectId)
         onSettled?.()
       }}
     />

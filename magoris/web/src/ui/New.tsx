@@ -90,6 +90,8 @@ export type Made = {
   projectId: string | null
   /** A task made to block another, as that task's screen draws it. */
   blocker?: unknown
+  /** And as its project's list draws it, for the list behind that screen. */
+  task?: unknown
 }
 
 const TITLE: Record<What['kind'], string> = {
@@ -1047,7 +1049,7 @@ async function make(what: What, d: Draft, title: string): Promise<Made> {
   }
   /* Everything the window asked, in the one request — the endpoint has
      taken all of it, the sprint since the window offered it. */
-  const r = await api<{ id: string; number?: number; blocker?: unknown }>(`/projects/${d.project}/tasks`, {
+  const r = await api<{ id: string; number?: number; blocker?: unknown; task?: unknown }>(`/projects/${d.project}/tasks`, {
     method: 'POST',
     body: JSON.stringify({
       title,
@@ -1064,5 +1066,5 @@ async function make(what: What, d: Draft, title: string): Promise<Made> {
   })
   /* Its number, so the address it opens at is the one a person reads. */
   numbered([{ id: r.id, number: r.number ?? null }], d.project, 'task')
-  return { id: r.id, projectId: d.project, ...(r.blocker ? { blocker: r.blocker } : {}) }
+  return { id: r.id, projectId: d.project, ...(r.blocker ? { blocker: r.blocker } : {}), ...(r.task ? { task: r.task } : {}) }
 }

@@ -592,6 +592,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   let number: number | null = null
   /* As the screen it was made from draws it, when it was made to block one. */
   let blocker: Related | null = null
+  /* And as the project's list draws it, so the list behind that screen gains
+     the row — a blocker already — without reading the project again. */
+  let row: Record<string, unknown> | null = null
   const made = await flat(() =>
     withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
       if (!(await isInProject(tx, projectId))) return 'missing' as const
@@ -775,6 +778,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
           insert into task_block (workspace_id, task_id, blocker_id, created_by)
           values (${ctx.workspaceId}, ${body.data.blocks}, ${id}, ${ctx.actorId})`
         blocker = (await relationsOf(tx, body.data.blocks)).blocked_by.find((b) => b.id === id) ?? null
+        row = (await listRows(tx, ctx.actorId, { ids: [id] }))[0] ?? null
         await heard(tx, ctx, [waiter.project_id, projectId], body.data.blocks)
       }
       return 'ok' as const
@@ -796,7 +800,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (made === 'assignee') return c.json(notOnIt, 400)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
-  return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}) }, 201) : c.json(missing, 404)
+  return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}), ...(row ? { task: row } : {}) }, 201) : c.json(missing, 404)
 })
 
 /* A subtask is repeated with its task, never on its own. */

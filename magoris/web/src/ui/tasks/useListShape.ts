@@ -73,8 +73,12 @@ export function useListShape({
 
     /* A whole task is drawn when it survives, or when something under it
        does — otherwise filtering to "mine" hides my subtask along with the
-       task it is a part of, and the work goes missing rather than narrowing. */
-    const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(keep)))
+       task it is a part of, and the work goes missing rather than narrowing.
+       A part survives as `partsShown` draws it: whose and which labels it may
+       take from its parent, being a blocker it has to be itself. */
+    const part = (parent: Task) => (t: Task) =>
+      (list === null || t.list_id === list) && fitsBlockers(t) && (fitsWho(t) || fitsWho(parent)) && (fitsLabels(t) || fitsLabels(parent))
+    const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(part(t))))
 
     return inOrder(rows, sort, dir)
   }, [tasks, parts, list, fitsWho, fitsLabels, fitsBlockers, sort, dir])
