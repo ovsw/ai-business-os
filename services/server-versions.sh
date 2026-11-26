@@ -7,9 +7,9 @@
 #
 # Run it on forge, from a checkout of main. Pinned means: for Magoris and the hook relay, main as it
 # is on GitHub (fetched first); for the rest, versions.env at the root of this checkout. A Magoris or
-# relay commit agrees with main when its folder holds the same files as main's, leaving out Markdown
-# and the deploy script, which the running piece never reads; the live column also says when that
-# commit is not on main.
+# relay commit agrees with main when it is a commit of main and its folder holds the same files as
+# main's, leaving out Markdown and the deploy script, which the running piece never reads. A commit
+# that is not on main differs, even with the same files; the live column says so.
 #
 # Settings: SERVER, the server as ssh knows it (default root@159.195.35.169).
 set -euo pipefail
