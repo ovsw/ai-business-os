@@ -36,7 +36,7 @@ journalctl --user -u magoris-backup -n 20
 
 ## Setup
 
-`magoris-backup.service` and `magoris-backup.timer` are systemd user units on forge: 04:15 every night, caught up after a night forge was off. Live paths are symlinks into the main checkout:
+`magoris-backup.service` and `magoris-backup.timer` are systemd user units on forge: 08:00 every morning (forge is off overnight), caught up when forge starts later than that. Live paths are symlinks into the main checkout:
 
 ```sh
 ln -sf /work/dev/ovs/ai-business-os/services/magoris/magoris-backup.service ~/.config/systemd/user/

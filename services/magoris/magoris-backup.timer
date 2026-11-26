@@ -2,8 +2,8 @@
 Description=Nightly Magoris backup
 
 [Timer]
-OnCalendar=*-*-* 04:15:00
-# If forge was off or asleep at 04:15, back up as soon as it is back.
+OnCalendar=*-*-* 08:00:00
+# 08:00 because forge is off overnight. If it was still off at 08:00, back up as soon as it is back.
 Persistent=true
 
 [Install]
