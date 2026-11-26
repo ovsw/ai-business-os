@@ -21,7 +21,6 @@ Run on forge only for trying, never live:
 
 Left on forge from before, not running, removed later with Ovi's yes:
 
-- The old T3 gateway: its code left this repo in #101; the link `~/.config/systemd/user/t3-gateway.service` and its settings and tokens go after the merge.
 - The old Botons (before it moved to the server in #83): `botons.service`, `botons-backup.service` and `botons-backup.timer` in `~/.config/systemd/user/` (plain files, disabled), and two `tailscale serve` entries that point at it (`:4443` → `127.0.0.1:7777`, `:8443` → `127.0.0.1:7778`). They go once the go-back window is over.
 
 ## The Magoris server
