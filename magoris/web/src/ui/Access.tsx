@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { edition } from '../edition.jsx'
 import { AFTER_SIGN_IN, api, authHeaders, Refused, setSession, signOut, stored, type Session } from '../data/api.js'
 import { Icon } from './glyphs.jsx'
+import { followTheme } from '../data/theme.js'
 import { now } from '../data/words.js'
 import { ACCESS as W } from '../words/access.jsx'
 
@@ -15,6 +16,9 @@ import { ACCESS as W } from '../words/access.jsx'
 
 /** The same quiet frame for every screen before the app. */
 export function AuthShell({ title, children }: { title: string; children: React.ReactNode }) {
+  /* The person's own light or dark, as in the workspace they are on their
+     way to — never one of the screen's choosing (`followTheme`). */
+  useEffect(() => followTheme(), [])
   return (
     /*
      * In the middle of the window, near enough: the top of the block sits
@@ -127,7 +131,7 @@ export function PasswordField({
           data-met={met || undefined}
           aria-live="polite"
           className="flex h-5 items-center gap-2 px-1 text-sm"
-          style={{ color: met ? '#30d158' : 'var(--ink-3)' }}
+          style={{ color: met ? 'var(--tint-3-ink)' : 'var(--ink-3)' }}
         >
           {met ? (
             <Icon name="check" size={14} />
@@ -303,7 +307,6 @@ function ChangeOfAddress({ token }: { token: string }) {
   )
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.confirmingTitle
     void (async () => {
       const r = await fetch('/auth/verify/peek', {
@@ -451,7 +454,6 @@ function Confirmation({ token }: { token: string }) {
      password is chosen here, with the ticket the answer carried. */
   const [choosing, setChoosing] = useState<string | null>(null)
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.confirmingTitle
     void (async () => {
       const r = await fetch('/auth/verify', {
@@ -610,7 +612,7 @@ export function ProviderButtons({ invite }: { invite?: string } = {}) {
           href={`/auth/oauth/google/start${carried}`}
           data-testid="with-google"
           className={look}
-          style={{ background: '#fff', color: '#1f1f1f' }}
+          style={{ background: '#fff', color: '#1f1f1f', boxShadow: 'inset 0 0 0 1px var(--line-strong)' }}
         >
           {GOOGLE}
           {W.withGoogle}
@@ -670,7 +672,6 @@ export function Forgot() {
   const [busy, setBusy] = useState(false)
   const noMail = useNoMail()
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.forgotTitle
   }, [])
   async function go(e: React.FormEvent) {
@@ -746,7 +747,6 @@ export function Reset({ token, choosing: told = false }: { token: string; choosi
   const [state, setState] = useState<'asking' | 'done' | 'gone' | 'closed' | 'failed'>('asking')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = choosing ? W.chooseTitle : W.resetTitle
   }, [choosing])
   async function go(e: React.FormEvent) {

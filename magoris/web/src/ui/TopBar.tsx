@@ -13,7 +13,7 @@ import { Icon, type IconName } from './glyphs.jsx'
 import { Glass } from './Glass.jsx'
 import { MarkWithDot, type WorkspaceLook } from './WorkspaceMark.jsx'
 import { NewWorkspace } from './NewWorkspace.jsx'
-import { applyTheme, readTheme, watchSystem, writeTheme, type Theme } from '../data/theme.js'
+import { followTheme, readTheme, writeTheme, type Theme } from '../data/theme.js'
 import type { Presence } from './kit.jsx'
 import { edition } from '../edition.jsx'
 import { securityDue, type ServerVersion } from '../data/release.js'
@@ -148,10 +148,7 @@ export function TopBar({
      as well: the shell set the window's bar from a pair of hexes written
      before the stylesheet arrived, and this is the first moment the real
      token can be read. */
-  useEffect(() => {
-    applyTheme(readTheme())
-    return watchSystem()
-  }, [])
+  useEffect(() => followTheme(), [])
 
   return (
     <div

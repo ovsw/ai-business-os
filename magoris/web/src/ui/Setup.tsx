@@ -71,7 +71,6 @@ export function Setup() {
   const [password, setPassword] = useState('')
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.docTitle
     if (!TOKEN) return
     void (async () => {

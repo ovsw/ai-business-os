@@ -78,3 +78,18 @@ export function watchSystem(): () => void {
   media.addEventListener('change', onChange)
   return () => media.removeEventListener('change', onChange)
 }
+
+/**
+ * The person's theme on this screen, and kept to it: the one way every screen
+ * shows it — a workspace's bar, and the frame of each screen before one.
+ *
+ * Applied as well as watched: the shell resolved it before the first paint
+ * from a pair of hexes, and this is the first moment the real token can be
+ * read for the window's bar. No screen chooses a theme of its own — a sign-up
+ * or a letter's link that turned dark for somebody on light flipped the look
+ * on the way in and back again in the workspace.
+ */
+export function followTheme(): () => void {
+  applyTheme(readTheme())
+  return watchSystem()
+}

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, setSession, signOut, type Session } from '../data/api.js'
 import { NOWHERE as W } from '../words/nowhere.js'
-import { watchSystem } from '../data/theme.js'
 import { AuthShell, primaryLook } from './Access.jsx'
 import { NewWorkspace } from './NewWorkspace.jsx'
 import { YourData } from './account/yourData.jsx'
@@ -26,10 +25,6 @@ export function Nowhere() {
   /* Workspaces joined before the address was confirmed, asked about first —
      `ui/Unconfirmed.tsx`. */
   const [unanswered, setUnanswered] = useState<Unanswered[]>([])
-
-  /* The machine's light or dark, followed as the bar follows it in a
-     workspace — there is no bar here. */
-  useEffect(() => watchSystem(), [])
 
   useEffect(() => {
     void Promise.all([

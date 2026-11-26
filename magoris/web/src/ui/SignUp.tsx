@@ -32,7 +32,6 @@ function closedInPage(): boolean | null {
 
 export function SignUp() {
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.docTitle
   }, [])
   const [name, setName] = useState('')
