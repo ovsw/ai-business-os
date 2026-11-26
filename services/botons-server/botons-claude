@@ -2,7 +2,7 @@
 # Claude Code for Botons on the server (BOTONS_CLAUDE_BIN). Botons passes its agents only a few
 # variables (HOME, PATH, CLAUDE_CONFIG_DIR, ...), never CLAUDE_CODE_OAUTH_TOKEN, so this wrapper adds
 # the server's own Claude token from a file only the botons user can read, then runs the pinned CLI.
-# Installed at /usr/local/lib/botons/botons-claude by botons-server-install.sh.
+# Installed at /usr/local/lib/botons/botons-claude by botons-deploy.sh.
 set -eu
 CLAUDE_CODE_OAUTH_TOKEN=$(cat /etc/botons/claude-oauth-token)
 export CLAUDE_CODE_OAUTH_TOKEN

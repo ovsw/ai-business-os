@@ -37,7 +37,11 @@ v RELAY_PYTHON "$(/srv/hook-relay/current/.venv/bin/python -I -c 'import platfor
 v BOTONS "$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' /srv/botons/current/package.json | head -n 1)"
 v CLAUDE "$(/srv/botons/claude/bin/claude --version | cut -d' ' -f1)"
 v BOTONS_NODE "$(/srv/botons/node/bin/node --version)"
-v FLEET "$(git -C /srv/t3-fleet-gateway/app rev-parse HEAD)"
+# A release made by t3-fleet-gateway-deploy.sh records the gateway's commit; the old layout (and the
+# release the first deploy made of it) is a git checkout.
+fleet=$(sed -n 's/^FLEET_GATEWAY_COMMIT=//p' /srv/t3-fleet-gateway/current/release.env 2>/dev/null)
+[ -n "$fleet" ] || fleet=$(git -C /srv/t3-fleet-gateway/current rev-parse HEAD 2>/dev/null || git -C /srv/t3-fleet-gateway/app rev-parse HEAD)
+v FLEET "$fleet"
 v FLEET_NODE "$(/srv/t3-fleet-gateway/node/bin/node --version)"
 REMOTE
 )

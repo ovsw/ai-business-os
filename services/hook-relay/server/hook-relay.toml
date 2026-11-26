@@ -1,5 +1,5 @@
-# The hook relay's settings on the Magoris server: /etc/hook-relay/hook-relay.toml (this is a copy
-# with nothing secret in it; hook-relay-deploy.sh installs it only when the server has none).
+# The hook relay's settings on the Magoris server: /etc/hook-relay/hook-relay.toml, a link to this file
+# in the running release (nothing secret in it), put there by hook-relay-deploy.sh.
 # Only the Magoris source runs here (#84); every other source stays on forge's relay.
 [relay]
 state_dir = "/var/lib/hook-relay/state"

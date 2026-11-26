@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Puts Magoris, as it is in a commit of main of ovsw/ai-business-os, on the netcup server.
 #
-#   magoris/deploy/magoris-deploy.sh [<commit>]   # default: main on GitHub
+#   magoris/deploy/magoris-deploy.sh [--dry-run] [<commit>]   # default: main on GitHub
 #
-# Options:
 #   --dry-run            say what would happen and change nothing
 #   --test-failed-start  build as usual, then make the new release throw on start,
 #                        to try the way back for real

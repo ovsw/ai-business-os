@@ -6,7 +6,7 @@ set -eu
 export T3FG_CONFIG=/etc/t3-fleet-gateway/config.json
 export T3FG_DATA_DIR=/var/lib/t3-fleet-gateway/data
 export PATH=/srv/t3-fleet-gateway/node/bin:/usr/local/bin:/usr/bin:/bin
-cd /srv/t3-fleet-gateway/app
+cd /srv/t3-fleet-gateway/current
 if [ "$(id -un)" = t3-fleet-gateway ]; then
   exec node bin/t3-fleet-gateway.js "$@"
 fi
