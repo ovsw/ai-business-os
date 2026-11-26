@@ -80,9 +80,16 @@ pnpm web           # the app, at http://localhost:5180
 set in the shell wins. The app's dev server sends its calls to the `PORT`
 named there. The worker is only needed for mail, webhooks and the digest.
 
-`docs/self-hosting.md`, the `scripts/` folder, the `Dockerfile` and the compose
-files are still Tuff's, unchanged: they describe Tuff's Docker install and
-Tuff's published images, and have not been adapted to Magoris yet.
+A Magoris server reports to nobody: no analytics and no counts. Once a day it
+asks GitHub whether a new release of Tuff is out (the update check is still
+Tuff's), and `UPDATE_CHECK=off` stops that. It reaches other services only when
+you set them up, like mail, Google sign-in or GIFs. The full list is in
+[What leaves your server](docs/self-hosting.md#what-leaves-your-server).
+
+`docs/self-hosting.md` (apart from that section), the `scripts/` folder, the
+`Dockerfile` and the compose files are still Tuff's, unchanged: they describe
+Tuff's Docker install and Tuff's published images, and have not been adapted to
+Magoris yet.
 `docs/api.md` and `docs/architecture.md` describe the code.
 
 `deploy/` holds our own deploy script, which puts a commit of main on the
