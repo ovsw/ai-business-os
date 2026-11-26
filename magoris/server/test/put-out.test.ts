@@ -85,7 +85,7 @@ test('a refresh in flight while the holder is put out leaves no session behind',
   const marker = `put-out-refresh-${fresh()}`
   const successor = uuidv7()
 
-  // A transaction that spends the token and writes a session, uncommitted.
+  // The refresh: spends the token as `refresh` does, and writes the next session, uncommitted.
   const r = await held.reserve()
   let open = false
   try {
@@ -94,9 +94,9 @@ test('a refresh in flight while the holder is put out leaves no session behind',
     const [spent] = await r<{ session_id: string }[]>`select * from auth_spend_refresh(${hashToken(h.refresh_token)})`
     assert.equal(spent?.session_id, h.sid)
     await r`
-      insert into refresh_session (id, actor_id, workspace_id, token_hash, expires_at, family)
+      insert into refresh_session (id, actor_id, workspace_id, token_hash, expires_at, family, traded_from)
       values (${successor}, ${h.actor_id}, ${h.workspace_id}, ${`put-out-${successor}`}, now() + interval '1 day',
-              ${h.sid})`
+              ${h.sid}, ${h.sid})`
     // The put-out, while the refresh is open.
     const out = claim(h.actor_id, marker)
     assert.ok(await waitingOrDone(marker, out), 'the put-out waits for the refresh in flight')
@@ -112,36 +112,61 @@ test('a refresh in flight while the holder is put out leaves no session behind',
 })
 
 /*
- * Magoris's refresh spends the token in one transaction and writes the
- * session that replaces it in another (`refresh`), so a put-out can land
- * between the two. The new session is dated from the spend and written
- * ended. The holder here is one whose workspace waits for nobody's word —
- * the one its sign-up made, alone in it — so the refresh still finds it.
+ * The same with `refresh` itself rather than its statements: it spends the
+ * token and writes the session that replaces it in one transaction, holding
+ * the account's hold from the spend, so a put-out asked in between waits
+ * for that transaction and ends what it wrote. The refresh is stopped
+ * between the two — after the spend, before the next session — by another
+ * transaction holding the membership table. The holder here is one whose
+ * workspace waits for nobody's word — the one its sign-up made, alone in
+ * it — so the refresh still finds it.
  */
-test('a refresh whose next session is written after the holder was put out leaves it ended', async () => {
+test('a refresh whose next session is written while the holder is put out leaves it ended', async () => {
   const h = await makeOwner()
   const actor = h.ctx.actorId
   await owner()`update app_user set email_by_hand = true where actor_id = ${actor}`
   const s = await startSession(actor, h.workspaceId, {}, null)
-  const spentSid = decodeJwt(s.access_token).sid as string
+  const marker = `put-out-real-refresh-${fresh()}`
   const r = await held.reserve()
   let open = false
   let refreshing: ReturnType<typeof refresh> | null = null
+  let out: Promise<unknown> | null = null
   try {
     await r`begin`
     open = true
     /* Every membership read waits on this transaction: the refresh spends
        its token, then waits before it writes the next session. */
     await r`lock table membership in access exclusive mode`
+    const lockPid = (await r<{ pid: number }[]>`select pg_backend_pid() as pid`)[0]!.pid
     refreshing = refresh(s.refresh_token)
-    let spent = false
-    for (let i = 0; i < 2000 && !spent; i++) {
-      const [row] = await owner()<{ spent: boolean }[]>`select revoked_at is not null as spent from refresh_session where id = ${spentSid}`
-      spent = row?.spent ?? false
-      if (!spent) await new Promise((res) => setTimeout(res, 5))
+    /* Until the refresh is waiting on it: the transaction holding this
+       account's hold (`account_hold`, two keys, 31800 first) — so it has
+       spent the token — that the membership lock stops. Other test files
+       share the database, and their refreshes hold holds of their own. */
+    let refreshPid: number | undefined
+    for (let i = 0; i < 400 && refreshPid === undefined; i++) {
+      const [w] = await owner()<{ pid: number }[]>`
+        select l.pid from pg_locks l
+        where l.locktype = 'advisory' and l.granted
+          and l.database = (select oid from pg_database where datname = current_database())
+          and l.classid = 31800 and l.objid = (hashtext(${actor}::text)::bigint & 4294967295)::oid
+          and ${lockPid}::int = any (pg_blocking_pids(l.pid))`
+      refreshPid = w?.pid
+      if (refreshPid === undefined) await new Promise((res) => setTimeout(res, 5))
     }
-    assert.ok(spent, 'the refresh spent its token')
-    await r`select auth_claim_email(${actor})`
+    assert.ok(refreshPid !== undefined, 'the refresh spent its token and waits before it writes')
+    // The put-out, while the refresh is open: it waits for the refresh.
+    out = claim(actor, marker)
+    out.catch(() => {})
+    let waits = false
+    for (let i = 0; i < 400 && !waits; i++) {
+      const [w] = await owner()<{ n: number }[]>`
+        select count(*)::int as n from pg_stat_activity
+        where datname = current_database() and ${refreshPid}::int = any (pg_blocking_pids(pid)) and query like ${`%${marker}%`}`
+      waits = (w?.n ?? 0) > 0
+      if (!waits) await new Promise((res) => setTimeout(res, 5))
+    }
+    assert.ok(waits, 'the put-out waits for the refresh in flight')
     await r`commit`
     open = false
   } finally {
@@ -149,8 +174,9 @@ test('a refresh whose next session is written after the holder was put out leave
     r.release()
   }
   const next = await refreshing
+  await out
   assert.ok(next && 'access_token' in next, 'the refresh still finds the workspace')
-  assert.equal(await alive(decodeJwt(next.access_token).sid as string), false, 'dated from the spend: ended')
+  assert.equal(await alive(decodeJwt(next.access_token).sid as string), false, 'the session the refresh wrote is ended')
   assert.equal(await liveSessions(actor), 0)
 })
 

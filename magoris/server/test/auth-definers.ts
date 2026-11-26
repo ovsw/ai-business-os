@@ -21,6 +21,7 @@ export const AUTH_DEFINERS = [
   'auth_email_confirm',
   'auth_email_ticket',
   'auth_email_ticket_peek',
+  /* 317a (ours): takes the account's hold before it reads the line. */
   'auth_end_session',
   /* 317: the account's hold for a password read, before a password is read. */
   'auth_hold_account',
@@ -36,6 +37,8 @@ export const AUTH_DEFINERS = [
   'auth_password_hash',
   'auth_recovery_replace',
   'auth_recovery_spend',
+  /* 314: a refresh asked again. */
+  'auth_refresh_again',
   'auth_revoke_others',
   'auth_revoke_session',
   'auth_set_password',

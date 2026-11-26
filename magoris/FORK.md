@@ -36,7 +36,9 @@ did it and write our own, with an issue and a pull request like any other change
 Below are the Tuff releases we have looked at, newest first (ovsw/ai-business-os#103).
 Each item is "proposed" until Ovi decides; then it becomes "taken (#issue)" or
 "skipped". A Tuff migration we take keeps Tuff's number; a number we skip stays
-unused.
+unused. A migration of our own takes the number of the Tuff file it follows and a
+letter (`317a_signing_out_waits_for_the_account.sql`, #119), so it runs after what
+it builds on and uses no number Tuff has or will.
 
 `magoris/scripts/tuff-releases-check.sh` lists Tuff releases newer than the
 newest one here and exits 1 when there is one. Add a release here once it has
