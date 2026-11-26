@@ -4,9 +4,9 @@ One command puts Magoris, as it is in a commit of [ovsw/ai-business-os](https://
 
 ```sh
 magoris/deploy/magoris-deploy.sh server            # main as it is on GitHub
-magoris/deploy/magoris-deploy.sh server 2ca8b2e    # that commit; it must be pushed
+magoris/deploy/magoris-deploy.sh server 24a7d07    # that commit; it must be pushed
 magoris/deploy/magoris-deploy.sh forge             # HEAD of this checkout (or worktree), pushed or not
-magoris/deploy/magoris-deploy.sh forge 2ca8b2e
+magoris/deploy/magoris-deploy.sh forge 24a7d07
 ```
 
 Add `--dry-run` to see what it would do without changing anything.
