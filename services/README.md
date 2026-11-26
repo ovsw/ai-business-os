@@ -14,7 +14,7 @@ On the Magoris server, not forge (system services, each deployed by its own scri
 
 Setting up the Magoris server from scratch, in order (packages, Postgres, firewall, Tailscale, Caddy, each service, the backup, DNS): [`magoris/deploy/SERVER.md`](../magoris/deploy/SERVER.md). Its check that the server's unit files and Caddy config still match this repo: `magoris/deploy/magoris-server-files-check.sh`.
 
-Keys never go here: they stay in `~/.config/ovs/secrets.env`.
+Keys never go here: they stay in `~/.config/ovs/secrets.env`. Which key lives where, names only: [SECRETS.md](SECRETS.md).
 
 ## Versions on the Magoris server
 
