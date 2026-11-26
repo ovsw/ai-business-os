@@ -191,7 +191,7 @@ healthy() {
   for _ in $(seq 1 30); do
     sleep 1
     pid=$(systemctl show -p MainPID --value t3-fleet-gateway)
-    [ "$pid" != 0 ] && [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" = "$1" ] || continue
+    if [ "$pid" = 0 ] || [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" != "$1" ]; then continue; fi
     curl -fsS -m 3 -o /dev/null "http://127.0.0.1:$port/.well-known/oauth-protected-resource" 2>/dev/null && return 0
   done
   return 1

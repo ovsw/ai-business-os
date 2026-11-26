@@ -184,7 +184,7 @@ healthy() {
   for _ in $(seq 1 60); do
     sleep 1
     pid=$(systemctl show -p MainPID --value botons)
-    [ "$pid" != 0 ] && [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" = "$1" ] || continue
+    if [ "$pid" = 0 ] || [ "$(readlink -f "/proc/$pid/cwd" 2>/dev/null)" != "$1" ]; then continue; fi
     curl -fsS -m 3 http://127.0.0.1:7777/api/health 2>/dev/null | grep -q '"ok":true' && return 0
   done
   return 1
