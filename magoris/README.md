@@ -85,5 +85,5 @@ files are still Tuff's, unchanged: they describe Tuff's Docker install and
 Tuff's published images, and have not been adapted to Magoris yet.
 `docs/api.md` and `docs/architecture.md` describe the code.
 
-`deploy/` holds our own deploy script, which puts a commit on the server or on
-the copy on forge: see [deploy/README.md](deploy/README.md).
+`deploy/` holds our own deploy script, which puts a commit of main on the
+server: see [deploy/README.md](deploy/README.md).

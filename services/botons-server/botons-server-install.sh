@@ -46,7 +46,8 @@ NPM="$ROOT/node/bin/npm"
 if [ "$DRY" = 1 ]; then
   echo "dry run: nothing is changed"
   echo "  botons: pinned $VERSION, running $(basename "$(readlink -f "$ROOT/current" || echo none)") ($(systemctl is-active botons || true))"
-  echo "  claude: pinned $CLAUDE_VERSION, installed $("$ROOT/claude/bin/claude" --version 2>/dev/null | cut -d' ' -f1)"
+  claude=$("$ROOT/claude/bin/claude" --version 2>/dev/null | cut -d' ' -f1)
+  echo "  claude: pinned $CLAUDE_VERSION, installed ${claude:-none}"
   echo "  node:   pinned $NODE_VERSION, installed $("$ROOT/node/bin/node" --version 2>/dev/null || echo none)"
   exit 0
 fi

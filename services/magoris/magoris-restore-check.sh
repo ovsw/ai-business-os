@@ -15,7 +15,7 @@
 #    Claude, the STB-R project and its tasks are there, and one uploaded file comes back whole.
 # 5. Stops it and deletes the folder, also when a step fails.
 #
-# Never touches the server, the forge trial copy (port 8787) or its database. The token is read from
+# Never touches the server or its database. The token is read from
 # ~/.config/ovs/secrets.env into a variable and never printed.
 set -Eeuo pipefail
 umask 077
