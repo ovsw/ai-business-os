@@ -20,8 +20,9 @@ repo=$(grep -om1 'https://github.com/[A-Za-z0-9_.-]*/tuff' "$fork" | sed 's|http
 # The newest release recorded: "### 1.2.0 (looked at ...)" headings, or the
 # release Magoris started from ("starts from [Tuff](...) 1.1.0").
 newest=$( {
-  grep -oE '^### [0-9]+\.[0-9]+\.[0-9]+ ' "$fork" | awk '{print $2}'
-  grep -oE 'starts from \[Tuff\]\([^)]*\) [0-9]+\.[0-9]+\.[0-9]+' "$fork" | awk '{print $NF}'
+  # "|| true": a form that is not in the file is not an error; an empty result is caught below.
+  grep -oE '^### [0-9]+\.[0-9]+\.[0-9]+ ' "$fork" | awk '{print $2}' || true
+  grep -oE 'starts from \[Tuff\]\([^)]*\) [0-9]+\.[0-9]+\.[0-9]+' "$fork" | awk '{print $NF}' || true
 } | sort -V | tail -1 )
 [ -n "$newest" ] || { echo "no Tuff version found in $fork" >&2; exit 2; }
 
