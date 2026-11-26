@@ -225,6 +225,12 @@ async function renew(): Promise<boolean> {
         handOn(fresh)
         return true
       }
+      /* Another session in the same workspace now — signed out and in again
+         while this was on its way, or another tab's renewal taken up: the
+         answer is the old session's, and keeping it would put the previous
+         account's tokens over the one signed in. True: the request waiting
+         is sent again with the session there is now. */
+      if (session.refresh_token !== mine.refresh_token) return true
       setSession(fresh)
       return true
     }
