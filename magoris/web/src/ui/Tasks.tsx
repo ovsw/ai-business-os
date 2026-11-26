@@ -61,6 +61,8 @@ export type TasksProps = {
   who: string
   /** Which labels, by id, comma-separated; empty is any. */
   labels?: string
+  /** Only the tasks another task waits on. */
+  blockers?: boolean
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
   onNavigate: (to: {
@@ -72,6 +74,7 @@ export type TasksProps = {
     dir?: string | undefined
     who?: string | undefined
     labels?: string | undefined
+    blockers?: string | undefined
     list?: string | null | undefined
   }) => void
   /** Whose work "mine" means. */
@@ -95,6 +98,7 @@ export function Tasks({
   dir,
   who,
   labels = '',
+  blockers = false,
   list,
   onNavigate,
   meId,
@@ -130,6 +134,7 @@ export function Tasks({
     setPriority,
     fitsWho,
     fitsLabels,
+    fitsBlockers,
     byColumn,
     EDGE,
     settle,
@@ -149,6 +154,7 @@ export function Tasks({
     onNavigate,
     meId,
     labels,
+    blockers,
   })
   const { taken, setTaken, bar, anchor, carriedWith, undone, undo, setUndo, gone, back, drag, board, layer, handlers } = useBoardMoves({
     canWrite,
@@ -199,6 +205,7 @@ export function Tasks({
     cycles,
     fitsWho,
     fitsLabels,
+    fitsBlockers,
     setTaken,
     anchor,
     today,
@@ -420,6 +427,7 @@ export function Tasks({
           dir={dir}
           who={who}
           labels={labels}
+          blockers={blockers}
           people={people}
           meId={meId}
           allLabels={allLabels}
@@ -477,6 +485,7 @@ export function Tasks({
         onNavigate,
         meId,
         labels,
+        blockers,
         tasks,
         view,
         wide,
@@ -513,6 +522,7 @@ export function Tasks({
         onNavigate,
         meId,
         labels,
+        blockers,
         view,
         wide,
         panel,

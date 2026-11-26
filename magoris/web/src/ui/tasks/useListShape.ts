@@ -28,11 +28,12 @@ export function useListShape({
   cycles,
   fitsWho,
   fitsLabels,
+  fitsBlockers,
   setTaken,
   anchor,
   today,
 }: Pick<TasksProps, 'projectId' | 'group' | 'sort' | 'dir' | 'list'> &
-  Pick<TaskData, 'tasks' | 'folds' | 'justDone' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'fitsWho' | 'fitsLabels'> &
+  Pick<TaskData, 'tasks' | 'folds' | 'justDone' | 'setOpen' | 'people' | 'lists' | 'cycles' | 'fitsWho' | 'fitsLabels' | 'fitsBlockers'> &
   Pick<BoardMoves, 'setTaken' | 'anchor'> &
   Pick<TaskActions, 'today'>) {
   /**
@@ -68,21 +69,30 @@ export function useListShape({
    * that floats away from its parent under a sort is a line nobody can read.
    */
   const shown = useMemo(() => {
-    const keep = (t: Task) => (list === null || t.list_id === list) && fitsWho(t) && fitsLabels(t)
+    const keep = (t: Task) => (list === null || t.list_id === list) && fitsWho(t) && fitsLabels(t) && fitsBlockers(t)
 
     /* A whole task is drawn when it survives, or when something under it
        does — otherwise filtering to "mine" hides my subtask along with the
-       task it is a part of, and the work goes missing rather than narrowing. */
-    const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(keep)))
+       task it is a part of, and the work goes missing rather than narrowing.
+       A part survives as `partsShown` draws it: whose and which labels it may
+       take from its parent, being a blocker it has to be itself. */
+    const part = (parent: Task) => (t: Task) =>
+      (list === null || t.list_id === list) && fitsBlockers(t) && (fitsWho(t) || fitsWho(parent)) && (fitsLabels(t) || fitsLabels(parent))
+    const rows = (tasks ?? []).filter((t) => !t.parent_id && (keep(t) || (parts.get(t.id) ?? []).some(part(t))))
 
     return inOrder(rows, sort, dir)
-  }, [tasks, parts, list, fitsWho, fitsLabels, sort, dir])
+  }, [tasks, parts, list, fitsWho, fitsLabels, fitsBlockers, sort, dir])
 
   /** The parts of one task that survive the same narrowing its parent did. */
   // biome-ignore lint/correctness/useExhaustiveDependencies: justDone is the trigger: a task just finished stays in view until the view changes
   const partsShown = useCallback(
-    (parent: Task) => (parts.get(parent.id) ?? []).filter((t) => (fitsWho(t) || fitsWho(parent)) && (fitsLabels(t) || fitsLabels(parent))),
-    [parts, fitsWho, fitsLabels, justDone],
+    /* Whose and which labels it may take from its parent; being a blocker
+       it has to be itself. */
+    (parent: Task) =>
+      (parts.get(parent.id) ?? []).filter(
+        (t) => fitsBlockers(t) && (fitsWho(t) || fitsWho(parent)) && (fitsLabels(t) || fitsLabels(parent)),
+      ),
+    [parts, fitsWho, fitsLabels, fitsBlockers, justDone],
   )
 
   /*

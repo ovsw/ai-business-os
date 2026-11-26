@@ -4730,6 +4730,9 @@
             "type": "string"
           }
         },
+        "blocking": {
+          "type": "boolean"
+        },
         "repeat": {
           "anyOf": [
             {

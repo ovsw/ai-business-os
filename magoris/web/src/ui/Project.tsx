@@ -82,6 +82,8 @@ export type ProjectProps = {
   who: string
   /** Which labels narrow the list, by id, comma-separated; empty is any. */
   labels: string
+  /** Only the tasks another task waits on. */
+  blockers: boolean
   /** Which one list is on the screen, or null for all of them. */
   list: string | null
   /** Which of Files' places the address names — a kind or `deleted` — or
@@ -98,6 +100,7 @@ export type ProjectProps = {
       dir?: string | undefined
       who?: string | undefined
       labels?: string | undefined
+      blockers?: string | undefined
       list?: string | null | undefined
       /** Files' place; `null` leaves it for a bare `/files`. */
       kind?: string | null | undefined
@@ -127,6 +130,7 @@ export function Project({
   dir,
   who,
   labels,
+  blockers,
   list,
   kind,
   onNavigate: navigate,
@@ -435,6 +439,7 @@ export function Project({
                 dir={dir}
                 who={who}
                 labels={labels}
+                blockers={blockers}
                 onNavigate={onNavigate}
                 meId={meId}
               />

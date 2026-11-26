@@ -42,6 +42,8 @@ export type Task = {
   /** The handles of what it waits on that is still open.
       Empty or absent for nothing. */
   waiting_on?: string[]
+  /** Another task waits on it. */
+  blocking?: boolean
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
 }

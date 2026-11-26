@@ -1623,12 +1623,16 @@ export function TaskDetail({
             )}
 
             {/* What it waits on and what waits on it. */}
+            {/* One per task, as the editor is: a blocker being found or made
+                on one task is not carried to the next and linked there. */}
             {!onABoard() && (
               <Blockers
+                key={taskId}
                 taskId={taskId}
                 blockedBy={task.blocked_by ?? []}
                 blocks={task.blocks ?? []}
                 canWrite={canWrite}
+                self={{ projectId, handle: `${projectKey}-${task.number}` }}
                 {...(canWrite && steps.length === 0 && (task.ancestors?.length ?? 0) === 0
                   ? { adding: blocking, onAdding: setBlocking, bare: true }
                   : {})}
@@ -1646,6 +1650,24 @@ export function TaskDetail({
                   behind.settle(taskId, null, {
                     waiting_on: next.filter((b) => !b.completed_at && b.project_key).map((b) => `${b.project_key}-${b.number}`),
                   })
+                  /* And a task just added is a blocker now, for Only blockers
+                     on the list behind. */
+                  const had = new Set((task.blocked_by ?? []).map((b) => b.id))
+                  for (const b of next) if (!had.has(b.id)) behind.settle(b.id, null, { blocking: true })
+                }}
+                /* A blocker made new is a row the list behind has not got: put
+                   in from the answer, when it was made in this project. */
+                onMadeRow={(row, into) => {
+                  if (into === projectId) behind.lay([row as Row])
+                }}
+                /* One taken away may still block another task, which only the
+                   server knows: asked once its own removal is taken — asked
+                   before, the answer is the old one — and the row told. */
+                onSettled={(removed) => {
+                  if (!removed) return
+                  void api<{ task: { blocks?: unknown[] } }>(`/tasks/${removed}`)
+                    .then((r) => behind.settle(removed, null, { blocking: (r.task.blocks ?? []).length > 0 }))
+                    .catch(() => {})
                 }}
               />
             )}

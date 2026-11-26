@@ -243,6 +243,8 @@ type ViewProps = {
   who: string
   /** Which labels narrow it, by id, comma-separated; empty is any. */
   labels: string
+  /** Only the tasks another task waits on. */
+  blockers: boolean
   /** The project's people, for "whose" beyond mine. */
   people: { actor_id: string; name: string; avatar_url?: string | null | undefined }[]
   /** Whose "mine" is. */
@@ -265,7 +267,23 @@ type ViewProps = {
  * surfaces for one set of questions, so there is one body and neither can
  * offer a control the other has lost.
  */
-function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabels, lists, list, shows, onShows, onPick }: ViewProps) {
+function ViewAnswers({
+  on,
+  group,
+  sort,
+  dir,
+  who,
+  labels,
+  blockers,
+  people,
+  meId,
+  allLabels,
+  lists,
+  list,
+  shows,
+  onShows,
+  onPick,
+}: ViewProps) {
   const picked = new Set(labels ? labels.split(',').filter(Boolean) : [])
   const arranging = on === 'list'
   /*
@@ -294,6 +312,7 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
   const untouched =
     who === 'all' &&
     !labels &&
+    !blockers &&
     (Object.keys(base) as (keyof Shows)[]).every((k) => shows[k] === base[k]) &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
   return (
@@ -421,6 +440,13 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
       {/* Whose, by name. It was everyone or mine,
           which narrows a list to one person only if that person is you. */}
       <WhoFilter value={who} people={people} meId={meId} onPick={(v) => onPick({ who: v })} />
+      {/* What other tasks wait on, and nothing else: the blocker relation
+          itself, so it holds however the blocker came to be one. */}
+      <div className="px-4 pt-3 pb-1">
+        <Toggle testId="view-blockers" on={blockers} onChange={(to) => onPick({ blockers: to ? '1' : '' })} wide>
+          {W.onlyBlockers}
+        </Toggle>
+      </div>
       {allLabels.length > 0 && (
         <div className="flex flex-col gap-2 px-4 pt-3 pb-1">
           <span className="text-base text-ink-2">{FACTS.labels}</span>
@@ -526,7 +552,9 @@ function ViewAnswers({ on, group, sort, dir, who, labels, people, meId, allLabel
              the list's grouping back is a button undoing something the
              person cannot see. */
             onPick(
-              arranging ? { list: null, group: 'list', sort: 'manual', dir: 'asc', who: 'all', labels: '' } : { who: 'all', labels: '' },
+              arranging
+                ? { list: null, group: 'list', sort: 'manual', dir: 'asc', who: 'all', labels: '', blockers: '' }
+                : { who: 'all', labels: '', blockers: '' },
             )
             /* The defaults of the surface being reset, not the list's: a
              board put back to the list's answer would lose its due date
@@ -601,6 +629,7 @@ export function View(
   const plain =
     who === 'all' &&
     !props.labels &&
+    !props.blockers &&
     drawnPlain &&
     (!arranging || (list === null && group === 'list' && sort === 'manual' && dir === 'asc'))
 

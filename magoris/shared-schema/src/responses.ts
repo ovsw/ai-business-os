@@ -709,6 +709,8 @@ export const TaskInProject = z.object({
   /** The handles of what it waits on that is still open and the reader can
    *  see, oldest relation first. */
   waiting_on: z.array(z.string()).optional(),
+  /** Whether another task the reader can see waits on it — a blocker. */
+  blocking: z.boolean().optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
 })

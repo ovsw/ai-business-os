@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { FACTS, HEADS, MAKE, MORE } from '../data/words.js'
 import { NEW as W } from '../words/new.js'
-import { api, everyPage } from '../data/api.js'
+import { api, everyPage, Refused } from '../data/api.js'
 import { recall, remember } from '../data/memory.js'
 import { LABEL, ORDER } from '../data/tools.js'
 import { goTo, known, numbered, parse, type Route } from '../data/route.js'
@@ -72,12 +72,27 @@ export type What =
        * would be the interface inventing one.
        */
       who?: string
+      /**
+       * The task that will wait on this one, when it is made from that
+       * task's screen as its blocker: made and linked in the one request,
+       * and the window then leaves that screen where it is.
+       */
+      blocks?: { id: string; handle: string }
+      /** What was typed before the window opened — the blocker search. */
+      title?: string
     }
   | { kind: 'project' }
   /** An announcement: a title and its words. */
   | { kind: 'post'; projectId: string }
 
-export type Made = { id: string; projectId: string | null }
+export type Made = {
+  id: string
+  projectId: string | null
+  /** A task made to block another, as that task's screen draws it. */
+  blocker?: unknown
+  /** And as its project's list draws it, for the list behind that screen. */
+  task?: unknown
+}
 
 const TITLE: Record<What['kind'], string> = {
   task: MAKE.newTask,
@@ -199,6 +214,7 @@ export function NewDialog({
         project,
         list: what.list ?? '',
         assignees: what.who ? [what.who] : project === was.project ? was.assignees : [],
+        ...(what.title && !writing ? { title: what.title } : {}),
       }
     })
   }, [open])
@@ -325,6 +341,10 @@ function useMake({ what, setD, onClose, onMade, onMore }: MakerProps, more = fal
   /* Counted up each time the window is cleared for the next one, so the
      title can take the caret back. */
   const [again, setAgain] = useState(0)
+  /* Why the last Create was refused, said in the window, which stays open
+     with what was written: a task waiting on fifty already cannot take a
+     fifty-first blocker, and a press that does nothing says nothing. */
+  const [trouble, setTrouble] = useState<string | null>(null)
   const submit = useCallback(
     async (draft: Draft) => {
       /*
@@ -338,6 +358,7 @@ function useMake({ what, setD, onClose, onMade, onMore }: MakerProps, more = fal
       const title = draft.title.trim()
       if (!ready(what, draft) || busy) return
       setBusy(true)
+      setTrouble(null)
       try {
         const made = await make(what, draft, title)
         /*
@@ -391,15 +412,20 @@ function useMake({ what, setD, onClose, onMade, onMore }: MakerProps, more = fal
          * size is for. The list keeps how it was being looked at; another
          * project is opened on its tasks.
          */
-        if (what.kind === 'task') opened(made)
+        /* Not a blocker: it is drawn on the screen it was made from, which
+           is the one being worked on. */
+        if (what.kind === 'task' && !what.blocks) opened(made)
         void Promise.resolve(onMade(made)).catch(() => {})
+      } catch (e) {
+        /* The server's own words for a refusal; for no answer, ours. */
+        setTrouble(e instanceof Refused && e.status < 500 && e.message ? e.message : W.couldNotCreate)
       } finally {
         setBusy(false)
       }
     },
     [busy, onClose, onMade, onMore, setD, what, more],
   )
-  return { submit, busy, again }
+  return { submit, busy, again, trouble }
 }
 
 /** A project: a name and its tools. A task and an announcement are written
@@ -408,7 +434,7 @@ function Maker({ what, d, setD, onClose, onMade }: MakerProps) {
   const first = useRef<HTMLInputElement>(null)
   useEffect(() => first.current?.focus(), [])
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
-  const { submit, busy } = useMake({ what, d, setD, onClose, onMade })
+  const { submit, busy, trouble } = useMake({ what, d, setD, onClose, onMade })
 
   /* One chord that works from every field in the dialog, including the
      description, where Enter has to mean a new line. */
@@ -426,6 +452,11 @@ function Maker({ what, d, setD, onClose, onMade }: MakerProps) {
       testId={`new-${what.kind}`}
       footer={
         <>
+          {trouble && (
+            <span role="alert" data-testid="make-trouble" className="min-w-0 text-sm text-danger">
+              {trouble}
+            </span>
+          )}
           <div className="flex-1" />
           <Button tone="primary" data-testid="make" disabled={!ready(what, d) || busy} onClick={() => void submit(d)}>
             {MORE.create}
@@ -597,6 +628,7 @@ function Writing({
   more,
   again = 0,
   people,
+  trouble = null,
 }: {
   what: What
   testId: string
@@ -618,6 +650,8 @@ function Writing({
   again?: number
   /** Who `@` offers in the words — `docs/specs/task-mentions.md`. */
   people?: readonly Callable[]
+  /** Why the last Create was refused. */
+  trouble?: string | null
 }) {
   const title = useRef<HTMLTextAreaElement>(null)
   const into = useRef<EditorHandle | null>(null)
@@ -663,7 +697,13 @@ function Writing({
       head={head}
       footer={
         <>
-          <span className="text-sm max-sm:hidden text-ink-3">{d.sending || sending(d.doc) ? W.waitingForUpload : W.toCreate}</span>
+          {trouble ? (
+            <span role="alert" data-testid="make-trouble" className="min-w-0 text-sm text-danger">
+              {trouble}
+            </span>
+          ) : (
+            <span className="text-sm max-sm:hidden text-ink-3">{d.sending || sending(d.doc) ? W.waitingForUpload : W.toCreate}</span>
+          )}
           <div className="flex-1" />
           {/* A switch, said as one, off until turned on: on, Create makes
               the task and clears the window for the next. */}
@@ -784,7 +824,7 @@ function Where({ place, making }: { place: React.ReactNode; making: string }) {
 function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extract<What, { kind: 'task' }>>) {
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
   const [more, setMore] = useCreateMore()
-  const { submit, busy, again } = useMake({ what, d, setD, onClose, onMade, ...(onMore ? { onMore } : {}) }, more)
+  const { submit, busy, again, trouble } = useMake({ what, d, setD, onClose, onMade, ...(onMore ? { onMore } : {}) }, more)
   const chips = usePhone()
   const projects = useProjects()
   const { lists, people, labels, cycles, makeLabel } = useOffered(d.project)
@@ -815,10 +855,11 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
   return (
     <Writing
       what={what}
+      trouble={trouble}
       testId="new-task"
       head={
         <Where
-          making={MAKE.newTask}
+          making={what.blocks ? W.newBlockerFor(what.blocks.handle) : MAKE.newTask}
           place={
             <ProjectPick
               projects={projects}
@@ -939,11 +980,12 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
  */
 function PostMaker({ what, d, setD, onClose, onMade }: MakerProps<Extract<What, { kind: 'post' }>>) {
   const set = (part: Partial<Draft>) => setD((was) => ({ ...was, ...part }))
-  const { submit, busy } = useMake({ what, d, setD, onClose, onMade })
+  const { submit, busy, trouble } = useMake({ what, d, setD, onClose, onMade })
   const here = useProjects().find((p) => p.id === what.projectId)
   return (
     <Writing
       what={what}
+      trouble={trouble}
       testId="new-post"
       head={
         <Where
@@ -1007,10 +1049,11 @@ async function make(what: What, d: Draft, title: string): Promise<Made> {
   }
   /* Everything the window asked, in the one request — the endpoint has
      taken all of it, the sprint since the window offered it. */
-  const r = await api<{ id: string; number?: number }>(`/projects/${d.project}/tasks`, {
+  const r = await api<{ id: string; number?: number; blocker?: unknown; task?: unknown }>(`/projects/${d.project}/tasks`, {
     method: 'POST',
     body: JSON.stringify({
       title,
+      ...(what.blocks ? { blocks: what.blocks.id } : {}),
       list_id: d.list || null,
       assignee_ids: d.assignees,
       due_on: d.due || null,
@@ -1023,5 +1066,5 @@ async function make(what: What, d: Draft, title: string): Promise<Made> {
   })
   /* Its number, so the address it opens at is the one a person reads. */
   numbered([{ id: r.id, number: r.number ?? null }], d.project, 'task')
-  return { id: r.id, projectId: d.project }
+  return { id: r.id, projectId: d.project, ...(r.blocker ? { blocker: r.blocker } : {}), ...(r.task ? { task: r.task } : {}) }
 }
