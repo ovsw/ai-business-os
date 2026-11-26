@@ -163,7 +163,12 @@ those files add nothing, and a workspace has no limits.
 - `pnpm e2e`: Playwright, against a seeded server.
 - `pnpm check` runs all of it, with the types, the lint and the build, and
   says at the end whether it is green. `NO_E2E=1 pnpm check` leaves the
-  browser out and says so.
+  browser out and says so. It uses the Postgres already answering at
+  `DATABASE_URL` if there is one, and starts the one in
+  `docker-compose.dev.yml` only when nothing does. The seed makes its
+  first account the server's owner and opens sign-up. With no mail set
+  up, the browser tests that follow an email skip themselves and say so,
+  and the test of handing an invitation over by hand runs instead.
 - `pnpm load` builds a large workspace (10,000 tasks in a project, a
   million messages in a channel, 1,000 members) and fails if a screen's
   data takes longer than 200 ms.
