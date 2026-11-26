@@ -17,9 +17,10 @@
 # /srv/botons/current/ai-business-os/botons.env. The first deploy turns the file that was there into
 # that link, after copying it into the release that ran before.
 #
-# Made once by hand, never touched here (the script stops before switching if one is missing):
-#   /etc/botons/claude-oauth-token   0400 botons   the server's Claude token (README, "Install")
-#   /var/lib/botons/.botons          Botons' data, with botons.db (README, "Move")
+# Made once by hand, never touched here (the script stops before switching if one is missing; on a
+# new server it puts the release in place and stops before starting):
+#   /etc/botons/claude-oauth-token   0400 botons   the server's Claude token (README, "Deploy")
+#   /var/lib/botons/.botons          Botons' data, with botons.db (README, "Backup and restore")
 #
 # The line to go back by hand is printed at the end of every deploy.
 set -euo pipefail
@@ -140,13 +141,12 @@ chown -R root:root "$new"
 chmod -R go-w,a+rX "$new"
 [ -f "$new/server/src/index.ts" ] || { echo "botons: the package has no server/src/index.ts; nothing switched"; rm -rf "$new"; exit 1; }
 
+old=$(readlink -f "$base/current" 2>/dev/null || true)
+[ -d "$old" ] || old=""
 missing=""
 [ -s /etc/botons/claude-oauth-token ] || missing="$missing /etc/botons/claude-oauth-token"
 [ -f "$data/botons.db" ] || missing="$missing $data/botons.db"
-if [ -n "$missing" ]; then echo "botons: missing:$missing; nothing switched (README: Install, Move)"; rm -rf "$new"; exit 1; fi
-
-old=$(readlink -f "$base/current" 2>/dev/null || true)
-[ -d "$old" ] || old=""
+if [ -n "$missing" ] && [ -n "$old" ]; then echo "botons: missing:$missing; nothing switched (README: Deploy)"; rm -rf "$new"; exit 1; fi
 # Once, from the old layout: the settings file becomes a link into the release, and the release
 # that runs now keeps the file it ran with, so going back to it brings that file back.
 if [ -f /etc/botons/env ] && [ ! -L /etc/botons/env ]; then
@@ -173,6 +173,12 @@ for unit in botons.service botons-backup.service botons-backup.timer; do
 done
 ln -sfn "$new" "$base/current.new" && mv -T "$base/current.new" "$base/current"
 systemctl daemon-reload
+# A new server: the release is in place (the restore in the README runs from it), but there is
+# nothing to start yet.
+if [ -n "$missing" ]; then
+  echo "botons: $release is in place but not started; missing:$missing (README: Deploy); then run this deploy again"
+  exit 1
+fi
 systemctl enable --quiet botons botons-backup.timer
 systemctl start botons-backup.timer
 # A failed start must not end the script here (set -e): the check below fails and switches back.

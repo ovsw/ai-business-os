@@ -10,7 +10,7 @@ Systemd user services of the AI Business OS. These files are the source: the liv
 | `t3-fleet-gateway/` | **On the Magoris server, not forge** (system service). One MCP address for starting T3 Code workers on any enrolled machine (forge first), tailnet only at `https://magoris.skate-themis.ts.net:8443/mcp`. Replaces `t3-gateway/` once the PM moves to the server. See `t3-fleet-gateway/README.md`. | `/etc/systemd/system/t3-fleet-gateway.service` on the server (installed by its script, not a symlink) |
 | `t3-gateway/` | **Stopped and disabled on forge since 2026-11-24 (#84):** nothing uses it any more (the PM and Claude's workers go through `t3-fleet-gateway/`). Let a sandboxed agent (a project-manager Boton) start and follow T3 Code workers in its own projects, `127.0.0.1:8768`, not public. One token per agent. See `t3-gateway/README.md`. | `~/.config/systemd/user/t3-gateway.service` |
 
-On the Magoris server, not forge (system services, installed by their own scripts): `botons-server/` (Botons, the PM agents, since #83; see `botons-server/README.md`). The PM no longer uses `t3-gateway/`; nothing else did.
+On the Magoris server, not forge (system services, each deployed by its own script): `botons-server/` (Botons, the PM agents, since #83; see `botons-server/README.md`). The PM no longer uses `t3-gateway/`; nothing else did.
 
 Setting up the Magoris server from scratch, in order (packages, Postgres, firewall, Tailscale, Caddy, each service, the backup, DNS): [`magoris/deploy/SERVER.md`](../magoris/deploy/SERVER.md). Its check that the server's unit files and Caddy config still match this repo: `magoris/deploy/magoris-server-files-check.sh`.
 
@@ -18,7 +18,16 @@ Keys never go here: they stay in `~/.config/ovs/secrets.env`.
 
 ## Versions on the Magoris server
 
-Four pieces of ours run on the Magoris server: Magoris, the hook relay, Botons and the fleet gateway. Magoris and the relay are this repo and are deployed from commits of main only ([`magoris/deploy/magoris-deploy.sh`](../magoris/deploy/README.md), `hook-relay/hook-relay-deploy.sh`). Every other version (Botons, the fleet gateway's commit, Claude Code, Node, uv, Python) is pinned in [`versions.env`](../versions.env) at the root of the repo and nowhere else; the deploy and install scripts read it, so changing what runs is a pull request on that file, then the install in that piece's README.
+Four pieces of ours run on the Magoris server: Magoris, the hook relay, Botons and the fleet gateway. All four are deployed the same way, from a checkout on forge, each by its own script taking a commit of main only: `<script> [--dry-run] [<commit>]` makes a new release folder on the server, switches `current`, checks the piece came up and goes back by itself if not, and prints the line to go back by hand.
+
+| Piece | Command |
+| --- | --- |
+| Magoris | `magoris/deploy/magoris-deploy.sh` |
+| Hook relay | `services/hook-relay/hook-relay-deploy.sh` |
+| Botons | `services/botons-server/botons-deploy.sh` |
+| Fleet gateway | `services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh` |
+
+Settings files without secrets (`hook-relay.toml`, `botons.env`, the fleet gateway's `config.json`) come with each release: the file in `/etc` is a link into `current`, so after a deploy it is the repo's at that commit, and it goes back with a go-back. Secrets are made once on the server and never touched by a deploy. Every version other than our own code (Botons, the fleet gateway's commit, Claude Code, Node, uv, Python) is pinned in [`versions.env`](../versions.env) at the root of the repo and nowhere else; the deploy scripts read it at the deployed commit, so changing what runs is a pull request on that file, then a deploy.
 
 To see whether the server runs what is pinned, from a checkout of main on forge (it only reads; it exits 1 when anything differs or a service is down):
 

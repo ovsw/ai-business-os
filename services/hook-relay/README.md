@@ -210,7 +210,7 @@ Since 2026-11-24 (#84) the Magoris source runs on the Magoris server (`ssh root@
 | Service | systemd `hook-relay` (`server/hook-relay.service`), user `hook-relay`, `127.0.0.1:8767` |
 | Code | `/srv/hook-relay/releases/<time>-<commit>`, `/srv/hook-relay/current` → the running one; its `.venv` is made by uv from `uv.lock` |
 | Tools | uv in `/srv/hook-relay/uv/<version>/uv`, CPython in `/srv/hook-relay/python` (versions in `versions.env` at the root of the repo) |
-| Settings | `/etc/hook-relay/hook-relay.toml` (copy without anything secret: `server/hook-relay.toml`) |
+| Settings | `/etc/hook-relay/hook-relay.toml`, a link to `/srv/hook-relay/current/server/hook-relay.toml`: always `server/hook-relay.toml` at the deployed commit (nothing secret in it) |
 | Secrets | `/etc/hook-relay/secrets.env` (0600, root): `HOOK_RELAY_TUFF_SECRET`, `HOOK_RELAY_TUFF_ROUTINE_URL` (`http://127.0.0.1:7777`), `HOOK_RELAY_TUFF_ROUTINE_KEY`, `HOOK_RELAY_TUFF_TOKEN_CLAUDE`, `HOOK_RELAY_FLEET_TOKEN_CLAUDE`, `HOOK_RELAY_HEALTH_TOKEN` |
 | Claude Code | Botons' pinned CLI `/srv/botons/claude/bin/claude`, used read-only through `/usr/local/lib/hook-relay/hook-relay-claude`, which adds the server's Claude token from `/etc/hook-relay/claude-oauth-token` (0400, `hook-relay`) |
 | Claude's connector | `/etc/hook-relay/tuff-claude-mcp.json` (0400, `hook-relay`) |
@@ -224,7 +224,7 @@ services/hook-relay/hook-relay-deploy.sh --dry-run
 services/hook-relay/hook-relay-deploy.sh
 ```
 
-It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. To go back to a release still on the server, by hand: `ssh root@159.195.35.169 'ln -sfn /srv/hook-relay/releases/<older> /srv/hook-relay/current && systemctl restart hook-relay'` (`ls /srv/hook-relay/releases` for the names). The settings, secrets and Claude files in `/etc/hook-relay` are made once and never overwritten by the script. Logs: `journalctl -u hook-relay`.
+It installs the release, switches `current`, restarts and checks `/health`; on a failed check it switches back and says so. Every deploy ends with the line that goes back to the release before it, by hand (`ln -sfn <release> /srv/hook-relay/current && systemctl restart hook-relay`); the settings come back with it. The secrets and Claude files in `/etc/hook-relay` are made once and never touched by the script. The first deploy turns the settings file that was there into the link, once, after copying it into the release that ran before. Logs: `journalctl -u hook-relay`.
 
 
 ## Adding a source

@@ -19,16 +19,16 @@ through the fleet gateway (`services/t3-fleet-gateway`, #85).
 
 | Path on the server | What |
 | --- | --- |
-| `/srv/botons/current` | → `/srv/botons/releases/<version>`, the package's app, root-owned |
+| `/srv/botons/current` | → `/srv/botons/releases/<time>-<commit>`: the package's app, root-owned, with this folder at that commit in `ai-business-os/` and `release.env` (the commit and the Botons version) |
 | `/srv/botons/node` | Node, the version in `versions.env` (Botons needs 24; the rest of the server runs 22) |
 | `/srv/botons/claude` | Claude Code, the version in `versions.env`, root-owned, no self-update |
 | `/usr/local/lib/botons/botons-claude` | `BOTONS_CLAUDE_BIN`: adds the server's Claude token, then runs the pinned CLI |
-| `/etc/botons/env` | settings, `root:botons` 0640; the source is `botons.env` here |
+| `/etc/botons/env` | settings: a link to `/srv/botons/current/ai-business-os/botons.env`, so always this folder's `botons.env` at the deployed commit |
 | `/etc/botons/claude-oauth-token` | the server's own Claude token (`CLAUDE_CODE_OAUTH_TOKEN_SERVER` on forge), `botons` 0400 |
 | `/var/lib/botons/.botons` | `BOTONS_HOME`: database, workspaces, Claude Code's config (`cli/claude`), backups; the same layout as `~/.botons` on forge |
 
-Files here: `botons-server-install.sh` (install and update), `botons.service`, `botons-backup.service`,
-`botons-backup.timer`, `botons-claude` (the wrapper), `botons.env` (the settings).
+Files here: `botons-deploy.sh` (deploy), `botons.service`, `botons-backup.service`, `botons-backup.timer`,
+`botons-claude` (the wrapper), `botons.env` (the settings).
 
 ## Who can reach it
 
@@ -80,35 +80,45 @@ is online and mentions Ovi), `work_status`/`work_messages`, `work_continue`. A w
 Claude through forge's own Claude Code (`tuff-agent` in forge's `~/.claude.json`) and reports on the task,
 mentioning the PM.
 
-## Install or update
+## Deploy
 
-The versions (Botons, Claude Code, Node) are in `versions.env` at the root of this repo; changing one is a
-pull request on that file. Once it is merged, from a checkout on forge, copy this folder and that file as
-they are on main to the server and run the script there:
+From a checkout on forge, a commit of `main` as it is on GitHub (default: `main` now):
 
 ```sh
-git fetch origin main
-ssh root@159.195.35.169 'rm -rf /root/botons-deploy && mkdir /root/botons-deploy'
-git archive origin/main versions.env services/botons-server | ssh root@159.195.35.169 'tar -x -C /root/botons-deploy'
-ssh root@159.195.35.169 /root/botons-deploy/services/botons-server/botons-server-install.sh --dry-run
-ssh root@159.195.35.169 /root/botons-deploy/services/botons-server/botons-server-install.sh
+services/botons-server/botons-deploy.sh --dry-run
+services/botons-server/botons-deploy.sh
 ```
 
-`--dry-run` prints the pinned versions beside the installed ones and changes nothing.
+`--dry-run` shows what runs now beside what would be deployed, and whether `/etc/botons/env` is the repo's,
+and changes nothing. The versions (Botons, Claude Code, Node) come from `versions.env` at the deployed commit;
+changing one is a pull request on that file, then a deploy. A change to `botons.env`, the units or the wrapper
+is a pull request too, then a deploy.
 
-It installs bubblewrap and socat (Claude Code's sandbox), creates the user, checks Node against nodejs.org's
-SHA-256, takes the package from npm (integrity-checked) and the pinned Claude Code, and installs the units. On
-an update it stops the service, lets Botons back itself up, switches `current`, and starts it again. It never
-overwrites `/etc/botons/env`. Then check, every line `✓` or `•`:
+A deploy makes a new release folder: the package from npm (integrity-checked) with its dependencies, and this
+folder in `ai-business-os/`. It installs bubblewrap and socat (Claude Code's sandbox) and the user when they are
+missing, and Node (checked against nodejs.org's SHA-256) and Claude Code when `versions.env` names other
+versions; those two sit beside the releases, shared by them. Then it stops Botons (running turns get up to two
+minutes), lets Botons back itself up, installs the units and the wrapper, switches `current`, starts Botons and
+waits up to a minute for `/api/health` to answer `ok` from the new release. If it does not, `current` goes back
+to the release that ran before and that one starts again. The newest five releases are kept.
+
+Going back: every deploy ends with the line that goes back to the release before it, by hand
+(`ln -sfn <release> /srv/botons/current && systemctl restart botons`); the settings come back with it, Node
+and Claude Code stay. A newer Botons may have migrated the database, so an older one may then refuse it:
+restore the backup the deploy let Botons make (below), or deploy an older commit of `main`, which brings back
+its versions too. `services/server-versions.sh` shows whether the server runs the pinned versions.
+
+On a new server the first deploy puts the release in place and stops with `not started; missing:
+/etc/botons/claude-oauth-token ... botons.db`: put those there ([SERVER.md](../../magoris/deploy/SERVER.md),
+step 8), then deploy again.
+
+Then check, every line `✓` or `•`:
 
 ```sh
 ssh root@159.195.35.169 'cd /srv/botons/current && runuser -u botons -- env -i HOME=/var/lib/botons $(grep -vE "^#|^$" /etc/botons/env | tr "\n" " ") /srv/botons/node/bin/node scripts/doctor.ts'
 ```
 
-Logs: `journalctl -u botons`. Roll back: put the old version back in `versions.env` (a pull request) and run
-the install again; its release folder is kept, so nothing is downloaded. A newer version may have migrated
-the database, so restore the backup it made first (below). `services/server-versions.sh` shows whether the
-server runs the pinned versions.
+Logs: `journalctl -u botons`.
 
 ## Backup and restore
 
