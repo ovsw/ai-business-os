@@ -1,0 +1,19 @@
+app.magoris.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8787
+}
+
+# The agents' webhook address: Magoris's wake-ups for the agents go to the hook relay on this server
+# (#84, service hook-relay on 127.0.0.1:8767). Only /hooks/tuff/* is served; the relay sees the path
+# without /hooks. Before #84 everything under /hooks went to the relay on forge (copy:
+# Caddyfile.before-relay-move-20261124).
+hooks.magoris.com {
+	@tuff path /hooks/tuff/*
+	handle @tuff {
+		uri strip_prefix /hooks
+		reverse_proxy 127.0.0.1:8767
+	}
+	handle {
+		respond 404
+	}
+}

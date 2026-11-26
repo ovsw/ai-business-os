@@ -1,0 +1,20 @@
+[Unit]
+Description=Magoris: the app (API and web)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=magoris
+Group=magoris
+WorkingDirectory=/srv/magoris/app
+EnvironmentFile=/etc/magoris.env
+Environment=MIGRATE_ON_START=1
+ExecStart=/usr/bin/node --conditions=compiled server/dist/main.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
