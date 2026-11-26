@@ -2018,6 +2018,27 @@ export const Verified = Session.partial().extend({
 })
 
 /**
+ * What a change of address's link is about, read before anything is
+ * pressed — `POST /auth/verify/peek`. `approve` is the old address's yes; `email` the new
+ * address's link, confirmed only from a session of `account`
+ * (`POST /api/me/email/confirm`). The account's address is masked.
+ */
+export const AddressLinkKind = z.enum(['approve', 'email'])
+/** The account a change of address moves: its name, and its address masked. */
+export const AddressLinkAccount = z.object({ id: Uuid, name: z.string(), email: z.string() })
+export const AddressLink = z.object({
+  kind: AddressLinkKind,
+  email: z.string(),
+  account: AddressLinkAccount,
+  /** Whether confirming takes a session of `account`. False for an account
+      whose address was never proved: it has no way to sign in on another
+      device, and confirming puts out
+      whoever held it, so the press alone confirms. False for
+      `approve` too, whose press asks for no session. */
+  needs_session: z.boolean(),
+})
+
+/**
  * An account asked for, waiting on its email — `POST /auth/register`.
  *
  * `email` and `approve` are there for the iPhone and Android builds from
