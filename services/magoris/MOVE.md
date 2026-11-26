@@ -1,5 +1,7 @@
 # Moving projects from Tuff to Magoris
 
+2026-11-26: the repo `ovsw/magoris` named below has since moved into the folder `magoris/` of this repo (#102). What follows is the record of the move as it ran on 2026-11-24.
+
 `tuff_to_magoris.py` moves the STB-R and AI Business OS projects from Tuff to Magoris (#78). Tuff has no export Magoris can read, so it reads Tuff's API (GET only) with the backup agent's token and writes Magoris's API with the agents' tokens. Magoris is a fork of Tuff 1.1.0, so the two APIs are the same software one version apart; `server/src/http` in `ovsw/magoris` is the reference for both.
 
 Only the standard library. Tokens are read from `~/.config/ovs/secrets.env` (`TUFF_BACKUP_TOKEN`, `MAGORIS_TOKEN_CLAUDE`, `MAGORIS_TOKEN_STB_R_PM`) and never printed.

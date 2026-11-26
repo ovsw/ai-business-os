@@ -1,0 +1,95 @@
+# Magoris's checks, for every pull request and push to main that changes
+# something under magoris/ (or this file): what a fresh checkout builds and
+# passes. The types, the permission matrix, the generated types, the server's
+# tests against a real Postgres (row-level security, workspace isolation, the
+# community edition's own), the web tests and the web build.
+#
+# A change elsewhere in the repo, or one of Markdown alone, starts no run.
+#
+# The browser tests (Playwright, `magoris/e2e/`) are not here: they need a
+# seeded server and a browser. Run them yourself with `pnpm check` in
+# magoris/ (its README says how).
+#
+# Tuff's two Docker jobs (the image, and `scripts/setup.sh --try`) are not
+# here: they test Tuff's Docker install, which Magoris does not use.
+name: Magoris CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'magoris/**'
+      - '.github/workflows/magoris-ci.yml'
+      - '!**/*.md'
+  pull_request:
+    paths:
+      - 'magoris/**'
+      - '.github/workflows/magoris-ci.yml'
+      - '!**/*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: magoris-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: magoris
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tracker
+          POSTGRES_PASSWORD: tracker
+          POSTGRES_DB: tracker
+        ports: ['5455:5432']
+        options: >-
+          --health-cmd "pg_isready -U tracker -d tracker"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    # The same roles as a server: the migrations make tracker_app and
+    # tracker_worker, and give them the passwords in these URLs, and
+    # tracker_auth, whose URL and password are made from DATABASE_URL_APP.
+    env:
+      DATABASE_URL: postgres://tracker:tracker@localhost:5455/tracker
+      DATABASE_URL_APP: postgres://tracker_app:tracker_app@localhost:5455/tracker
+      DATABASE_URL_WORKER: postgres://tracker_worker:tracker_worker@localhost:5455/tracker
+      JWT_SECRET: ci-only-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: magoris/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: magoris/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Types
+        run: pnpm typecheck
+      - name: The permission matrix
+        run: pnpm --filter @tracker/shared-schema test
+      - name: Generated types match the schema
+        run: |
+          pnpm generate
+          git diff --exit-code --stat shared-schema/generated \
+            || { echo "::error::magoris/shared-schema/generated is stale: run pnpm generate in magoris/"; exit 1; }
+      - name: Migrations
+        run: pnpm --filter @tracker/server migrate
+      - name: Server tests
+        run: pnpm --filter @tracker/server test
+      - name: Web tests
+        run: pnpm --filter @tracker/web test
+      - name: Build
+        run: pnpm build
