@@ -146,10 +146,10 @@ systemctl stop t3-fleet-gateway 2>/dev/null || true
 # that ran and start that one. The data was not touched, so no copy is put back.
 recover() {
   echo "fleet gateway: the deploy failed midway; starting what ran before again; look now: systemctl status t3-fleet-gateway"
-  # The move from the old layout stopped between moving app and linking current: move app back,
-  # since the unit that is installed still runs from there.
-  if [ -n "${moved:-}" ] && [ -d "$moved" ] && [ ! -L "$base/current" ] && [ ! -e "$base/app" ]; then
-    mv "$moved" "$base/app" || true
+  # This run moved the old code out of app: the unit that is loaded may still run from app, so
+  # make app a link to where the code is now. The next deploy that succeeds removes the link.
+  if [ -n "${moved:-}" ] && [ -d "$moved" ] && [ ! -e "$base/app" ]; then
+    ln -s "$moved" "$base/app" || true
   fi
   [ -z "${old:-}" ] || { ln -sfn "$old" "$base/current.new" && mv -T "$base/current.new" "$base/current"; }
   systemctl reset-failed t3-fleet-gateway 2>/dev/null || true
@@ -172,6 +172,10 @@ put_back() {
 # Once, from the old layout (code in $base/app, no current): that code becomes a release of its
 # own, with the settings file it ran with, and current points at it. Safe to run again: once
 # current is a link, this is skipped.
+if [ ! -L "$base/current" ] && [ -L "$base/app" ]; then
+  # An earlier deploy failed right after moving the old code: app is a link to it. Carry on from there.
+  ln -sfn "$(readlink -f "$base/app")" "$base/current"
+fi
 if [ ! -L "$base/current" ] && [ -d "$base/app" ]; then
   if [ -f "$config" ] && [ ! -L "$config" ]; then
     install -d -m 755 "$base/app/ai-business-os"
@@ -216,6 +220,7 @@ healthy() {
 }
 
 if healthy "$new"; then
+  [ ! -L "$base/app" ] || rm -f "$base/app"  # left by a deploy that failed midway
   echo "fleet gateway: $release runs gateway ${gateway_commit:0:7} and answers"
   ls -1dt "$base"/releases/*/ | tail -n +6 | while read -r d; do  # keep the five newest releases
     d=${d%/}; [ "$d" = "$new" ] || [ "$d" = "$old" ] || rm -rf "$d"
