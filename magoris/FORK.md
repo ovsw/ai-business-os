@@ -50,28 +50,28 @@ the rename and the changes in the table above.
 
 | Item | Tuff's change | State |
 |---|---|---|
-| Security: a new email address is confirmed only from the account that asked | [bdc6c43](https://github.com/usetuff/tuff/commit/bdc6c43), [a8c32db](https://github.com/usetuff/tuff/commit/a8c32db), [2a12d29](https://github.com/usetuff/tuff/commit/2a12d29), [ec7db5d](https://github.com/usetuff/tuff/commit/ec7db5d) | proposed |
-| Security: whoever held an account before its owner took it back keeps nothing | [a6ac99e](https://github.com/usetuff/tuff/commit/a6ac99e), [bc5376b](https://github.com/usetuff/tuff/commit/bc5376b), [a7d9110](https://github.com/usetuff/tuff/commit/a7d9110), [b141fbb](https://github.com/usetuff/tuff/commit/b141fbb) | proposed |
-| Security: an invitation proves an address only if the server mailed it there | [61ad3da](https://github.com/usetuff/tuff/commit/61ad3da) | proposed |
-| Security: a workspace joined before the address was proved is asked about, not kept | [0584ebb](https://github.com/usetuff/tuff/commit/0584ebb) | proposed |
-| Security: an announcement is changed only by its author, the owner, the project's lead, or an agent's connector | [018e6ec](https://github.com/usetuff/tuff/commit/018e6ec) | proposed |
-| Security: an account a sign-in provider made on an unverified email can be taken back | part of [d59e912](https://github.com/usetuff/tuff/commit/d59e912) | proposed |
-| A refresh token asked twice at once gives one session, and a sign-out is not undone | [1da9f4b](https://github.com/usetuff/tuff/commit/1da9f4b), [3ed7dce](https://github.com/usetuff/tuff/commit/3ed7dce) | proposed |
-| The session is renewed a minute before it ends | [dea52e5](https://github.com/usetuff/tuff/commit/dea52e5) | proposed |
-| A notification switch pressed while loading no longer flips back | [36ca778](https://github.com/usetuff/tuff/commit/36ca778) | proposed |
-| A project that had a GitHub repository is deleted fully; a sample project can't link one | [63e6ae2](https://github.com/usetuff/tuff/commit/63e6ae2), [624ca3f](https://github.com/usetuff/tuff/commit/624ca3f), [5e4a161](https://github.com/usetuff/tuff/commit/5e4a161) | proposed |
-| Code blocks show and highlight their language, wrap or number lines, copy in one press | [c20dcbc](https://github.com/usetuff/tuff/commit/c20dcbc) | proposed |
-| A test fails when the code reaches an outside address the guide doesn't name | [1d29102](https://github.com/usetuff/tuff/commit/1d29102), [7e9f647](https://github.com/usetuff/tuff/commit/7e9f647) | proposed |
-| `scripts/check.sh` uses the Postgres already at `DATABASE_URL`; browser tests pass with no mail | [125610c](https://github.com/usetuff/tuff/commit/125610c) | proposed |
-| Documents and announcements as wide as a task; an announcement's title wraps | [06aaa78](https://github.com/usetuff/tuff/commit/06aaa78), [45ae5b9](https://github.com/usetuff/tuff/commit/45ae5b9), [cbb520a](https://github.com/usetuff/tuff/commit/cbb520a) | proposed |
-| A click into a document just opened keeps its caret | [f1b2ba9](https://github.com/usetuff/tuff/commit/f1b2ba9) | proposed |
-| The open project and room are never cut from the sidebar's capped lists | [5559eb9](https://github.com/usetuff/tuff/commit/5559eb9) | proposed |
-| Small looks: segmented control centred, wrapped chip gap, thread dragged to any width | [c919e63](https://github.com/usetuff/tuff/commit/c919e63), [2172bc5](https://github.com/usetuff/tuff/commit/2172bc5), [c4a82b3](https://github.com/usetuff/tuff/commit/c4a82b3), [6a55cc8](https://github.com/usetuff/tuff/commit/6a55cc8) | proposed |
-| Announcement drafts only their author sees | [0b10e43](https://github.com/usetuff/tuff/commit/0b10e43) | proposed |
-| Sign in through your own OpenID Connect provider | [d59e912](https://github.com/usetuff/tuff/commit/d59e912) | proposed |
-| Small UI changes: Subscribe as a switch, task person from a list, new workspace asks for its mark first | [f12f227](https://github.com/usetuff/tuff/commit/f12f227), [63302eb](https://github.com/usetuff/tuff/commit/63302eb), [108430d](https://github.com/usetuff/tuff/commit/108430d), [0a0cd56](https://github.com/usetuff/tuff/commit/0a0cd56) | proposed |
-| The operator's admin gets a Plans tab: who signed up and who pays | [d9192fc](https://github.com/usetuff/tuff/commit/d9192fc) | proposed |
-| Tuff's public site answers agents: Markdown pages, Link headers, an API catalog | [f07c943](https://github.com/usetuff/tuff/commit/f07c943) | proposed |
+| Security: a new email address is confirmed only from the account that asked | [bdc6c43](https://github.com/usetuff/tuff/commit/bdc6c43), [a8c32db](https://github.com/usetuff/tuff/commit/a8c32db), [2a12d29](https://github.com/usetuff/tuff/commit/2a12d29), [ec7db5d](https://github.com/usetuff/tuff/commit/ec7db5d) | taken (#114) |
+| Security: whoever held an account before its owner took it back keeps nothing | [a6ac99e](https://github.com/usetuff/tuff/commit/a6ac99e), [bc5376b](https://github.com/usetuff/tuff/commit/bc5376b), [a7d9110](https://github.com/usetuff/tuff/commit/a7d9110), [b141fbb](https://github.com/usetuff/tuff/commit/b141fbb) | taken (#115) |
+| Security: an invitation proves an address only if the server mailed it there | [61ad3da](https://github.com/usetuff/tuff/commit/61ad3da) | taken (#116) |
+| Security: a workspace joined before the address was proved is asked about, not kept | [0584ebb](https://github.com/usetuff/tuff/commit/0584ebb) | taken (#117) |
+| Security: an announcement is changed only by its author, the owner, the project's lead, or an agent's connector | [018e6ec](https://github.com/usetuff/tuff/commit/018e6ec) | taken (#118) |
+| Security: an account a sign-in provider made on an unverified email can be taken back | part of [d59e912](https://github.com/usetuff/tuff/commit/d59e912) | skipped |
+| A refresh token asked twice at once gives one session, and a sign-out is not undone | [1da9f4b](https://github.com/usetuff/tuff/commit/1da9f4b), [3ed7dce](https://github.com/usetuff/tuff/commit/3ed7dce) | taken (#119) |
+| The session is renewed a minute before it ends | [dea52e5](https://github.com/usetuff/tuff/commit/dea52e5) | taken (#120) |
+| A notification switch pressed while loading no longer flips back | [36ca778](https://github.com/usetuff/tuff/commit/36ca778) | taken (#121) |
+| A project that had a GitHub repository is deleted fully; a sample project can't link one | [63e6ae2](https://github.com/usetuff/tuff/commit/63e6ae2), [624ca3f](https://github.com/usetuff/tuff/commit/624ca3f), [5e4a161](https://github.com/usetuff/tuff/commit/5e4a161) | taken (#122) |
+| Code blocks show and highlight their language, wrap or number lines, copy in one press | [c20dcbc](https://github.com/usetuff/tuff/commit/c20dcbc) | taken (#123) |
+| A test fails when the code reaches an outside address the guide doesn't name | [1d29102](https://github.com/usetuff/tuff/commit/1d29102), [7e9f647](https://github.com/usetuff/tuff/commit/7e9f647) | taken (#124) |
+| `scripts/check.sh` uses the Postgres already at `DATABASE_URL`; browser tests pass with no mail | [125610c](https://github.com/usetuff/tuff/commit/125610c) | taken (#125) |
+| Documents and announcements as wide as a task; an announcement's title wraps | [06aaa78](https://github.com/usetuff/tuff/commit/06aaa78), [45ae5b9](https://github.com/usetuff/tuff/commit/45ae5b9), [cbb520a](https://github.com/usetuff/tuff/commit/cbb520a) | taken (#126) |
+| A click into a document just opened keeps its caret | [f1b2ba9](https://github.com/usetuff/tuff/commit/f1b2ba9) | taken (#127) |
+| The open project and room are never cut from the sidebar's capped lists | [5559eb9](https://github.com/usetuff/tuff/commit/5559eb9) | taken (#128) |
+| Small looks: segmented control centred, wrapped chip gap, thread dragged to any width | [c919e63](https://github.com/usetuff/tuff/commit/c919e63), [2172bc5](https://github.com/usetuff/tuff/commit/2172bc5), [c4a82b3](https://github.com/usetuff/tuff/commit/c4a82b3), [6a55cc8](https://github.com/usetuff/tuff/commit/6a55cc8) | taken (#129) |
+| Announcement drafts only their author sees | [0b10e43](https://github.com/usetuff/tuff/commit/0b10e43) | skipped |
+| Sign in through your own OpenID Connect provider | [d59e912](https://github.com/usetuff/tuff/commit/d59e912) | skipped |
+| Small UI changes: Subscribe as a switch, task person from a list, new workspace asks for its mark first | [f12f227](https://github.com/usetuff/tuff/commit/f12f227), [63302eb](https://github.com/usetuff/tuff/commit/63302eb), [108430d](https://github.com/usetuff/tuff/commit/108430d), [0a0cd56](https://github.com/usetuff/tuff/commit/0a0cd56) | skipped |
+| The operator's admin gets a Plans tab: who signed up and who pays | [d9192fc](https://github.com/usetuff/tuff/commit/d9192fc) | skipped |
+| Tuff's public site answers agents: Markdown pages, Link headers, an API catalog | [f07c943](https://github.com/usetuff/tuff/commit/f07c943) | skipped |
 
 ## How changes are made here
 
