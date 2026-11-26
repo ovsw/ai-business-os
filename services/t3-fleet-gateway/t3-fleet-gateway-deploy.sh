@@ -160,7 +160,7 @@ if [ ! -L "$base/current" ] && [ -d "$base/app" ]; then
     install -d -m 755 "$base/app/ai-business-os"
     install -m 644 "$config" "$base/app/ai-business-os/config.json"
   fi
-  moved=$base/releases/$stamp-app
+  moved=$base/releases/$(date -u +%Y%m%d-%H%M%S)-app
   mv "$base/app" "$moved"
   ln -sfn "$moved" "$base/current"
   echo "fleet gateway: the old code in $base/app is now the release $(basename "$moved")"
