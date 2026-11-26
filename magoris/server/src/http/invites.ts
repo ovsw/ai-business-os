@@ -186,7 +186,13 @@ invites.post('/invites', async (c) => {
               ${hashToken(token)},
               ${ctx.actorId}, now() + ${`${body.data.ttl_hours} hours`}::interval)`
   })
-  if (byHand) await delivered(id, token, body.data.email!, 'by hand')
+  /* A link handed over is held to its address only by the mark. Not marked:
+     the invitation stops here and its link is never given, since nobody
+     holds it yet. */
+  if (byHand && !(await delivered(id, token, body.data.email!, 'by hand'))) {
+    await withActor(ctx.actorId, ctx.workspaceId, (tx) => tx`update invite set deleted_at = now() where id = ${id}`)
+    return c.json({ error: { code: 'invite_failed', message: 'Couldn’t make the invitation. Try again.' } }, 500)
+  }
   await withoutActor(
     (tx) => tx`
       insert into security_event (id, workspace_id, actor_id, kind, meta)
@@ -328,7 +334,15 @@ invites.post('/invites/:id/resend', async (c) => {
   if (was === 'forbidden')
     return c.json({ error: { code: 'forbidden', message: 'You can only invite people onto projects you are on.' } }, 403)
   const byHand = Boolean(was.email) && handsOver(edition.instance, await mailOn())
-  if (byHand) await delivered(id, token, was.email!, 'by hand')
+  /* Not marked: as with a letter not sent, the old one is put back and the
+     new one stops, and its link is never given. */
+  if (byHand && !(await delivered(id, token, was.email!, 'by hand'))) {
+    await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+      await tx`update invite set deleted_at = now() where id = ${id}`
+      await tx`update invite set deleted_at = null where id = ${old} and used_at is null`
+    })
+    return c.json({ error: { code: 'invite_failed', message: 'Couldn’t make the invitation. Try again.' } }, 500)
+  }
   await withoutActor(
     (tx) => tx`
       insert into security_event (id, workspace_id, actor_id, kind, meta)
@@ -383,7 +397,8 @@ async function mayMailInvite(ctx: AuthContext, email: string): Promise<boolean> 
  * request and the letter hold.
  */
 async function delivered(id: string, token: string, email: string, how: 'by mail' | 'by hand'): Promise<boolean> {
-  /* Never thrown: by the time a letter is marked it has gone, and failing
+  /* Never thrown: a hand-over that is not marked is stopped by its caller,
+     before the link is given. By the time a letter is marked it has gone, and failing
      the request then revoked a link the person already held (sending
      again) or answered 500 for an invitation that went. Unmarked, the
      invitation still lets its holder in; it only proves nothing. Said in
