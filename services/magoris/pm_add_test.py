@@ -170,6 +170,52 @@ class PmAdd(unittest.TestCase):
         self.assertEqual(before, {rel: self.read(rel) for rel in before})
         self.assertTrue(all(s.startswith("would") for s in said))
 
+    def test_a_dry_run_of_a_finished_setup_does_not_stop(self):
+        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        said = pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=True)
+        self.assertTrue(any("[tuff.agents] has cpc-r-pm already" in s for s in said))
+        self.assertTrue(any("[tuff.ids] has cpc-r-pm already" in s for s in said))
+
+    def test_a_failed_grant_is_granted_on_the_next_run(self):
+        real = self.server.__call__
+
+        def failing(script, data=""):
+            if "clients projects" in script:
+                self.server.calls.append((script, data))
+                raise pm.Stop("on the server: grant failed")
+            return real(script, data)
+
+        pm.there = failing
+        with self.assertRaises(pm.Stop):
+            pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        self.assertIn("T3_FLEET_GATEWAY_TOKEN_CPC_R_PM_CLIENT=Cl1ent\n", self.read("secrets.env"))
+        pm.there = self.server
+        self.server.existing = True
+        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        self.assertEqual(sum("clients token" in s for s, _ in self.server.calls), 1)
+        self.assertEqual(sum("clients projects" in s for s, _ in self.server.calls), 2)
+
+    def test_an_alias_for_another_project_stops_before_a_fleet_client(self):
+        path = self.dir / "services/t3-fleet-gateway/config.json"
+        config = json.loads(path.read_text())
+        config["projects"].append({"alias": "cpc-r", "host": "forge", "t3ProjectId": "99999999-2222-3333-4444-555555555555"})
+        path.write_text(json.dumps(config))
+        with self.assertRaises(pm.Stop) as e:
+            pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        self.assertIn("fix it by hand", str(e.exception))
+        self.assertFalse(any("clients token" in s for s, _ in self.server.calls))
+
+    def test_half_written_prompts_are_finished(self):
+        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        (self.dir / "prompts/cpc-r-pm/routines/tuff-wake-up.md").unlink()
+        instructions = self.read("prompts/cpc-r-pm/instructions.md") + "\nEdited by hand.\n"
+        (self.dir / "prompts/cpc-r-pm/instructions.md").write_text(instructions)
+        said = pm.write_texts(pm.names("CPC-R"), "Cypress Cove", "cpc-r", dry=False)
+        self.assertIn("routines/tuff-wake-up.md", said)
+        self.assertTrue((self.dir / "prompts/cpc-r-pm/routines/tuff-wake-up.md").exists())
+        self.assertEqual(self.read("prompts/cpc-r-pm/instructions.md"), instructions)
+        self.assertEqual(self.read("prompts/README.md").count("cpc-r-pm]"), 1)
+
     def test_wrong_input_stops_before_anything(self):
         for args in [("cpc-r", None, None), ("CPC-R", "cpc-r", None), ("CPC-R", "Cpc", T3), ("CPC-R", "cpc-r", "nope")]:
             with self.assertRaises(pm.Stop):

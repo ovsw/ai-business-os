@@ -15,7 +15,8 @@ and skips each part that is there already, so it can be run again after a failur
    the server (magoris/server/src/agentSeat.ts). Its token goes into forge's secrets.env as
    MAGORIS_TOKEN_<PROJECT>_PM.
 3. With --repo: a fleet gateway client for it, on forge and that T3 project only; the token goes into
-   secrets.env as T3_FLEET_GATEWAY_TOKEN_<PROJECT>_PM, and the alias into the gateway's config.json.
+   secrets.env as T3_FLEET_GATEWAY_TOKEN_<PROJECT>_PM (its client id beside it, as ..._CLIENT), and the
+   alias into the gateway's config.json.
 4. In Botons on the server, through its API with the relay's paired-device key: its connectors
    (tuff-<project> for Magoris, fleet-<project> with --repo), the bot "<project> PM" with the STB-R PM's
    brain, model, access, time zone and group, and its routine "Tuff wake-up".
@@ -144,28 +145,33 @@ and `services/botons-server/botons-prompts-check.sh` confirms it.
 
 
 def write_texts(n: dict, site: str, repo: str | None, dry: bool) -> str:
+    """Writes each of the manager's files and its prompts/README.md row that is missing; keeps the rest."""
     folder = REPO / "prompts" / n["folder"]
-    if folder.exists():
-        return f"prompts/{n['folder']} is there already; left as it is"
     src = REPO / "prompts" / TEMPLATE
-    files = {
-        "instructions.md": make_text((src / "instructions.md").read_text(), n, site, bool(repo)),
-        "routines/tuff-wake-up.md": make_text((src / "routines/tuff-wake-up.md").read_text(), n, site, bool(repo)),
-        "README.md": readme(n, site, repo),
+    makers = {
+        "instructions.md": lambda: make_text((src / "instructions.md").read_text(), n, site, bool(repo)),
+        "routines/tuff-wake-up.md": lambda: make_text((src / "routines/tuff-wake-up.md").read_text(), n, site, bool(repo)),
+        "README.md": lambda: readme(n, site, repo),
     }
+    files = {rel: make() for rel, make in makers.items() if not (folder / rel).exists()}
     index = REPO / "prompts/README.md"
     rows = index.read_text().splitlines(keepends=True)
+    listed = any(x.startswith(f"| [{n['folder']}](") for x in rows)
     last = max((i for i, x in enumerate(rows) if x.startswith("| [")), default=None)
-    if last is None:
+    if not listed and last is None:
         raise Stop("prompts/README.md has no table of folders to add the manager to")
+    if not files and listed:
+        return f"prompts/{n['folder']} is there already; left as it is"
+    todo = ([f"prompts/{n['folder']}/ ({', '.join(files)})"] if files else []) + ([] if listed else ["its row in prompts/README.md"])
     if dry:
-        return f"would write prompts/{n['folder']}/ ({', '.join(files)}) and add it to prompts/README.md"
+        return f"would write {' and '.join(todo)}"
     for rel, text in files.items():
         (folder / rel).parent.mkdir(parents=True, exist_ok=True)
         (folder / rel).write_text(text)
-    rows.insert(last + 1, f"| [{n['folder']}]({n['folder']}) | the {n['bot']}, project manager for {n['project']} | Botons on the Magoris server |\n")
-    index.write_text("".join(rows))
-    return f"wrote prompts/{n['folder']}/ and added it to prompts/README.md"
+    if not listed:
+        rows.insert(last + 1, f"| [{n['folder']}]({n['folder']}) | the {n['bot']}, project manager for {n['project']} | Botons on the Magoris server |\n")
+        index.write_text("".join(rows))
+    return f"wrote {' and '.join(todo)}"
 
 
 def text_of(n: dict, rel: str) -> str:
@@ -247,9 +253,22 @@ def seat(n: dict, dry: bool) -> tuple[str, str | None]:
     return f"seated \"{n['bot']}\" in Magoris (agent {agent}), its token kept as {n['magoris_var']}", agent
 
 
+def grant(client: str, t3_project: str) -> None:
+    there(f"t3-fleet-gateway clients projects {shlex.quote(client)} --project {shlex.quote('@forge/' + t3_project)} >/dev/null")
+
+
 def fleet_token(n: dict, t3_project: str, dry: bool) -> str:
+    """The manager's fleet gateway client. Its id is kept beside its token, as <fleet_var>_CLIENT, so a run
+    after a failed project grant grants it again instead of making another client."""
+    client_var = n["fleet_var"] + "_CLIENT"
     if secret(n["fleet_var"]):
-        return f"{n['fleet_var']} is in secrets.env already; no new fleet client"
+        client = secret(client_var)
+        if not client:
+            return f"{n['fleet_var']} is in secrets.env already; no new fleet client"
+        if dry:
+            return f"{n['fleet_var']} is in secrets.env already; would grant its client {client} T3 project {t3_project} again"
+        grant(client, t3_project)
+        return f"{n['fleet_var']} is in secrets.env already; its client {client} has T3 project {t3_project}"
     if dry:
         return f"would make the fleet gateway client {n['relay']} (forge, T3 project {t3_project}) and keep its token as {n['fleet_var']}"
     out = there(
@@ -260,8 +279,11 @@ def fleet_token(n: dict, t3_project: str, dry: bool) -> str:
     if not m or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
         raise Stop("unexpected answer from the fleet gateway; check: t3-fleet-gateway clients list")
     client = m.group(1)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", client):
+        raise Stop("unexpected client id from the fleet gateway; check: t3-fleet-gateway clients list")
+    keep_secret(client_var, client)
     keep_secret(n["fleet_var"], token)
-    there(f"t3-fleet-gateway clients projects {shlex.quote(client)} --project {shlex.quote('@forge/' + t3_project)} >/dev/null")
+    grant(client, t3_project)
     return f"made fleet client {client} for T3 project {t3_project}, its token kept as {n['fleet_var']} (expires in 90 days)"
 
 
@@ -338,7 +360,9 @@ def botons(n: dict, repo: bool, dry: bool) -> tuple[list[str], str | None]:
 # ---------------------------------------------------------------- the repo's settings
 
 
-def toml_line(path: pathlib.Path, table: str, key: str, value: str, dry: bool) -> str:
+def toml_line(path: pathlib.Path, table: str, key: str, value: str | None, dry: bool) -> str:
+    """Adds key = "value" to [table]. value is None in a dry run that cannot know it yet: then only
+    whether the key is there is checked."""
     rel = path.relative_to(REPO)
     lines = path.read_text().splitlines(keepends=True)
     try:
@@ -348,11 +372,13 @@ def toml_line(path: pathlib.Path, table: str, key: str, value: str, dry: bool) -
     end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")), len(lines))
     for i in range(start + 1, end):
         if re.match(rf"\s*{re.escape(key)}\s*=", lines[i]):
-            if f'"{value}"' in lines[i]:
+            if value is None or f'"{value}"' in lines[i]:
                 return f"{rel} [{table}] has {key} already"
             raise Stop(f"{rel} [{table}] has another {key}: {lines[i].strip()}; fix it by hand")
     if dry:
-        return f"would add {key} = \"{value}\" to [{table}] in {rel}"
+        return f"would add {key} = \"{value or 'its id'}\" to [{table}] in {rel}"
+    if value is None:
+        raise Stop(f"no value for {key} in [{table}]")
     at = end
     while at > start + 1 and not lines[at - 1].strip():
         at -= 1
@@ -364,7 +390,11 @@ def toml_line(path: pathlib.Path, table: str, key: str, value: str, dry: bool) -
 def gateway_alias(alias: str, t3_project: str, description: str, dry: bool) -> str:
     path = REPO / "services/t3-fleet-gateway/config.json"
     config = json.loads(path.read_text())
-    if any(p.get("alias") == alias for p in config["projects"]):
+    have = next((p for p in config["projects"] if p.get("alias") == alias), None)
+    if have:
+        if (have.get("host"), have.get("t3ProjectId")) != ("forge", t3_project):
+            raise Stop(f"the fleet gateway's alias {alias} is T3 project {have.get('t3ProjectId')} on "
+                       f"{have.get('host')}, not {t3_project} on forge; fix it by hand")
         return f"the fleet gateway has the alias {alias} already"
     if dry:
         return f"would add the alias {alias} (T3 project {t3_project} on forge) to services/t3-fleet-gateway/config.json"
@@ -416,13 +446,15 @@ def run(project: str, site: str, repo: str | None, t3_project: str | None, repo_
     done, agent = seat(n, dry)
     said.append(done)
     if repo:
+        # The alias first: one that names another project stops the command before a fleet client is made.
+        alias = gateway_alias(repo, t3_project, repo_desc or f"{n['project']} ({site})", dry)
         said.append(fleet_token(n, t3_project, dry))
-        said.append(gateway_alias(repo, t3_project, repo_desc or f"{n['project']} ({site})", dry))
+        said.append(alias)
     done_botons, routine = botons(n, bool(repo), dry)
     said += done_botons
     toml = REPO / "services/hook-relay/server/hook-relay.toml"
-    said.append(toml_line(toml, "tuff.agents", n["relay"], routine or "rt_…", dry))
-    said.append(toml_line(toml, "tuff.ids", n["relay"], agent or "<agent id>", dry))
+    said.append(toml_line(toml, "tuff.agents", n["relay"], routine, dry))
+    said.append(toml_line(toml, "tuff.ids", n["relay"], agent, dry))
     said.append(secrets_map(n, bool(repo), dry))
     return said
 
