@@ -14,6 +14,14 @@ export const NEW = say({
   noOne: ['No one', 'Personne'],
   labels: [(n: number) => (n === 1 ? `${n} label` : `${n} labels`), (n: number) => (one(n) ? `${n} étiquette` : `${n} étiquettes`)],
   dueOfNewTask: ['Due date of the new task', 'Échéance de la nouvelle tâche'],
+  /* The tasks the new one waits on, picked as it is made. */
+  blockedBy: ['Blocked by', 'Bloquée par'],
+  blockersOf: [(said: string) => `Tasks ${said} waits on`, (said: string) => `Tâches attendues par ${said}`],
+  blockers: [
+    (n: number) => (n === 1 ? `${n} blocker` : `${n} blockers`),
+    (n: number) => (one(n) ? `${n} tâche bloquante` : `${n} tâches bloquantes`),
+  ],
+  findBlockerExample: ['e.g. Logo files', 'ex. Fichiers du logo'],
   postTitle: ['Announcement title', 'Titre de l’annonce'],
   writePost: ['Write your announcement…', 'Rédigez votre annonce…'],
   /* The switch beside Create that keeps the window open for the next

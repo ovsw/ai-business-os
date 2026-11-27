@@ -360,3 +360,36 @@ test('a blocker made from the waiting task’s screen is made and linked at once
   const edited = await patch(`/api/tasks/${made.body.id}`, s.token, { blocks: hidden.id })
   assert.equal((await get(`/api/tasks/${hidden.id}`, s.token)).body.task.blocked_by.length, 0, JSON.stringify(edited.body))
 })
+
+test('a task made with what it waits on is made and linked at once, and refused whole for one it cannot see', async () => {
+  const s = await scene()
+  const logo = await task(s.web, s.token, 'Get the logo files', { list_id: s.webTodo })
+  const copy = await task(s.mob, s.token, 'Approve the copy', { list_id: s.mobTodo })
+
+  const made = await post(`/api/projects/${s.web}/tasks`, s.token, {
+    title: 'Landing page',
+    list_id: s.webTodo,
+    blocked_by: [logo.id, copy.id, logo.id.toUpperCase()],
+  })
+  assert.equal(made.status, 201, JSON.stringify(made.body))
+  const waiting = await get(`/api/tasks/${made.body.id}`, s.token)
+  assert.deepEqual(waiting.body.task.blocked_by.map((b: J) => b.id).sort(), [logo.id, copy.id].sort())
+  assert.equal((await rowOf(s.web, s.token, made.body.id)).waiting_on.length, 2)
+
+  // One the maker cannot see: refused, and nothing made.
+  const before = ((await get(`/api/projects/${s.web}/tasks`, s.onlyWeb.token)).body.tasks as J[]).length
+  const refused = await post(`/api/projects/${s.web}/tasks`, s.onlyWeb.token, { title: 'Stray', blocked_by: [logo.id, copy.id] })
+  assert.equal(refused.status, 404, JSON.stringify(refused.body))
+  assert.equal(((await get(`/api/projects/${s.web}/tasks`, s.onlyWeb.token)).body.tasks as J[]).length, before)
+
+  // With blocks too, a loop is refused and nothing made.
+  const loop = await post(`/api/projects/${s.web}/tasks`, s.token, { title: 'Round', blocks: made.body.id, blocked_by: [logo.id] })
+  assert.equal(loop.status, 201, 'no loop: logo does not wait on the landing page')
+  const round = await post(`/api/projects/${s.web}/tasks`, s.token, { title: 'Round again', blocks: logo.id, blocked_by: [made.body.id] })
+  assert.equal(round.status, 409, JSON.stringify(round.body))
+  assert.equal(round.body.error.code, 'cycle')
+
+  // Never set by an edit.
+  await patch(`/api/tasks/${logo.id}`, s.token, { blocked_by: [copy.id] })
+  assert.deepEqual((await get(`/api/tasks/${logo.id}`, s.token)).body.task.blocked_by, [])
+})
