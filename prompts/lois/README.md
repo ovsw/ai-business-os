@@ -30,8 +30,6 @@ Paste everything below the line `--- paste from here ---` of a file.
 
 **Ovi's steps for #155**: give Lois a Magoris connector in Grok Bot (a seat on the client projects she handles); paste the edits above to Lois; then check that a client message in one project shows up as a Magoris task with its link.
 
-Lois's seat in Magoris was made on 2026-11-27: agent "Lois", on CPC-R only, with no wake-up address (she comes to Magoris herself). Her connector in Grok Bot, not added yet, is the address `https://app.magoris.com/mcp` with the header `Authorization: Bearer <MAGORIS_TOKEN_LOIS>`, the value from forge's `secrets.env`. A project she takes on later is added to her seat on the Agents page in Magoris.
-
 ## Decisions of 2026-11-10 (Ovi)
 
 - **One project at a time.** Lois goes live on CPC first; the other 14 client projects are listed as "not yet in scope" and get no write and no Ping until Ovi adds each one. The scope list is in the standing instructions.
