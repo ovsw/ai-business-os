@@ -53,7 +53,6 @@ export function Connect() {
   })()
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.docTitle
   }, [])
 

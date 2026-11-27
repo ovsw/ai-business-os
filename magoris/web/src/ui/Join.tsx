@@ -50,9 +50,7 @@ export function Join({ token }: { token: string }) {
       if (read.email) setEmail(read.email)
     })
   }, [token])
-  /* The same face as signing up, which is what this is for somebody new. */
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark')
     document.title = W.docTitle
   }, [])
 
