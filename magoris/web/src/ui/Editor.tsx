@@ -331,8 +331,12 @@ export function Editor({
        * changes and Enter pick whatever was first when the editor was made.
        */
       handleKeyDown: (view, event) => {
-        /* Where the caret really is, before any key acts on it. */
-        if (!event.isComposing) caughtUp(view)
+        /* Where the caret really is, before any key acts on it. Only for a
+           key the person pressed: on Chrome for Android ProseMirror hands
+           Enter here itself, from inside its reading of the page, and
+           reading the page again from there would hand it over again
+           without end. */
+        if (!event.isComposing && event.isTrusted) caughtUp(view)
         const now = live.current
         /* Who `@` is offering, before anything else reads the arrows. */
         const call = calls.current
