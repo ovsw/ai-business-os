@@ -12,7 +12,7 @@ relay, both on the same server. It replaced the old forge-only T3 gateway, which
 | Server (`magoris`, 159.195.35.169) | systemd service `t3-fleet-gateway`, user `t3-fleet-gateway`, listening on `127.0.0.1:3790` only. |
 | Server | `tailscale serve` publishes it to the tailnet only: **`https://magoris.skate-themis.ts.net:8443/mcp`**. No Caddy route, no Funnel, firewall unchanged. Processes on the server can also use `http://127.0.0.1:3790/mcp`. |
 | forge | T3 Code as it was. `tailscale serve` adds a tailnet-only HTTPS door to it: `https://forge.skate-themis.ts.net:3774` → `127.0.0.1:3773` (the gateway accepts only `https` for other machines). Undo: `tailscale serve --https=3774 off`. |
-| forge | The gateway mints T3 pairing codes there with `ssh ovs@forge.skate-themis.ts.net /home/ovs/.t3/bin/t3 auth pairing create …` over Tailscale SSH, at enrollment and when it renews its T3 credential (every ~25 days). |
+| forge | The gateway mints T3 pairing codes there with `ssh -p 2222 ovs@forge.skate-themis.ts.net t3 auth pairing create …`, at enrollment and when it renews its T3 credential (every ~25 days). That is forge's own sshd, not Tailscale SSH (whose "check" rule wants a browser sign-in no script can give): it listens on forge's tailnet address only, port 2222, lets in only `ovs` from `magoris` with a key, and that key may only run `t3-pairing-only.sh` (see "forge's pairing door" below). |
 
 | Path on the server | What |
 | --- | --- |
@@ -67,12 +67,25 @@ The gateway's SSH key (for the pairing command on machines reached over ssh) is 
 `BatchMode=yes`); its public half is the `t3-fleet-gateway@magoris` key in the MacBook steps below. It
 already exists; on a new server, make one as root with
 `runuser -u t3-fleet-gateway -- ssh-keygen -t ed25519 -N "" -C t3-fleet-gateway@magoris -f /var/lib/t3-fleet-gateway/.ssh/id_ed25519`.
-forge does not need it (Tailscale SSH lets the server in).
 
-The first install also needed, once: the forge host key for the service user
-(`ssh-keygen -F forge.skate-themis.ts.net -f /root/.ssh/known_hosts` into
-`/var/lib/t3-fleet-gateway/.ssh/known_hosts`), `tailscale serve --bg --https=8443 http://127.0.0.1:3790`
-on the server and `tailscale serve --bg --https=3774 http://127.0.0.1:3773` on forge.
+The first install also needed, once: `tailscale serve --bg --https=8443 http://127.0.0.1:3790` on the
+server and `tailscale serve --bg --https=3774 http://127.0.0.1:3773` on forge.
+
+### forge's pairing door
+
+Set up 2026-11-27, after the pairing probe timed out because Tailscale SSH asked for a browser sign-in:
+
+- `~/.local/bin/t3-pairing-only.sh` (this folder's) and, in `~/.ssh/authorized_keys`,
+  `command="/home/ovs/.local/bin/t3-pairing-only.sh",from="100.107.76.107",restrict ssh-ed25519 AAAA… t3-fleet-gateway@magoris`.
+- `/etc/ssh/sshd_config.d/10-t3-fleet-gateway.conf`: `Port 2222`, `ListenAddress 100.118.199.2` (forge's
+  tailnet address), `AllowUsers ovs@100.107.76.107` (magoris), public key only, no forwarding. sshd is
+  enabled; the drop-in `/etc/systemd/system/sshd.service.d/tailnet.conf` starts it after Tailscale and
+  retries until that address exists.
+- ufw: `allow in on tailscale0 to any port 2222 proto tcp`.
+- On the server, the service user's known_hosts has `[forge.skate-themis.ts.net]:2222` with forge's ED25519
+  host key (`SHA256:PZ27S3uLW9OYCRYddpY06+4H1+/lkOHQihBTdlPAeHE`).
+
+Undo: `sudo systemctl disable --now sshd`, remove the two drop-ins and the ufw rule, and the key line.
 
 Check it any time: `ssh root@159.195.35.169 t3-fleet-gateway doctor` (every line should be `OK`).
 Logs: `journalctl -u t3-fleet-gateway`.
@@ -212,7 +225,6 @@ The same token got `insufficient_scope` for `stb-r`, and the PM token for `fleet
 - The data folder holds forge's T3 credential in plain text: whoever reads it can start full-access
   threads on forge until the credential expires or is revoked (`t3 auth session list` /
   `t3 auth session revoke <id>` on forge).
-- Tailscale SSH lets any user or process on the server log in to forge as `ovs` (it trusts the machine,
-  not the local user). That was already so before this gateway; the gateway uses it only for pairing.
-  Narrowing it is a tailnet policy change (for example SSH from `magoris` only to a dedicated forge user
-  that may run nothing but the pairing command).
+- The gateway reaches forge only through its pairing door: its key may mint pairing codes and read the
+  t3 version, nothing else. Tailscale SSH from the server to forge still asks for a browser sign-in
+  (the tailnet's "check" rule), so no process there gets a shell on forge unattended.
