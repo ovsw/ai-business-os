@@ -35,8 +35,10 @@ test('a notification switch pressed while its screen is reading stays where it w
   let asked = 0
   await page.route('**/api/inbox/settings', async (route: Route) => {
     if (route.request().method() !== 'GET') return route.continue()
-    asked++
     const answer = await route.fetch()
+    /* Counted once the server has answered: a press before that could be
+       read by this very answer, and prove nothing. */
+    asked++
     await held
     await route.fulfill({ response: answer })
   })
