@@ -42,10 +42,10 @@ class FakeServer:
         self.calls.append((script, data))
         if "agentSeat.js" in script:
             if self.existing:
-                return json.dumps({"agent_id": AGENT, "project": "CPC-R", "existing": True}) + "\n"
-            return "Connected\n" + json.dumps({"agent_id": AGENT, "project": "CPC-R", "token": "tuff_seat_token"}) + "\n"
+                return json.dumps({"agent_id": AGENT, "project": "QAZ-R", "existing": True}) + "\n"
+            return "Connected\n" + json.dumps({"agent_id": AGENT, "project": "QAZ-R", "token": "tuff_seat_token"}) + "\n"
         if "clients token" in script:
-            return 'Created client Cl1ent ("cpc-r-pm", operate access to host forge only). Its token expires …:\nfleet_token_1\nThis is the only time…\n'
+            return 'Created client Cl1ent ("qaz-r-pm", operate access to host forge only). Its token expires …:\nfleet_token_1\nThis is the only time…\n'
         if "clients projects" in script:
             return ""
         if "node --input-type=module" in script:
@@ -75,44 +75,46 @@ class PmAdd(unittest.TestCase):
         return (self.dir / rel).read_text()
 
     def test_with_a_repo_every_part_is_made(self):
-        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
-        text = self.read("prompts/cpc-r-pm/instructions.md")
-        self.assertIn('Botons: bot "CPC-R PM", instructions', text)
-        self.assertIn("one project: CPC-R, the Cypress Cove website.", text)
-        self.assertIn("the tuff-cpc-r connector", text)
-        self.assertIn("the fleet-cpc-r connector", text)
+        pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        text = self.read("prompts/qaz-r-pm/instructions.md")
+        self.assertIn('Botons: bot "QAZ-R PM", instructions', text)
+        self.assertIn("one project: QAZ-R, the Quiet Azure website.", text)
+        self.assertIn("the tuff-qaz-r connector", text)
+        self.assertIn("the fleet-qaz-r connector", text)
         self.assertNotIn("STB-R", text)
-        routine = self.read("prompts/cpc-r-pm/routines/tuff-wake-up.md")
-        self.assertIn('Botons: routine "Tuff wake-up" of bot "CPC-R PM", instruction', routine)
-        self.assertIn("How agents work on CPC-R", routine)
-        self.assertIn("the tuff-cpc-r connector", routine)
-        self.assertIn("pm-add.py", self.read("prompts/cpc-r-pm/README.md"))
+        routine = self.read("prompts/qaz-r-pm/routines/tuff-wake-up.md")
+        self.assertIn('Botons: routine "Tuff wake-up" of bot "QAZ-R PM", instruction', routine)
+        self.assertIn("How agents work on QAZ-R", routine)
+        self.assertIn("the tuff-qaz-r connector", routine)
+        self.assertIn("pm-add.py", self.read("prompts/qaz-r-pm/README.md"))
         self.assertNotIn("moved from Tuff", text)
-        self.assertIn("| [cpc-r-pm](cpc-r-pm) | the CPC-R PM,", self.read("prompts/README.md"))
+        self.assertIn("| [qaz-r-pm](qaz-r-pm) | the QAZ-R PM,", self.read("prompts/README.md"))
 
         secrets = self.read("secrets.env")
-        self.assertIn("MAGORIS_TOKEN_CPC_R_PM=tuff_seat_token\n", secrets)
-        self.assertIn("T3_FLEET_GATEWAY_TOKEN_CPC_R_PM=fleet_token_1\n", secrets)
+        self.assertIn("MAGORIS_TOKEN_QAZ_R_PM=tuff_seat_token\n", secrets)
+        self.assertIn("T3_FLEET_GATEWAY_TOKEN_QAZ_R_PM=fleet_token_1\n", secrets)
         self.assertEqual((self.dir / "secrets.env").stat().st_mode & 0o777, 0o600)
 
         toml = self.read("services/hook-relay/server/hook-relay.toml")
         agents = toml.split("[tuff.agents]")[1].split("[")[0]
         ids = toml.split("[tuff.ids]")[1].split("[")[0]
-        self.assertIn('cpc-r-pm = "rt_new123"', agents)
-        self.assertIn(f'cpc-r-pm = "{AGENT}"', ids)
+        self.assertIn('qaz-r-pm = "rt_new123"', agents)
+        self.assertIn(f'qaz-r-pm = "{AGENT}"', ids)
         config = json.loads(self.read("services/t3-fleet-gateway/config.json"))
-        alias = [p for p in config["projects"] if p["alias"] == "cpc-r"]
+        alias = [p for p in config["projects"] if p["alias"] == "qaz-r"]
         self.assertEqual((alias[0]["t3ProjectId"], alias[0]["host"]), (T3, "forge"))
+        # A T3 project with no default model refuses every launch: the alias names one.
+        self.assertEqual(alias[0]["modelSelection"], pm.FLEET_MODEL)
         secrets_map = self.read("services/SECRETS.md")
-        self.assertIn("`MAGORIS_TOKEN_CPC_R_PM`", secrets_map)
-        self.assertIn("`T3_FLEET_GATEWAY_TOKEN_CPC_R_PM`", secrets_map)
+        self.assertIn("`MAGORIS_TOKEN_QAZ_R_PM`", secrets_map)
+        self.assertIn("`T3_FLEET_GATEWAY_TOKEN_QAZ_R_PM`", secrets_map)
 
         seat = next(s for s, _ in self.server.calls if "agentSeat.js" in s)
-        self.assertIn("'CPC-R PM' --webhook https://hooks.magoris.com/hooks/tuff/cpc-r-pm", seat)
+        self.assertIn("'QAZ-R PM' --webhook https://hooks.magoris.com/hooks/tuff/qaz-r-pm", seat)
         grant = next(s for s, _ in self.server.calls if "clients projects" in s)
         self.assertIn(f"Cl1ent --project @forge/{T3}", grant)
         want = json.loads(next(d for s, d in self.server.calls if "node --input-type=module" in s))
-        self.assertEqual([c["name"] for c in want["connectors"]], ["tuff-cpc-r", "fleet-cpc-r"])
+        self.assertEqual([c["name"] for c in want["connectors"]], ["tuff-qaz-r", "fleet-qaz-r"])
         self.assertEqual([c["token"] for c in want["connectors"]], ["tuff_seat_token", "fleet_token_1"])
         self.assertEqual(want["instructions"], text.partition(pm.MARKER + "\n")[2].strip())
         self.assertEqual(want["template"], "STB-R PM")
@@ -146,11 +148,11 @@ class PmAdd(unittest.TestCase):
         self.assertIn("MAGORIS_TOKEN_DGC_PM=", self.read("secrets.env"))
 
     def test_a_second_run_adds_nothing(self):
-        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
-        before = {rel: self.read(rel) for rel in COPIED[1:] + ["secrets.env", "prompts/cpc-r-pm/instructions.md"]}
-        self.assertEqual(before["prompts/README.md"].count("cpc-r-pm]"), 1)
+        pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        before = {rel: self.read(rel) for rel in COPIED[1:] + ["secrets.env", "prompts/qaz-r-pm/instructions.md"]}
+        self.assertEqual(before["prompts/README.md"].count("qaz-r-pm]"), 1)
         self.server.existing = True
-        said = pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
         self.assertEqual(before, {rel: self.read(rel) for rel in before})
         self.assertTrue(any("in Magoris already" in s for s in said))
         self.assertEqual(sum("clients token" in s for s, _ in self.server.calls), 1)
@@ -158,23 +160,23 @@ class PmAdd(unittest.TestCase):
     def test_a_seat_with_no_token_kept_stops(self):
         self.server.existing = True
         with self.assertRaises(pm.Stop) as e:
-            pm.run("CPC-R", "Cypress Cove", None, None, None, dry=False)
+            pm.run("QAZ-R", "Quiet Azure", None, None, None, dry=False)
         self.assertIn("make a token on its page", str(e.exception))
 
     def test_the_dry_run_changes_nothing(self):
         before = {rel: self.read(rel) for rel in COPIED[1:]}
-        said = pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=True)
+        said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=True)
         self.assertEqual(self.server.calls, [])
-        self.assertFalse((self.dir / "prompts/cpc-r-pm").exists())
+        self.assertFalse((self.dir / "prompts/qaz-r-pm").exists())
         self.assertFalse((self.dir / "secrets.env").exists())
         self.assertEqual(before, {rel: self.read(rel) for rel in before})
         self.assertTrue(all(s.startswith("would") for s in said))
 
     def test_a_dry_run_of_a_finished_setup_does_not_stop(self):
-        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
-        said = pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=True)
-        self.assertTrue(any("[tuff.agents] has cpc-r-pm already" in s for s in said))
-        self.assertTrue(any("[tuff.ids] has cpc-r-pm already" in s for s in said))
+        pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=True)
+        self.assertTrue(any("[tuff.agents] has qaz-r-pm already" in s for s in said))
+        self.assertTrue(any("[tuff.ids] has qaz-r-pm already" in s for s in said))
 
     def test_a_failed_grant_is_granted_on_the_next_run(self):
         real = self.server.__call__
@@ -187,39 +189,39 @@ class PmAdd(unittest.TestCase):
 
         pm.there = failing
         with self.assertRaises(pm.Stop):
-            pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
-        self.assertIn("T3_FLEET_GATEWAY_TOKEN_CPC_R_PM_CLIENT=Cl1ent\n", self.read("secrets.env"))
+            pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        self.assertIn("T3_FLEET_GATEWAY_TOKEN_QAZ_R_PM_CLIENT=Cl1ent\n", self.read("secrets.env"))
         pm.there = self.server
         self.server.existing = True
-        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+        pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
         self.assertEqual(sum("clients token" in s for s, _ in self.server.calls), 1)
         self.assertEqual(sum("clients projects" in s for s, _ in self.server.calls), 2)
 
     def test_an_alias_for_another_project_stops_before_a_fleet_client(self):
         path = self.dir / "services/t3-fleet-gateway/config.json"
         config = json.loads(path.read_text())
-        config["projects"].append({"alias": "cpc-r", "host": "forge", "t3ProjectId": "99999999-2222-3333-4444-555555555555"})
+        config["projects"].append({"alias": "qaz-r", "host": "forge", "t3ProjectId": "99999999-2222-3333-4444-555555555555"})
         path.write_text(json.dumps(config))
         with self.assertRaises(pm.Stop) as e:
-            pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
+            pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
         self.assertIn("fix it by hand", str(e.exception))
         self.assertFalse(any("clients token" in s for s, _ in self.server.calls))
 
     def test_half_written_prompts_are_finished(self):
-        pm.run("CPC-R", "Cypress Cove", "cpc-r", T3, None, dry=False)
-        (self.dir / "prompts/cpc-r-pm/routines/tuff-wake-up.md").unlink()
-        instructions = self.read("prompts/cpc-r-pm/instructions.md") + "\nEdited by hand.\n"
-        (self.dir / "prompts/cpc-r-pm/instructions.md").write_text(instructions)
-        said = pm.write_texts(pm.names("CPC-R"), "Cypress Cove", "cpc-r", dry=False)
+        pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        (self.dir / "prompts/qaz-r-pm/routines/tuff-wake-up.md").unlink()
+        instructions = self.read("prompts/qaz-r-pm/instructions.md") + "\nEdited by hand.\n"
+        (self.dir / "prompts/qaz-r-pm/instructions.md").write_text(instructions)
+        said = pm.write_texts(pm.names("QAZ-R"), "Quiet Azure", "qaz-r", dry=False)
         self.assertIn("routines/tuff-wake-up.md", said)
-        self.assertTrue((self.dir / "prompts/cpc-r-pm/routines/tuff-wake-up.md").exists())
-        self.assertEqual(self.read("prompts/cpc-r-pm/instructions.md"), instructions)
-        self.assertEqual(self.read("prompts/README.md").count("cpc-r-pm]"), 1)
+        self.assertTrue((self.dir / "prompts/qaz-r-pm/routines/tuff-wake-up.md").exists())
+        self.assertEqual(self.read("prompts/qaz-r-pm/instructions.md"), instructions)
+        self.assertEqual(self.read("prompts/README.md").count("qaz-r-pm]"), 1)
 
     def test_wrong_input_stops_before_anything(self):
-        for args in [("cpc-r", None, None), ("CPC-R", "cpc-r", None), ("CPC-R", "Cpc", T3), ("CPC-R", "cpc-r", "nope")]:
+        for args in [("qaz-r", None, None), ("QAZ-R", "qaz-r", None), ("QAZ-R", "Cpc", T3), ("QAZ-R", "qaz-r", "nope")]:
             with self.assertRaises(pm.Stop):
-                pm.run(args[0], "Cypress Cove", args[1], args[2], None, dry=False)
+                pm.run(args[0], "Quiet Azure", args[1], args[2], None, dry=False)
         self.assertEqual(self.server.calls, [])
 
     def test_the_botons_script_parses(self):
@@ -298,10 +300,10 @@ class BotonsScript(unittest.TestCase):
         self.httpd = http.server.HTTPServer(("127.0.0.1", 0), FakeBotons)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.want = {
-            "connectors": [{"name": "tuff-cpc-r", "url": pm.MAGORIS_MCP, "token": "t1"},
-                           {"name": "fleet-cpc-r", "url": pm.FLEET_MCP, "token": "t2"}],
-            "bot": "CPC-R PM", "title": "Project manager, CPC-R", "template": "STB-R PM", "routine": "Tuff wake-up",
-            "instructions": "You are the project manager for CPC-R.", "routineInstruction": "Magoris woke you.",
+            "connectors": [{"name": "tuff-qaz-r", "url": pm.MAGORIS_MCP, "token": "t1"},
+                           {"name": "fleet-qaz-r", "url": pm.FLEET_MCP, "token": "t2"}],
+            "bot": "QAZ-R PM", "title": "Project manager, QAZ-R", "template": "STB-R PM", "routine": "Tuff wake-up",
+            "instructions": "You are the project manager for QAZ-R.", "routineInstruction": "Magoris woke you.",
         }
 
     def tearDown(self):
@@ -318,14 +320,14 @@ class BotonsScript(unittest.TestCase):
     def test_makes_the_connectors_bot_and_routine_from_the_stb_r_pm(self):
         out = self.run_script()
         st = FakeBotons.state
-        self.assertEqual(st["servers"], ["tuff", "tuff-cpc-r", "fleet-cpc-r"])
+        self.assertEqual(st["servers"], ["tuff", "tuff-qaz-r", "fleet-qaz-r"])
         made = [b for _, p, b, _ in st["asked"] if p == "/api/mcp-servers"]
         self.assertEqual(made[0]["headers"], {"Authorization": "Bearer t1"})
         bot = st["bots"][1]
         self.assertEqual((bot["name"], bot["provider"], bot["model"], bot["groupId"], bot["timezone"]),
-                         ("CPC-R PM", "claude-cli", "sonnet", "grp_1", "Europe/Bucharest"))
-        self.assertEqual(bot["connections"], ["lib:tuff-cpc-r", "lib:fleet-cpc-r"])
-        self.assertEqual(bot["instructions"], "You are the project manager for CPC-R.")
+                         ("QAZ-R PM", "claude-cli", "sonnet", "grp_1", "Europe/Bucharest"))
+        self.assertEqual(bot["connections"], ["lib:tuff-qaz-r", "lib:fleet-qaz-r"])
+        self.assertEqual(bot["instructions"], "You are the project manager for QAZ-R.")
         routine = st["routines"][1]
         self.assertEqual((routine["botId"], routine["instruction"], routine["webhook"], routine["notify"], routine["enabled"]),
                          (bot["id"], "Magoris woke you.", False, "failures", True))
@@ -339,7 +341,7 @@ class BotonsScript(unittest.TestCase):
         self.assertEqual(len(st["bots"]), 2)
         self.assertEqual(len(st["routines"]), 2)
         self.assertEqual(out["routine"], "rt_1")
-        self.assertIn("connector tuff-cpc-r kept, its key set", out["done"])
+        self.assertIn("connector tuff-qaz-r kept, its key set", out["done"])
 
 
 if __name__ == "__main__":
