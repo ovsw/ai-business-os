@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { HEADS, MORE, SAYS, TONGUES, chooseTongue, readTongue, type Chosen } from '../data/words.js'
 import { ACCOUNT as W } from '../words/account.jsx'
 import { api } from '../data/api.js'
@@ -101,14 +101,33 @@ export function Notifications() {
   const [it, setIt] = useState<Notify | null>(() => known<Notify>('/inbox/settings'))
   const [sound, setSound] = useState(chimeOn)
 
+  /* A change made while the read was on its way outlives the read. The
+     screen opens on the last answer kept and asks again; the answer that
+     came back after a press still said what was there before it, and put
+     the switch back, while the server kept the press — off on the server,
+     on on the screen. So an answer is drawn only if nothing was changed
+     since it was asked. */
+  const changes = useRef(0)
   const load = useCallback(async () => {
-    setIt(await ahead<Notify>('/inbox/settings'))
+    const asked = changes.current
+    const read = await ahead<Notify>('/inbox/settings')
+    if (changes.current === asked) setIt(read)
   }, [])
   useEffect(() => void load(), [load])
 
   async function patch(change: Partial<Notify>) {
+    const mine = ++changes.current
     setIt((prev) => (prev ? { ...prev, ...change } : prev))
-    await api('/inbox/settings', { method: 'PATCH', body: JSON.stringify(change) })
+    try {
+      await api('/inbox/settings', { method: 'PATCH', body: JSON.stringify(change) })
+    } finally {
+      /* Read again, kept or refused: a read sent before the write no longer
+         has the last word for a screen opened next, and a press the server
+         refused goes back to what the server has — unless something was
+         pressed since, which then says it. */
+      const read = await ahead<Notify>('/inbox/settings', true).catch(() => null)
+      if (read && changes.current === mine) setIt(read)
+    }
   }
 
   if (!it) return null
