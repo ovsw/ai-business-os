@@ -225,6 +225,7 @@ The same token got `insufficient_scope` for `stb-r`, and the PM token for `fleet
 - The data folder holds forge's T3 credential in plain text: whoever reads it can start full-access
   threads on forge until the credential expires or is revoked (`t3 auth session list` /
   `t3 auth session revoke <id>` on forge).
-- The gateway reaches forge only through its pairing door: its key may mint pairing codes and read the
-  t3 version, nothing else. Tailscale SSH from the server to forge still asks for a browser sign-in
+- Over SSH the gateway reaches forge only through its pairing door: its key may mint pairing codes and
+  read the t3 version, nothing else. Its other way in is T3's HTTPS endpoint with the stored credential
+  above, which can start full-access threads. Tailscale SSH from the server to forge still asks for a browser sign-in
   (the tailnet's "check" rule), so no process there gets a shell on forge unattended.
