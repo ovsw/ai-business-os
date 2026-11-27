@@ -14,11 +14,13 @@ claude = "01a20d18-f04c-7486-bd20-b36781e9642f"
 stb-r-pm = "01a20d1a-8a6c-742e-8cfe-3f3dfd8a7fe6"
 
 # Agents woken through Botons (on this server): name in the URL = Botons routine id.
+cpc-r-pm = "01a21d36-a14f-733f-9f75-c9d1cb911e0b"
 [tuff.agents]
 stb-r-pm = "rt_b5y4g2ld"
 
 # Claude as an agent the relay runs itself: a mention gets an answer from here, an assignment a
 # worker on a coding machine through the fleet gateway.
+cpc-r-pm = "rt_91b54ihh"
 [tuff.claude.claude]
 claude = "/usr/local/lib/hook-relay/hook-relay-claude"
 mcp_config = "/etc/hook-relay/tuff-claude-mcp.json"

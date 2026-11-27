@@ -6,6 +6,7 @@ The instructions of the agents, one folder per agent. Each folder is the source 
 |---|---|---|
 | [lois](lois) | Lois, the Chief of Staff | Grok Bot |
 | [stb-r-pm](stb-r-pm) | the STB-R PM, project manager for STB-R | Botons on the Magoris server |
+| [cpc-r-pm](cpc-r-pm) | the CPC-R PM, project manager for CPC-R | Botons on the Magoris server |
 
 Texts that run in Botons are checked against the server with `services/botons-server/botons-prompts-check.sh`.
 
