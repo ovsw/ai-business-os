@@ -387,6 +387,9 @@ def toml_line(path: pathlib.Path, table: str, key: str, value: str | None, dry: 
     return f"added {key} to [{table}] in {rel}"
 
 
+FLEET_MODEL = {"instanceId": "claudeAgent", "model": "claude-opus-5-5"}
+
+
 def gateway_alias(alias: str, t3_project: str, description: str, dry: bool) -> str:
     path = REPO / "services/t3-fleet-gateway/config.json"
     config = json.loads(path.read_text())
@@ -401,6 +404,9 @@ def gateway_alias(alias: str, t3_project: str, description: str, dry: bool) -> s
     config["projects"].append({
         "alias": alias, "description": description, "host": "forge", "t3ProjectId": t3_project,
         "baseRef": "main", "branchPrefix": "fleet/", "runtimeMode": "full-access",
+        # Named here, not left to the T3 project: a project with no default model makes T3 refuse
+        # every launch (the gateway's doctor said so for CPC-R's first run).
+        "modelSelection": dict(FLEET_MODEL),
     })
     path.write_text(json.dumps(config, indent=2) + "\n")
     return f"added the alias {alias} to services/t3-fleet-gateway/config.json"
