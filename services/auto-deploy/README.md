@@ -29,4 +29,4 @@ services/auto-deploy/server-auto-deploy.sh --dry-run    # what it would do now
 systemctl --user disable --now server-auto-deploy.timer # stop deploying on merge
 ```
 
-What each piece last got is in `~/.local/state/server-auto-deploy/<piece>.deployed`. A piece with nothing there starts from the commit its running release was made from. A deploy by hand with the piece's own script still works; the next run sees nothing new for it and moves on.
+Each run reads off the server the commit each piece's running release was made from, so a deploy by hand with the piece's own script still works: the next run starts from it. To try a commit that failed again without a new merge, delete `~/.local/state/server-auto-deploy/<piece>.failed` (or deploy it by hand).
