@@ -26,6 +26,7 @@ It makes, and skips what is there already, so it can be run again after a failur
 - `prompts/cpc-r-pm/`, made from the STB-R PM's texts, and its row in the table above;
 - the manager's seat in Magoris, on that project only, woken through the hook relay (Magoris's own command on the server, `magoris/server/src/agentSeat.ts`), its token kept in `secrets.env` as `MAGORIS_TOKEN_CPC_R_PM`;
 - with `--repo`: a fleet gateway client on forge and that project only, its token kept as `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM`, and the alias in `services/t3-fleet-gateway/config.json`;
+- with `--repo`: the workers' seat in Magoris ("Claude", `MAGORIS_TOKEN_CLAUDE`) on the project, added with `MAGORIS_TOKEN_OVI`; a worker reads its task and reports there with it;
 - in Botons: the connectors `tuff-cpc-r` (and `fleet-cpc-r`), the bot "CPC-R PM" with the STB-R PM's brain, model, access, time zone and group, and its routine "Tuff wake-up";
 - the relay's lines in `services/hook-relay/server/hook-relay.toml` and the new keys in `services/SECRETS.md`.
 

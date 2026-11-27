@@ -54,6 +54,32 @@ class FakeServer:
         raise AssertionError(f"unexpected call: {script[:80]}")
 
 
+WORKER = "01a20d18-f04c-7486-bd20-b36781e9642f"
+
+
+class FakeMagoris:
+    """Answers what Magoris's API would for the workers' seat, and remembers what it was asked."""
+
+    def __init__(self):
+        self.calls = []
+        self.members = []
+
+    def __call__(self, method, path, token, body=None):
+        self.calls.append((method, path, token, body))
+        if path == "/me":
+            assert token == "claude_token"
+            return {"actor": {"id": WORKER, "name": "Claude"}}
+        assert token == "ovi_token"
+        if path == "/projects":
+            return {"projects": [{"id": "p-qaz", "key": "QAZ", "name": "QAZ-R"}, {"id": "p-stb", "key": "STB", "name": "STB-R"}]}
+        if method == "GET" and path == "/projects/p-qaz/members":
+            return {"members": [{"actor_id": a} for a in self.members]}
+        if method == "POST" and path == "/projects/p-qaz/members":
+            self.members.append(body["actor_id"])
+            return {"ok": True}
+        raise AssertionError(f"unexpected call: {method} {path}")
+
+
 class PmAdd(unittest.TestCase):
     def setUp(self):
         self.dir = pathlib.Path(tempfile.mkdtemp())
@@ -61,14 +87,17 @@ class PmAdd(unittest.TestCase):
             src, dst = REPO / rel, self.dir / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             (shutil.copytree if src.is_dir() else shutil.copy)(src, dst)
-        self.saved = (pm.REPO, pm.SECRETS, pm.there)
+        self.saved = (pm.REPO, pm.SECRETS, pm.there, pm.magoris)
         pm.REPO = self.dir
         pm.SECRETS = self.dir / "secrets.env"
+        pm.SECRETS.write_text("MAGORIS_TOKEN_CLAUDE=claude_token\nMAGORIS_TOKEN_OVI=ovi_token\n")
         self.server = FakeServer()
         pm.there = self.server
+        self.magoris = FakeMagoris()
+        pm.magoris = self.magoris
 
     def tearDown(self):
-        pm.REPO, pm.SECRETS, pm.there = self.saved
+        pm.REPO, pm.SECRETS, pm.there, pm.magoris = self.saved
         shutil.rmtree(self.dir)
 
     def read(self, rel):
@@ -105,6 +134,8 @@ class PmAdd(unittest.TestCase):
         self.assertEqual((alias[0]["t3ProjectId"], alias[0]["host"]), (T3, "forge"))
         # A T3 project with no default model refuses every launch: the alias names one.
         self.assertEqual(alias[0]["modelSelection"], pm.FLEET_MODEL)
+        # A worker the fleet starts reads its task with the workers' seat: it is put on the project.
+        self.assertEqual(self.magoris.members, [WORKER])
         secrets_map = self.read("services/SECRETS.md")
         self.assertIn("`MAGORIS_TOKEN_QAZ_R_PM`", secrets_map)
         self.assertIn("`T3_FLEET_GATEWAY_TOKEN_QAZ_R_PM`", secrets_map)
@@ -130,6 +161,7 @@ class PmAdd(unittest.TestCase):
         self.assertIn(pm.NO_REPO, text)
         self.assertNotIn("STB-R", text)
         self.assertFalse(any("t3-fleet-gateway" in s for s, _ in self.server.calls))
+        self.assertEqual(self.magoris.calls, [])
         want = json.loads(next(d for s, d in self.server.calls if "node --input-type=module" in s))
         self.assertEqual([c["name"] for c in want["connectors"]], ["tuff-biz-a"])
         self.assertNotIn("T3_FLEET", self.read("secrets.env"))
@@ -155,6 +187,8 @@ class PmAdd(unittest.TestCase):
         said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
         self.assertEqual(before, {rel: self.read(rel) for rel in before})
         self.assertTrue(any("in Magoris already" in s for s in said))
+        self.assertTrue(any("(the workers' seat) was on QAZ-R already" in s for s in said))
+        self.assertEqual(self.magoris.members, [WORKER])
         self.assertEqual(sum("clients token" in s for s, _ in self.server.calls), 1)
 
     def test_a_seat_with_no_token_kept_stops(self):
@@ -163,12 +197,29 @@ class PmAdd(unittest.TestCase):
             pm.run("QAZ-R", "Quiet Azure", None, None, None, dry=False)
         self.assertIn("make a token on its page", str(e.exception))
 
+    def test_no_workers_token_stops_before_botons(self):
+        pm.SECRETS.write_text("MAGORIS_TOKEN_OVI=ovi_token\n")
+        with self.assertRaises(pm.Stop) as e:
+            pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        self.assertIn("MAGORIS_TOKEN_CLAUDE", str(e.exception))
+        self.assertFalse(any("node --input-type=module" in s for s, _ in self.server.calls))
+
+    def test_an_unreadable_magoris_answer_stops(self):
+        def broken(method, path, token, body=None):
+            if path == "/me":
+                return {}
+            raise pm.Stop("on purpose")
+        pm.magoris = broken
+        with self.assertRaises(pm.Stop) as e:
+            pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        self.assertIn("whose MAGORIS_TOKEN_CLAUDE", str(e.exception))
+
     def test_the_dry_run_changes_nothing(self):
-        before = {rel: self.read(rel) for rel in COPIED[1:]}
+        before = {rel: self.read(rel) for rel in COPIED[1:] + ["secrets.env"]}
         said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=True)
         self.assertEqual(self.server.calls, [])
+        self.assertEqual(self.magoris.calls, [])
         self.assertFalse((self.dir / "prompts/qaz-r-pm").exists())
-        self.assertFalse((self.dir / "secrets.env").exists())
         self.assertEqual(before, {rel: self.read(rel) for rel in before})
         self.assertTrue(all(s.startswith("would") for s in said))
 
