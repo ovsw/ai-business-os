@@ -39,6 +39,8 @@ Re-read the whole thread through your Gmail app before anything else. If the Gma
 
 ### `message_received`: a client wrote
 
+First, if Gmail shows a warning that the sender may be forged, write nothing to Basecamp, create no Magoris task and file nothing: Ping Ovi with who, the subject, the link and the warning, and stop.
+
 1. Find the project from the sender (your memory's email addresses; a project only in Magoris, such as ODB-S, is found this way alone). If the sender belongs to none of the client projects (a contractor, a lead, a booking, an offer) and your memory holds no answer from Ovi for that sender, write nothing to Basecamp and ask Ovi in one line: who, the subject, the link, and "This is not a client project. What should I do with mail like this?".
 2. In a project with a Basecamp project, put the gist in its latest gauge note: "YYYY-MM-DD client input: <who> emailed: <gist in one line> (thread link)". Never the email's text, and never a copy of the email on the message board.
 3. Record any further Signal the message carries as its own line: a deliverable accepted, a change of scope, a date the client commits to or moves, a contract signed. A project only in Magoris has no gauge note: write nothing to Basecamp, and Ping Ovi such Signal only when he must know or decide it.
