@@ -14,6 +14,7 @@ import { Editor, type Callable, type EditorHandle } from './Editor.jsx'
 import { DropHere, useDropFiles } from './DropFiles.jsx'
 import { EDITOR } from '../words/editor.js'
 import { Fact } from './TaskDetail.jsx'
+import { BlockerPick, handleOf, type Picked } from './taskDetail/blockerPick.jsx'
 import { Icon } from './glyphs.jsx'
 import { Glass } from './Glass.jsx'
 import { ProjectMark, markOf, markRadius, type Marked } from './icons.jsx'
@@ -147,6 +148,8 @@ type Draft = {
   repeat: Repeat | null
   priority: Priority | null
   labels: Label[]
+  /** What it will wait on — any project's tasks, so kept when the project changes. */
+  blockedBy: Picked[]
   cycle: string
   tools: string[]
 }
@@ -160,6 +163,7 @@ const EMPTY: Draft = {
   repeat: null,
   priority: null,
   labels: [],
+  blockedBy: [],
   cycle: '',
   tools: [...ORDER],
 }
@@ -952,6 +956,29 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
             ) : undefined}
           </DateButton>
         </Fact>
+        {/* What it waits on, so a task that cannot start yet says so from
+            the first moment, not after it is opened again. */}
+        <Fact chip={chips} lead={chips} icon="wait" label={W.blockedBy} testId="new-blocked-by">
+          <BlockerPick
+            value={d.blockedBy}
+            said={named}
+            not={what.blocks ? [what.blocks.id] : []}
+            onPick={(next) => set({ blockedBy: next })}
+            {...(chips
+              ? {
+                  face: (
+                    <span className="truncate" style={{ color: d.blockedBy.length ? 'var(--ink)' : 'var(--ink-3)' }}>
+                      {d.blockedBy.length === 1
+                        ? handleOf(d.blockedBy[0]!)
+                        : d.blockedBy.length
+                          ? W.blockers(d.blockedBy.length)
+                          : W.blockedBy}
+                    </span>
+                  ),
+                }
+              : {})}
+          />
+        </Fact>
         {/* Only where there are sprints to pick, as on the open task. */}
         {cycles.length > 0 && (
           <Fact chip={chips} lead icon="cycle" label={FACTS.cycle} testId="new-sprint">
@@ -1054,6 +1081,7 @@ async function make(what: What, d: Draft, title: string): Promise<Made> {
     body: JSON.stringify({
       title,
       ...(what.blocks ? { blocks: what.blocks.id } : {}),
+      ...(d.blockedBy.length ? { blocked_by: d.blockedBy.map((b) => b.id) } : {}),
       list_id: d.list || null,
       assignee_ids: d.assignees,
       due_on: d.due || null,

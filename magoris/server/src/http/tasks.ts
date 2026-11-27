@@ -193,6 +193,14 @@ const Body = z.object({
    */
   blocks: z.uuid().nullish(),
 
+  /*
+   * The tasks this one waits on, picked in the window it is made in.
+   *
+   * On create and never on `PATCH`, as `blocks` is: after that a blocker is
+   * added on the task's own screen. Each need only be readable, as there.
+   */
+  blocked_by: z.array(z.uuid()).max(50).nullish(),
+
   /* How it repeats, or null to stop. Stored
      whole: a part left out is read off the due date it is saved with. */
   repeat: Repeat.nullish(),
@@ -644,6 +652,14 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       const waiter = body.data.blocks ? await waiting(tx, ctx, body.data.blocks) : null
       if (waiter === 'missing') return 'missing' as const
       if (waiter === 'forbidden') return 'forbidden' as const
+      /* What it will wait on: tasks the caller can read, each once. */
+      const waitsOn = [...new Set(body.data.blocked_by ?? [])]
+      const blockers = waitsOn.length
+        ? await tx<{ project_id: string }[]>`
+          select t.project_id from task t join project p on p.id = t.project_id
+          where t.id = any(${waitsOn}::uuid[]) and t.deleted_at is null and p.deleted_at is null`
+        : []
+      if (blockers.length !== waitsOn.length) return 'missing' as const
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
@@ -781,12 +797,27 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         row = (await listRows(tx, ctx.actorId, { ids: [id] }))[0] ?? null
         await heard(tx, ctx, [waiter.project_id, projectId], body.data.blocks)
       }
+      /* And it waits on what was picked for it. A loop can come of it only
+         with `blocks` too, through a task that already waits on that one. */
+      if (waitsOn.length) {
+        for (const blockerId of waitsOn) {
+          await tx`
+            insert into task_block (workspace_id, task_id, blocker_id, created_by)
+            values (${ctx.workspaceId}, ${id}, ${blockerId}, ${ctx.actorId})`
+        }
+        await heard(tx, ctx, [projectId, ...blockers.map((b) => b.project_id)], id)
+      }
       return 'ok' as const
     }),
   ).catch((e: unknown) => {
-    if ((e as { constraint_name?: string }).constraint_name === 'task_block_too_many') return 'too_many' as const
+    const constraint = (e as { constraint_name?: string }).constraint_name
+    if (constraint === 'task_block_too_many') return 'too_many' as const
+    if (constraint === 'task_block_loop') return 'loop' as const
     throw e
   })
+  if (made === 'loop') {
+    return c.json({ error: { code: 'cycle', message: 'That would make a loop: a task it waits on already waits on it.' } }, 409)
+  }
   if (made === 'too_many') return c.json({ error: { code: 'invalid', message: 'A task can wait on fifty things at most.' } }, 400)
   if (made === 'forbidden') return c.json(forbidden, 403)
   if (made === 'has_subtasks' || made === 'invalid_nest') return c.json(missing, 404)
@@ -1263,7 +1294,7 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   return c.json({ text: out.join('\n\n') })
 })
 
-const Patch = Body.partial().omit({ parent_id: true, blocks: true }).extend({
+const Patch = Body.partial().omit({ parent_id: true, blocks: true, blocked_by: true }).extend({
   /*
    * Put under another task of the same project, or `null` to stand on its
    * own. It was refused here
