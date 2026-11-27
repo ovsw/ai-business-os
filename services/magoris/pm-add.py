@@ -288,7 +288,9 @@ def workers(n: dict, dry: bool) -> str:
     if not me.get("id"):
         raise Stop("Magoris did not say whose MAGORIS_TOKEN_CLAUDE is")
     projects = magoris("GET", "/projects", owner)
-    projects = projects.get("projects", projects) if isinstance(projects, dict) else projects
+    projects = projects.get("projects") if isinstance(projects, dict) else projects
+    if not isinstance(projects, list) or not all(isinstance(p, dict) for p in projects):
+        raise Stop("Magoris gave no list of projects")
     want = n["project"].casefold()
     found = [p for p in projects if want in (str(p.get("key", "")).casefold(), str(p.get("name", "")).casefold())]
     if len(found) != 1:
