@@ -25,6 +25,7 @@
     "load": "pnpm --filter @tracker/server load",
     "bench": "pnpm --filter @tracker/server bench",
     "worker": "pnpm --filter @tracker/server worker",
+    "basecamp-copy": "pnpm --filter @tracker/server basecamp-copy",
     "build": "pnpm --filter @tracker/shared-schema build && pnpm --filter @tracker/server build && pnpm --filter @tracker/web build"
   },
   "devDependencies": {

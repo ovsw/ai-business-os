@@ -164,7 +164,7 @@ Google's push only says the calendar changed, never that time passed, so the rel
 | `[tuff.ids]` | Optional, one line per agent (Botons or Claude): the name in the URL and the agent's id in our workspace, `stb-r-pm = "01a2…"` (a lower-case uuid, from `/api/people`). Deliveries for that agent naming another id are dropped (see "Our workspace only"). An agent not listed is not checked. |
 | `[tuff] api` | Magoris's address (`https://app.magoris.com`), where Claude's own token is used. |
 
-Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Magoris the agent's Webhook URL `https://hooks.magoris.com/hooks/tuff/<name>` with the same Authorization header.
+Adding an agent: a routine in Botons for it, one line in `[tuff.agents]`, a restart, and in Magoris the agent's Webhook URL `https://hooks.magoris.com/hooks/tuff/<name>` with the same Authorization header. For a project manager, `services/magoris/pm-add.py` does all of it but the deploy ([prompts/README.md](../../prompts/README.md#a-new-project-manager)).
 
 ### Claude as an agent in Magoris
 
