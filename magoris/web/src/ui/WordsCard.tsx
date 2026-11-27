@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { COMMENTS as W } from '../words/comments.js'
-import { asDoc, withCard } from '../data/doc.js'
 import { Comments, type Comment, type OnWordsThreads } from './Comments.jsx'
-import { Avatar, Composer } from './kit.jsx'
+import { lineParts } from '../data/doc.js'
+import { Avatar } from './kit.jsx'
+import { CommentLine } from './CommentLine.jsx'
+import { Doc } from './Doc.jsx'
 
 /**
  * A thread beside the words it is on.
@@ -49,10 +51,11 @@ export function WordsCard({
   const box = useRef<HTMLDivElement | null>(null)
   const mine = comments.find((c) => c.author_id === meId)
   const me = { name: mine?.author_name ?? W.you, avatar_url: mine?.author_avatar_url ?? null }
-  const [note, setNote] = useState('')
   /* What was sent and not yet answered, drawn at once; and a refusal, said in the card. */
-  const [sending, setSending] = useState<string | null>(null)
+  const [sending, setSending] = useState<unknown>(null)
   const [refused, setRefused] = useState<string | null>(null)
+  /* Refused: the words go back on the line. */
+  const [draft, setDraft] = useState<unknown[] | null>(null)
 
   useEffect(() => {
     const away = (e: PointerEvent) => {
@@ -106,31 +109,28 @@ export function WordsCard({
               <Avatar name={me.name} id={meId} url={me.avatar_url} size={24} />
               <div className="flex min-w-px flex-1 flex-col gap-1">
                 <span className="text-sm text-ink">{me.name}</span>
-                <span className="text-base text-ink">{sending}</span>
+                <Doc body={sending} />
               </div>
             </div>
           ) : (
-            <Composer
+            <CommentLine
               testId="comment-on-words-field"
               placeholder={W.addAComment}
               autoFocus
-              value={note}
-              onChange={setNote}
               projectId={projectId}
-              onSend={(text, attached, named, linkCard) => {
-                const said = text.trim()
-                if (!said && attached.length === 0) return
-                setNote('')
+              {...(draft ? { initial: draft } : {})}
+              onSend={async (body) => {
+                if (body.content.length === 0) return
                 setRefused(null)
-                setSending(said)
-                void card
-                  .send(withCard(asDoc(said, attached, named), linkCard))
-                  .then((id) => onMade(id))
-                  .catch((e: Error & { said?: { error?: { code?: string } } }) => {
-                    setSending(null)
-                    setNote(text)
-                    setRefused(e.said?.error?.code === 'anchor_gone' ? W.wordsGone : W.couldNotComment)
-                  })
+                setSending(body)
+                try {
+                  onMade(await card.send(body))
+                } catch (e) {
+                  setSending(null)
+                  setDraft(lineParts(body).words)
+                  const code = (e as { said?: { error?: { code?: string } } }).said?.error?.code
+                  setRefused(code === 'anchor_gone' ? W.wordsGone : W.couldNotComment)
+                }
               }}
             />
           )}

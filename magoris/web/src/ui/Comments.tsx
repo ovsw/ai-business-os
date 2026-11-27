@@ -1,15 +1,16 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { dayAndClock } from '../data/said.js'
-import { ACTS, SAYS } from '../data/words.js'
+import { ACTS } from '../data/words.js'
 import { COMMENTS as W } from '../words/comments.js'
 import { SAID } from '../words/said.js'
 import type { CommentOnObject } from '@tracker/shared-schema'
 import { api } from '../data/api.js'
 import { dropUndo, offerUndo } from '../data/undo.js'
-import { asDoc, namedIn, plain, retext, withCard, type Named } from '../data/doc.js'
+import { lineParts } from '../data/doc.js'
 import { Doc } from './Doc.jsx'
 import { Origin } from './Origin.jsx'
-import { Avatar, Composer, GroupLabel, Hairline, Panel, Popover, useNaming, notALogin } from './kit.jsx'
+import { Avatar, GroupLabel, Hairline, Panel, Popover } from './kit.jsx'
+import { CommentLine } from './CommentLine.jsx'
 import { Icon } from './glyphs.jsx'
 import { Choices } from './Choices.jsx'
 import type { Callable } from './Editor.jsx'
@@ -51,11 +52,11 @@ export type OnWordsThreads = {
  * one of them ever got an avatar, and none of them could be edited or taken
  * back.
  *
- * **Saying it is not the same as writing a document.** A comment is a line.
- * So editing one happens in place, in a field the same size and in the same
- * position as the text it replaces — nothing moves when it opens — and it is
- * Enter to keep, Escape to leave it alone. A dialog for one sentence is a
- * form in front of the work.
+ * **Saying it is not the same as writing a document.** A comment is said on
+ * a line — the chat's, with its formatting, `CommentLine` — and Enter says
+ * it. Editing one happens in place, on the same line where the comment
+ * stood: Enter or Save to keep, Escape or Cancel to leave it alone. A dialog
+ * for one remark is a form in front of the work.
  *
  * **An edit says so.** A sentence that can be rewritten with nothing to show
  * for it is a thread nobody can rely on; a thread where every change is
@@ -121,7 +122,6 @@ export function Comments({
   /** Threads on words, on a written document. */
   words?: OnWordsThreads
 }) {
-  const [note, setNote] = useState('')
   /* Settled or opened here, before the server has said so. */
   const [settling, setSettling] = useState<Map<string, boolean>>(new Map())
   /*
@@ -262,19 +262,14 @@ export function Comments({
         below the rest. `docs/specs/comments.md`.
       */}
       {canWrite && !only && (
-        <Composer
+        <CommentLine
           testId="new-comment"
           placeholder={label}
-          value={note}
-          onChange={setNote}
           /* Where a file put on this line becomes a row —
              `docs/specs/rich-text.md`. */
           projectId={projectId}
           {...(people ? { people } : {})}
-          onSend={(text, attached, named, card) => {
-            setNote('')
-            void acts.add(withCard(asDoc(text.trim(), attached, named), card), null).catch(() => setNote(text))
-          }}
+          onSend={(body) => acts.add(body, null)}
         />
       )}
       {[...tops]
@@ -324,7 +319,6 @@ function Thread({
   acts: Acts
   people?: readonly Callable[]
 }) {
-  const [reply, setReply] = useState('')
   const [unfolded, setUnfolded] = useState(false)
   const quote = top.quote ?? null
   const resolved = Boolean(quote && top.resolved_at)
@@ -387,13 +381,14 @@ function Thread({
           mine={top.author_id === meId}
           canEditAny={canEditAny}
           canAnswer={canWrite && !top.id.startsWith('pending:')}
+          projectId={projectId}
           acts={acts}
           people={people}
         />
         {answers.map((a) => (
           <div key={a.id} className="contents">
             <Hairline inset={14} />
-            <Said comment={a} mine={a.author_id === meId} canEditAny={canEditAny} acts={acts} people={people} />
+            <Said comment={a} mine={a.author_id === meId} canEditAny={canEditAny} projectId={projectId} acts={acts} people={people} />
           </div>
         ))}
         {/* Not under a comment still on its way: an answer needs the id the
@@ -402,17 +397,13 @@ function Thread({
           <>
             <Hairline inset={0} />
             <div className="px-3 py-2">
-              <Composer
+              <CommentLine
                 testId="reply-comment"
+                lazy
                 placeholder={W.leaveAReply}
-                value={reply}
-                onChange={setReply}
                 projectId={projectId}
                 {...(people ? { people } : {})}
-                onSend={(text, attached, named, card) => {
-                  setReply('')
-                  void acts.add(withCard(asDoc(text.trim(), attached, named), card), top.id).catch(() => setReply(text))
-                }}
+                onSend={(body) => acts.add(body, top.id)}
               />
             </div>
           </>
@@ -427,6 +418,7 @@ function Said({
   mine,
   canEditAny,
   canAnswer = false,
+  projectId,
   acts,
   people,
 }: {
@@ -435,42 +427,23 @@ function Said({
   canEditAny: boolean
   /** Whether an agent's question here is this person's to answer. */
   canAnswer?: boolean
+  projectId: string
   acts: Acts
   people?: readonly Callable[] | undefined
 }) {
-  const [editing, setEditing] = useState<string | null>(null)
-  /* Who @ named while editing, beside who the comment already named —
-     `docs/specs/task-mentions.md`. */
-  const [picked, setPicked] = useState<Named[]>([])
-  const call = useNaming(
-    editing ?? '',
-    (v) => setEditing(v),
-    editing === null ? [] : (people ?? []),
-    (n) => setPicked((had) => [...had, n]),
-  )
-  /* What is not words, while editing — each can be taken out, and the edit
-     keeps what is left. */
-  const [extras, setExtras] = useState<unknown[]>([])
-  /* Escape has to stop the blur that follows it from keeping what it just
-     threw away. Held in a ref because the blur arrives in the same tick. */
-  const dropped = useRef(false)
+  /* Being changed: what the line was given, and what is not words — each
+     can be taken out, and the edit keeps what is left. */
+  const [editing, setEditing] = useState<{ words: unknown[]; extras: unknown[] } | null>(null)
   const may = (mine || canEditAny) && !comment.id.startsWith('pending:')
 
-  function open() {
-    setPicked([])
-    setExtras(kept(comment.body))
-    setEditing(plain(comment.body))
-  }
-
-  async function keep(text: string) {
+  async function keep(words: unknown[]) {
+    if (!editing) return
+    const was = lineParts(comment.body)
     setEditing(null)
-    const said = text.trim()
-    const before = kept(comment.body)
-    if (said === plain(comment.body).trim() && extras.length === before.length && picked.length === 0) return
+    if (JSON.stringify([words, editing.extras]) === JSON.stringify([was.words, was.extras])) return
     // What is not words is kept unless it was taken out here: the picture
     // sent with it is not the person's typo — `docs/specs/rich-text.md`.
-    /* And the names in its words, wherever the edit left their words alone. */
-    await acts.edit(comment.id, retext({ type: 'doc', content: extras }, said, [...namedIn(comment.body), ...picked])).catch(() => {})
+    await acts.edit(comment.id, { type: 'doc', content: [...words, ...editing.extras] }).catch(() => {})
   }
 
   return (
@@ -525,7 +498,7 @@ function Said({
                       data-testid="edit-comment"
                       onClick={() => {
                         close()
-                        open()
+                        setEditing(lineParts(comment.body))
                       }}
                       className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
                       style={{ height: 'var(--row-h)' }}
@@ -578,56 +551,9 @@ function Said({
           </>
         ) : (
           <>
-            {/*
-              It has to look like a field.
-              
-              The first version replaced the text with a bare transparent
-              input in the same place, which is the right *position* and no
-              signal at all: press edit and nothing changes but the caret.
-              The ground is the one every other field in the product has, and
-              the line height matches the paragraph it replaces so the row
-              does not change height as it opens.
-            */}
-            <span className="relative flex flex-col">
-              {call.list}
-              <input
-                {...notALogin}
-                data-testid="edit-comment-field"
-                autoFocus
-                className="w-full rounded-[var(--r-row)] px-2 text-base leading-[1.5] outline-none bg-track text-ink"
-                style={{
-                  letterSpacing: 'var(--track-body)',
-                }}
-                value={editing}
-                onChange={(e) => setEditing(e.target.value)}
-                onKeyDown={(e) => {
-                  if (call.key(e)) return
-                  if (e.key === 'Enter') {
-                    void keep(e.currentTarget.value)
-                  } else if (e.key === 'Escape') {
-                    dropped.current = true
-                    setEditing(null)
-                  }
-                }}
-                // Kept on the way out, the same as the task's title: leaving a
-                // field is not a way of throwing away what was typed in it.
-                onBlur={(e) => {
-                  if (dropped.current) {
-                    dropped.current = false
-                    return
-                  }
-                  void keep(e.currentTarget.value)
-                }}
-              />
-            </span>
-            {/* Said once, quietly, and directly under the field it is about.
-                Enter and Escape are invisible otherwise, and a control whose
-                two exits are both guesses is one people leave by clicking
-                away and hoping. */}
-            <span className="pl-2 text-xs text-ink-3">{SAYS.enterToKeep}</span>
             {/* What is not words, still there — each with a way to take it
-                out, kept on the edit's Enter like the words are. */}
-            {extras.map((node, i) => (
+                out, kept with the edit like the words are. */}
+            {editing.extras.map((node, i) => (
               <div key={i} data-comment-extra className="relative">
                 <Doc body={{ type: 'doc', content: [node] }} />
                 <button
@@ -635,11 +561,10 @@ function Said({
                   data-testid="drop-comment-extra"
                   aria-label={W.remove}
                   title={W.remove}
-                  /* Pressed, not clicked: the field keeps the caret, so the
-                     blur that would keep the edit does not fire. */
+                  /* Pressed, not clicked: the line keeps the caret. */
                   onMouseDown={(e) => {
                     e.preventDefault()
-                    setExtras((all) => all.filter((_, at) => at !== i))
+                    setEditing((had) => had && { ...had, extras: had.extras.filter((_, at) => at !== i) })
                   }}
                   className="absolute top-3 right-3 flex size-7 items-center justify-center bg-[rgb(0_0_0/0.55)] transition-colors mouse:hover:bg-[rgb(0_0_0/0.8)]"
                   style={{ borderRadius: 'var(--r-row)', color: '#fff' }}
@@ -648,15 +573,22 @@ function Said({
                 </button>
               </div>
             ))}
+            {/* The line it was said on, with its words in it: Enter or Save
+                keeps, Escape or Cancel leaves it — as a message is changed,
+                `docs/specs/message-edit.md`. */}
+            <CommentLine
+              testId="edit-comment-field"
+              placeholder={W.addAComment}
+              projectId={projectId}
+              {...(people ? { people } : {})}
+              initial={editing.words}
+              holding={editing.extras.length > 0}
+              onCancel={() => setEditing(null)}
+              onSend={(body) => keep(body.content)}
+            />
           </>
         )}
       </div>
     </div>
   )
-}
-
-/** The parts of a body that are not the line somebody typed. */
-function kept(body: unknown): unknown[] {
-  const doc = body as { content?: { type?: string }[] } | null
-  return (doc?.content ?? []).filter((n) => n.type !== 'paragraph')
 }

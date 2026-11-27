@@ -99,31 +99,55 @@ function namedAs(t: Inline): Named | null {
   return null
 }
 
-/** Everything a body names inline, for an edit of its words to keep. */
-export function namedIn(body: unknown): Named[] {
-  const doc = body as { content?: { content?: Inline[] }[] } | null
-  return (doc?.content ?? []).flatMap((p) => (p.content ?? []).map(namedAs).filter((n): n is Named => n !== null))
+/* What the line a comment is written on can hold — `ui/ChatComposer.tsx`:
+   words, their marks, the two lists, a quote, code, and who or what they
+   name. */
+const LINE_NODES = new Set([
+  'paragraph',
+  'text',
+  'hardBreak',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'blockquote',
+  'codeBlock',
+  'mention',
+  'taskref',
+  'docref',
+])
+const LINE_MARKS = new Set(['bold', 'italic', 'underline', 'strike', 'code', 'link'])
+
+type Block = { type?: string; marks?: { type?: string }[]; content?: Block[] }
+
+function fits(n: Block): boolean {
+  return LINE_NODES.has(n.type ?? '') && (n.marks ?? []).every((m) => LINE_MARKS.has(m.type ?? '')) && (n.content ?? []).every(fits)
 }
 
 /**
- * The same body with its words replaced, keeping everything that is not words.
+ * A body in two: what the line can be given to change, and the rest.
  *
- * Editing a comment means editing the line somebody typed. A body can also
- * hold attachments, and rebuilding it from the text alone would drop the
- * picture that was sent with it — a screenshot deleted by somebody fixing a
- * typo, with nothing on the screen to say it had gone.
- *
- * The paragraphs go and one paragraph takes their place; everything else
- * keeps its order. Empty text leaves the body with only its attachments,
- * which is a message that is a picture and nothing else.
+ * Editing a comment means editing what somebody wrote on the line. A body
+ * can also hold a picture, a link's card, or — written by a tool — a heading
+ * or a table, and the line knows none of those: handed one, it would open
+ * empty, and the edit would save that. They stay beside the line, each with
+ * a way to take it out, and go after the words when the edit is kept.
  */
-export function retext(body: unknown, text: string, named: readonly Named[] = []): unknown {
-  const doc = body as { type?: string; content?: { type?: string }[] } | null
-  const kept = (doc?.content ?? []).filter((n) => n.type !== 'paragraph')
-  return {
-    type: 'doc',
-    content: [...(text ? [{ type: 'paragraph', content: line(text, named) }] : []), ...kept],
+export function lineParts(body: unknown): { words: unknown[]; extras: unknown[] } {
+  const all = ((body as { content?: Block[] } | null)?.content ?? []) as Block[]
+  return { words: all.filter(fits), extras: all.filter((n) => !fits(n)) }
+}
+
+/** Without the empty lines before and after what was written. */
+export function trimmed(content: readonly unknown[]): unknown[] {
+  const blank = (n: unknown) => {
+    const b = n as Block
+    return b.type === 'paragraph' && !(b.content ?? []).length
   }
+  let from = 0
+  let to = content.length
+  while (from < to && blank(content[from])) from++
+  while (to > from && blank(content[to - 1])) to--
+  return content.slice(from, to)
 }
 
 /** A body with a link's card under its words, when one was kept. */
