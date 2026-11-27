@@ -19,6 +19,7 @@
     "reseal": "tsx src/reseal.ts",
     "vapid": "tsx scripts/vapid.ts",
     "mcp": "tsx src/mcp/main.ts",
+    "basecamp-copy": "tsx scripts/basecampCopy.ts",
     "load": "tsx scripts/load.ts",
     "bench": "rm -rf .storage-test && STORAGE_DIR=.storage-test node --import tsx --test --test-concurrency=1 'bench/**/*.bench.ts'",
     "worker": "tsx --env-file-if-exists=../.env.dev src/worker.ts",
