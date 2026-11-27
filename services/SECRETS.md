@@ -16,6 +16,7 @@ The same value under more than one name or in more than one file. Change one, ch
 | Claude's fleet gateway token | forge `secrets.env`: `T3_FLEET_GATEWAY_TOKEN_CLAUDE`. Server `/etc/hook-relay/secrets.env`: `HOOK_RELAY_FLEET_TOKEN_CLAUDE`. |
 | The STB-R PM's fleet gateway token | forge `secrets.env`: `T3_FLEET_GATEWAY_TOKEN_STB_R_PM`. Also in Botons' database on the server, as the PM's `fleet` connector. |
 | The CPC-R PM's Magoris token and fleet gateway token | forge `secrets.env`: `MAGORIS_TOKEN_CPC_R_PM` and `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM`. Also in Botons' database on the server, as the manager's `tuff-cpc-r` and `fleet-cpc-r` connectors. |
+| Lois's Magoris token | forge `secrets.env`: `MAGORIS_TOKEN_LOIS`. Also in Grok Bot, as the `Authorization` header (`Bearer ` and the value) of Lois's Magoris connector, pasted there by Ovi. |
 | Magoris's webhook secret for the relay | forge `secrets.env` and server `/etc/hook-relay/secrets.env`: `HOOK_RELAY_TUFF_SECRET`. Also set in Magoris, on the webhook itself. |
 | The key of the PM's wake-up routine | forge `secrets.env` and server `/etc/hook-relay/secrets.env`: `HOOK_RELAY_TUFF_ROUTINE_KEY`. Botons made it (the routine "Tuff wake-up"). It is a paired device's token: it opens all of Botons' API, not only the wake-up. |
 
@@ -38,6 +39,7 @@ The copies in forge's `secrets.env` of tokens that only the server uses are the 
 | `T3_FLEET_GATEWAY_TOKEN_CLAUDE`, `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` | The fleet gateway's tokens for its two callers, written by `services/t3-fleet-gateway/fleet-gateway-token-rotate.sh`. |
 | `MAGORIS_TOKEN_OVI` | Ovi's own Magoris API token (made by him in Magoris, 2026-11-27): `basecamp-copy` (`magoris/server/scripts/basecampCopy.ts`) copies Basecamp projects in as him. |
 | `MAGORIS_TOKEN_CPC_R_PM`, `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM` | The CPC-R PM (`prompts/cpc-r-pm`), made by `services/magoris/pm-add.py`: spares of its Botons connectors. |
+| `MAGORIS_TOKEN_LOIS` | Lois's seat in Magoris (agent "Lois", on CPC-R only, reached through MCP with no wake-up address; made 2026-11-27 with `magoris/server/src/agentSeat.ts`): the spare of her Grok Bot connector's token. |
 | `TELEGRAM_GATEWAY_TOKEN` | The Telegram gateway on forge (`services/telegram-mcp-gateway`) and the relay's Telegram source. |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram tools on forge, outside this repo. |
 | `TUFF_BACKUP_TOKEN` | `services/tuff-backup` and the move script. Goes with Tuff (#81). |
