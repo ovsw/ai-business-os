@@ -8,7 +8,7 @@
     {
       "id": "forge",
       "label": "forge (Ovi's workstation)",
-      "transportNote": "Tailscale; pairing over forge's own sshd on port 2222 (tailnet only), with a key that may only mint pairing codes",
+      "transportNote": "Tailscale; pairing over forge's sshd on :2222, pairing-only key",
       "t3Url": "https://forge.skate-themis.ts.net:3774",
       "mintPairingCode": [
         "ssh",
