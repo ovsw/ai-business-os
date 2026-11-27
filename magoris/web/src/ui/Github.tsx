@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PullOnTask } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
@@ -213,13 +213,29 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
   const [syncing, setSyncing] = useState<boolean | null>(null)
   const [leaving, setLeaving] = useState<boolean | null>(null)
 
-  const load = useCallback(async () => {
-    const [h, l] = await Promise.all([ahead<Hello>('/github'), ahead<{ link: Link | null }>(`/projects/${projectId}/github`)])
-    setHello(h)
-    setLink(l.link)
-    if (h.install && may) setRepos((await api<{ repos: Repo[] }>('/github/repos')).repos)
-  }, [projectId, may])
+  /* `again` after a write: a read sent before it would answer with what was
+     there before it, and only the last read asked is drawn. */
+  const asked = useRef(0)
+  const load = useCallback(
+    async (again = false) => {
+      const mine = ++asked.current
+      const [h, l] = await Promise.all([
+        ahead<Hello>('/github', again),
+        ahead<{ link: Link | null }>(`/projects/${projectId}/github`, again),
+      ])
+      if (mine !== asked.current) return
+      setHello(h)
+      setLink(l.link)
+      if (h.install && may) {
+        const r = await api<{ repos: Repo[] }>('/github/repos')
+        if (mine === asked.current) setRepos(r.repos)
+      }
+    },
+    [projectId, may],
+  )
   useEffect(() => void load().catch(() => {}), [load])
+  /* After a write: the read that follows it, its failure said like the write's. */
+  const reload = () => load(true).catch((err: unknown) => setTrouble(err instanceof Refused ? err.message : String(err)))
 
   if (!hello?.configured) return null
   return (
@@ -247,7 +263,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
-                  await load()
+                  await reload()
                 }}
                 className="h-8 max-w-full rounded-full bg-transparent px-3 text-base text-ink"
                 style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
@@ -288,7 +304,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                 } catch (err) {
                   setTrouble(err instanceof Refused ? err.message : String(err))
                 }
-                await load()
+                await reload()
               }}
             >
               {W.relink}
@@ -332,7 +348,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
-                  await load()
+                  await reload()
                   setSyncing(null)
                 }}
               />
@@ -346,7 +362,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                 data-testid="github-no-new-issues"
                 className="mt-1 size-4 shrink-0"
                 checked={leaving ?? link.no_new_issues}
-                disabled={!may}
+                disabled={!may || syncing !== null}
                 onChange={async (e) => {
                   const on = e.target.checked
                   setTrouble(null)
@@ -356,7 +372,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
-                  await load()
+                  await reload()
                   setLeaving(null)
                 }}
               />

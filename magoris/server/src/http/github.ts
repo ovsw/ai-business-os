@@ -412,7 +412,8 @@ githubApi.put('/projects/:id/github', async (c) => {
       where workspace_id = ${ctx.workspaceId} and repo_id = ${repo.id} and project_id <> ${projectId} and deleted_at is null`
     if (elsewhere) return 'taken' as const
     const [was] = await tx<{ no_new_issues: boolean }[]>`
-      select no_new_issues from github_link where project_id = ${projectId} and repo_id = ${repo.id} and deleted_at is null`
+      select no_new_issues from github_link where project_id = ${projectId} and repo_id = ${repo.id} and deleted_at is null
+      for update`
     const noNewIssues = body.data.no_new_issues ?? was?.no_new_issues ?? false
     await tx`update github_link set deleted_at = now() where project_id = ${projectId} and deleted_at is null`
     await tx`
