@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy what main changed to the Magoris server (Magoris, hook relay, Botons, fleet gateway)
+After=network-online.target
+
+[Service]
+Type=oneshot
+# A deploy builds on the server; a stuck one fails long before it would matter.
+TimeoutStartSec=30min
+ExecStart=/work/dev/ovs/ai-business-os/services/auto-deploy/server-auto-deploy.sh
