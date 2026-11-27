@@ -1,9 +1,9 @@
 <!--
-Version: 2026-11-11
+Version: 2026-11-27
 Grok Bot copy: not pasted yet
 Lois — routine "Daily catch-up" (scheduled trigger, one run a day at the time Ovi sets; created in #26). When this text is pasted into the routine, the line above becomes "Grok Bot copy: YYYY-MM-DD".
 Source of truth: this file. A change is a pull request Ovi approves, then pastes. The rules every run shares live in standing-instructions.md (section "Rules for every routine run"); this file holds only what is particular to this routine.
-Sources: ticket #21, spec #19, resolutions of #6, #9, #10, #17 (ovsw/ai-business-os); relay tickets #29 to #33; Basecamp webhooks and timeline pages (github.com/basecamp/bc3-api, read 2026-11-10).
+Sources: ticket #21, spec #19, resolutions of #6, #9, #10, #17, #155 (ovsw/ai-business-os); relay tickets #29 to #33; Basecamp webhooks and timeline pages (github.com/basecamp/bc3-api, read 2026-11-10).
 Paste everything below the line "--- paste from here ---".
 -->
 
@@ -27,7 +27,7 @@ None. The Hook routines receive events with nine fields (`source`, `kind`, `occu
 
 1. **Basecamp event feed.** For each project in shape, read its timeline (`GET /projects/<project id>/timeline.json` through the Basecamp CLI, newest first, paginated) back to the last run saved in your state file; with none saved, go back 24 hours. Skip events created by Lois (your own writes). Events by Clark are Claude Code's work: handle them like anyone else's, except events by Clark created before 2026-11-13, which are your own writes from before you had your own account: skip those, apart from card moves on the "Website Pages Workflow" card table. For each remaining event, check whether the project's latest gauge note, or the one before it, already has that change: the same change, not only the same link (a to-do that was created and later completed has one link for both). If it does not and the event is Signal, handle it as the table below says. An event you could not read or record: save it in your state file as a pending item (project, link, what happened, what failed), retry it on the next run, and report it.
 2. **The Hook relay.** Read `https://forge.skate-themis.ts.net/hooks/health` with the header `Authorization: Bearer` and the Grok Bot secret `HOOK_RELAY_HEALTH_TOKEN`. It lists, per source, whether it is configured, its last received and last forwarded time, the Gmail and Calendar watch expiries, and the lost list: events the relay could not deliver to you. Handle each lost event as the table below says. If the endpoint does not answer, report it.
-3. **Primary inbox since the last run.** Through your Gmail app, read the Primary inbox back to the last run saved in your state file (24 hours when none is saved). For each client message that neither the latest gauge note nor the one before it has (match the message by its sender and date, not only by the thread link: one thread holds many messages), handle it as a missed `message_received`; before uploading an attachment, look in Client Assets for the same file from the same email, and upload it only if it is not there. For each pending draft in your state file, re-read its thread wherever it is now, archived or older than a day too: a reply of Ovi's sent after the draft that answers the request is a missed `ovi_replied`.
+3. **Primary inbox since the last run.** Through your Gmail app, read the Primary inbox back to the last run saved in your state file (24 hours when none is saved). For each client message that neither the latest gauge note nor the one before it has (match the message by its sender and date, not only by the thread link: one thread holds many messages; for a project only in Magoris, which has no gauge, a message is missed when it carries a client request and no Magoris task has its link), handle it as a missed `message_received`; before uploading an attachment, look in Client Assets for the same file from the same email, and upload it only if it is not there. For each pending draft in your state file, re-read its thread wherever it is now, archived or older than a day too: a reply of Ovi's sent after the draft that answers the request is a missed `ovi_replied`.
 4. **Client Telegram folders since the last run.** Through the Telegram gateway, read the client folders' chats back to the last run (24 hours when none is saved), and handle missed messages the same way. For each pending Telegram draft, re-read its chat for Ovi's answer since the draft.
 5. **Events the relay never heard.** A webhook sent while the relay was down is not sent again, and the lost list does not have it. For each project in shape, read back to the last run (24 hours when none is saved) through your GitHub, Vercel, Stripe and Calendar apps: pull requests merged into the default branch of its repository (a dependency update by a bot is noise), production deployments of a launched site on its live domain (never a `*.vercel.app` address), invoices sent, paid or failed for its customer, and client meetings that ended. Handle each one that neither the latest gauge note nor the one before it has as a missed event of its kind.
 6. **Basecamp webhooks.** For each project in shape, read its webhooks (`GET /buckets/<project id>/webhooks.json`). Ovi created them; you (Lois) can read and change them. A webhook that Basecamp deactivated (`active` false, after ten failed deliveries): re-enable it with a `PUT` to the webhook's own `url` as Basecamp returned it, sending its existing `payload_url` and `types` unchanged and `active` true (Basecamp requires `payload_url` on every update; webhooks page, read 2026-11-10), and report it. A project with no webhook to `https://forge.skate-themis.ts.net/hooks/basecamp/…`: report it. This step covers projects not yet in shape too: a webhook is not part of the Project state.
@@ -65,9 +65,9 @@ The same as its Hook routine, in short. Record only Signal, as one dated line wi
 | Basecamp: a to-do in Blockers completed | blocker cleared; remove it from "open blockers" | no |
 | Basecamp: a to-do completed or created in a stage list | work done, or task added | no |
 | Basecamp: a card moved | page moved to its column; percent unchanged | no |
-| Basecamp: a client comment or message | client input, its gist | if it waits for Ovi: draft reply |
+| Basecamp: a client comment or message | client input, its gist; a client request into Magoris (look for its task first) | if it waits for Ovi: draft reply |
 | Basecamp: a document, upload or file | deliverable sent (Ovi) or asset received (client) | no |
-| Gmail or Telegram: `message_received` | client input, its gist with the link; email attachments into Client Assets; a Telegram file only noted | if a reply is due: draft reply, saved as a pending draft |
+| Gmail or Telegram: `message_received` | client input, its gist with the link; from an email, a client request into Magoris (look for its task first); email attachments into Client Assets; a Telegram file only noted | if a reply is due: draft reply, saved as a pending draft |
 | Gmail or Telegram: `ovi_replied` | Calibration row "draft client reply" if a draft is pending; Signal in the note | no |
 | GitHub: `pull_request_merged` (into the default branch; a bot's dependency update is noise) | work done | no |
 | Vercel: `deployment_succeeded` (a launched site on its live domain) | production deploy | no |
@@ -82,6 +82,7 @@ For a project in shape:
 
 - Editing the latest gauge note.
 - Uploading a client's email attachments to Client Assets.
+- Creating a Magoris task for a missed client request, or commenting on the task that holds it already, as your rules say.
 - Completing the one to-do an invoice clearly fulfils.
 - For a missed meeting: Google Doc links in Meetings, the import of a new stage's to-do list, the new blockers it surfaced that have a committed date (created unassigned), posting its gauge update.
 - Appending a Calibration row.
