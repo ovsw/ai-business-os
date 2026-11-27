@@ -338,10 +338,12 @@ await guardRls(sql, 'worker', process.env.NODE_ENV === 'production' && edition.r
 const wanted = newestMigration()
 const cap = edition.backups ? Number.POSITIVE_INFINITY : 300_000
 for (let waited = 0; wanted && waited < cap && !stopping; waited += 5_000) {
-  const [row] = await withoutActor((tx) => tx<{ name: string | null }[]>`select max(name) as name from schema_migration`).catch(() => [
-    { name: null },
-  ])
-  if (row?.name && row.name >= wanted) break
+  /* Whether this build's newest migration is there, by its name — not the
+     database's newest compared with it: the database sorts names by its own
+     collation, which skips the underscore, so `318_a_…` came after `318a_…`
+     there and before it here, and the worker waited for good (2026-11-27). */
+  const [row] = await withoutActor((tx) => tx<{ name: string }[]>`select name from schema_migration where name = ${wanted}`).catch(() => [])
+  if (row) break
   if (waited > 0 && waited % 60_000 === 0) console.log(`[worker] Waiting for the database to be migrated to ${wanted}…`)
   await new Promise((r) => setTimeout(r, 5_000))
 }
