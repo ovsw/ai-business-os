@@ -303,6 +303,7 @@ export const ERRORS_FR: Record<string, string> = {
   'That sprint belongs to another project.': 'Ce sprint appartient à un autre projet.',
   'A task can’t wait on itself.': 'Une tâche ne peut pas s’attendre elle-même.',
   'That would make a loop: it already waits on this task.': 'Cela créerait une boucle : elle attend déjà cette tâche.',
+  'That would make a loop: a task it waits on already waits on it.': 'Cela créerait une boucle : une tâche qu’elle attend l’attend déjà.',
   'A task can wait on fifty things at most.': 'Une tâche peut attendre cinquante tâches au plus.',
   'That project is archived.': 'Ce projet est archivé.',
   'That list belongs to another project.': 'Cette liste appartient à un autre projet.',
