@@ -139,7 +139,9 @@ export function Beside({
         <Resizer
           side="left"
           label={BAR.besideWidth}
-          width={width}
+          /* The width it is drawn at: a drag starts from what is seen,
+             not from a kept width the window no longer has room for. */
+          width={Math.min(width, Math.floor(window.innerWidth / 2))}
           onChange={(n) => setWidth(Math.min(n, Math.floor(window.innerWidth / 2)))}
           onReset={() => setWidth(initial)}
           onGrab={() => setDragging(true)}

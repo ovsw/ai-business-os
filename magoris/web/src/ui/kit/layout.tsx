@@ -290,6 +290,19 @@ export function Resizer({
     }
   }, [live])
 
+  /* Taken away while still held — the window narrowed under the hand: the
+     gesture is over all the same, and whoever was told it began is told. */
+  const held = useRef(false)
+  held.current = live
+  const done = useRef(onDone)
+  done.current = onDone
+  useEffect(
+    () => () => {
+      if (held.current) done.current?.()
+    },
+    [],
+  )
+
   return (
     <div
       role="separator"
