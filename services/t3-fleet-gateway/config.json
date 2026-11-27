@@ -80,6 +80,15 @@
         "instanceId": "claudeAgent",
         "model": "claude-haiku-5-5"
       }
+    },
+    {
+      "alias": "cpc-r",
+      "description": "CPC-R (Cypress Cove Resort)",
+      "host": "forge",
+      "t3ProjectId": "6b6f7acc-14b0-49c5-b595-17b67ef48cb0",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access"
     }
   ]
 }
