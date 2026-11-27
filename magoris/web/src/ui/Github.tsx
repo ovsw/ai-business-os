@@ -212,8 +212,21 @@ type Link = {
  * and the browser's own select made you scroll the lot. The shape of the
  * kit's ProjectPick: a pill that opens a menu with a find line on top.
  */
-function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: string; projectId: string; onPick: (id: string) => void }) {
-  const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null)
+function RepoPick({
+  repos,
+  value,
+  projectId,
+  onPick,
+}: {
+  repos: Repo[]
+  value: string
+  projectId: string
+  onPick: (id: string) => Promise<void>
+}) {
+  const [at, setAt] = useState<{ x: number; top: number; y: number; w: number } | null>(null)
+  /* A choice is written, then read back; a second one picked meanwhile would
+     be measured against the old value, so the pill waits for the first. */
+  const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
   const face = useRef<HTMLButtonElement>(null)
   const here = repos.find((r) => String(r.id) === value) ?? null
@@ -222,18 +235,35 @@ function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: s
   }, [at])
   useEffect(() => {
     if (!at) return
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setAt(null)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [at])
+  })
   const q = typed.trim().toLowerCase()
   const rows = q ? repos.filter((r) => r.name.toLowerCase().includes(q)) : repos
   const taken = (r: Repo) => Boolean(r.project_id && r.project_id !== projectId)
-  const pick = (id: string) => {
+  /* Closing takes the focus back to the pill: the find line it sat in is gone. */
+  function close() {
     setAt(null)
-    if (id !== value) onPick(id)
+    face.current?.focus()
+  }
+  const pick = async (id: string) => {
+    close()
+    if (id === value) return
+    setBusy(true)
+    try {
+      await onPick(id)
+    } finally {
+      setBusy(false)
+    }
   }
   const width = at ? Math.max(at.w, 264) : 264
+  /* Below the pill when the list fits there, above it when there is more room
+     there; the list never taller than the window leaves, the find line aside. */
+  const below = at ? window.innerHeight - at.y - 14 : 0
+  const above = at ? at.top - 14 : 0
+  const up = Boolean(at) && below < 240 && above > below
+  const listMost = Math.max(96, Math.min(320, (up ? above : below) - 52))
 
   return (
     <>
@@ -246,10 +276,11 @@ function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: s
         aria-haspopup="listbox"
         aria-expanded={at !== null}
         data-control
+        disabled={busy}
         onClick={() => {
           if (at) return setAt(null)
           const box = face.current?.getBoundingClientRect()
-          if (box) setAt({ x: box.left, y: box.bottom, w: box.width })
+          if (box) setAt({ x: box.left, top: box.top, y: box.bottom, w: box.width })
         }}
         className="flex h-8 max-w-full items-center gap-2 rounded-full bg-transparent px-3 text-left text-base text-ink"
         style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
@@ -259,7 +290,12 @@ function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: s
       </button>
       {at && <Over onClose={() => setAt(null)} />}
       {at && (
-        <div data-over data-repo-menu className="fixed z-40" style={{ left: inWindow(at.x, width), top: at.y + 6, width }}>
+        <div
+          data-over
+          data-repo-menu
+          className="fixed z-40"
+          style={{ left: inWindow(at.x, width), width, ...(up ? { bottom: window.innerHeight - at.top + 6 } : { top: at.y + 6 }) }}
+        >
           <Glass radius={16} className="overflow-hidden py-1">
             <input
               {...findField}
@@ -279,7 +315,14 @@ function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: s
               className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"
             />
             <Hairline inset={0} />
-            <div className="relative max-h-[320px] overflow-y-auto py-1" role="listbox" data-fluid data-menu data-reads-down>
+            <div
+              className="relative overflow-y-auto py-1"
+              style={{ maxHeight: listMost }}
+              role="listbox"
+              data-fluid
+              data-menu
+              data-reads-down
+            >
               <Fluid />
               {!q && (
                 <button
