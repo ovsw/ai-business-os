@@ -131,6 +131,8 @@ test('a code block takes a language, keeps its wrapping and numbers, and copies 
     requestAnimationFrame(look)
   })
   await page.reload()
+  // The watch runs for a second and a half from the block's first frame.
+  await expect(page.getByTestId('task-body').locator('[data-code-block]')).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(2500)
   const again = await page.evaluate(() => (window as unknown as { codeHeights: number[] }).codeHeights)
   expect(again.length, `the block moved as it came back: ${again.join(' → ')}`).toBe(1)

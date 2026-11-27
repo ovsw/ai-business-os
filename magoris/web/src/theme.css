@@ -2188,6 +2188,7 @@ html[data-follow] .prose-body .ProseMirror a {
   transition: opacity 150ms var(--ease-out);
 }
 .code-block:hover > .code-bar,
+.code-block:focus-within > .code-bar,
 .code-block[data-active] > .code-bar {
   opacity: 1;
   pointer-events: auto;

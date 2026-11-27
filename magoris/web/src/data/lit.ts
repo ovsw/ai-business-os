@@ -79,7 +79,16 @@ export function tree(code: string, written: unknown): Tree {
   const grammar = typeof written === 'string' && written ? grammarOf(written) : null
   return grammar
     ? remember(`${grammar}\u0000${code}`, () => lowlight.highlight(grammar, code))
-    : remember(`\u0000${code}`, () => lowlight.highlightAuto(code, { subset: GUESSED }))
+    : remember(`\u0000${code}`, () => plainWhenUnread(lowlight.highlightAuto(code, { subset: GUESSED }), code))
+}
+
+/*
+ * A guess that fits no language comes back with no words in it at all, and
+ * `lines` drew such a block empty. Its words are kept, uncoloured.
+ */
+function plainWhenUnread(t: Tree, code: string): Tree {
+  if (t.children.length || !code) return t
+  return { ...t, children: [{ type: 'text', value: code }] }
 }
 
 /** The language a guess came to, by the name lowlight gives it. */

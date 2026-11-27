@@ -38,3 +38,13 @@ test('the numbers’ column grows with the longest number', () => {
   assert.equal(gutterFor(99), 44)
   assert.equal(gutterFor(1000), 60)
 })
+
+test('words that read as no language are still drawn', async () => {
+  const lit = await loadLit()
+  const t = lit.tree('hello world\nplain words', null)
+  assert.equal(lit.guessed(t), null)
+  assert.deepEqual(
+    lit.lines(t).map((l) => l.map((r) => r.text).join('')),
+    ['hello world', 'plain words'],
+  )
+})
