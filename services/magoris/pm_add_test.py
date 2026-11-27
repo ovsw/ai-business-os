@@ -204,6 +204,16 @@ class PmAdd(unittest.TestCase):
         self.assertIn("MAGORIS_TOKEN_CLAUDE", str(e.exception))
         self.assertFalse(any("node --input-type=module" in s for s, _ in self.server.calls))
 
+    def test_an_unreadable_magoris_answer_stops(self):
+        def broken(method, path, token, body=None):
+            if path == "/me":
+                return {}
+            raise pm.Stop("on purpose")
+        pm.magoris = broken
+        with self.assertRaises(pm.Stop) as e:
+            pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=False)
+        self.assertIn("whose MAGORIS_TOKEN_CLAUDE", str(e.exception))
+
     def test_the_dry_run_changes_nothing(self):
         before = {rel: self.read(rel) for rel in COPIED[1:] + ["secrets.env"]}
         said = pm.run("QAZ-R", "Quiet Azure", "qaz-r", T3, None, dry=True)

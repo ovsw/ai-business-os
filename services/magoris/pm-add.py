@@ -273,6 +273,8 @@ def magoris(method: str, path: str, token: str, body: dict | None = None) -> dic
             return json.load(r)
     except urllib.error.HTTPError as e:
         raise Stop(f"Magoris answered {e.code} to {method} {path}") from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise Stop(f"Magoris could not be read for {method} {path}: {e}") from None
 
 
 def workers(n: dict, dry: bool) -> str:
@@ -282,7 +284,9 @@ def workers(n: dict, dry: bool) -> str:
     worker, owner = secret(WORKER_VAR), secret(OWNER_VAR)
     if not worker or not owner:
         raise Stop(f"{WORKER_VAR} and {OWNER_VAR} must both be in {SECRETS} to put the workers' seat on the project")
-    me = magoris("GET", "/me", worker)["actor"]
+    me = magoris("GET", "/me", worker).get("actor") or {}
+    if not me.get("id"):
+        raise Stop("Magoris did not say whose MAGORIS_TOKEN_CLAUDE is")
     projects = magoris("GET", "/projects", owner)
     projects = projects.get("projects", projects) if isinstance(projects, dict) else projects
     want = n["project"].casefold()
@@ -290,7 +294,9 @@ def workers(n: dict, dry: bool) -> str:
     if len(found) != 1:
         raise Stop(f"no single Magoris project named {n['project']}")
     project = found[0]["id"]
-    members = magoris("GET", f"/projects/{project}/members", owner)["members"]
+    members = magoris("GET", f"/projects/{project}/members", owner).get("members")
+    if not isinstance(members, list):
+        raise Stop(f"Magoris gave no members for {n['project']}")
     if any(m.get("actor_id") == me["id"] for m in members):
         return f'"{me["name"]}" (the workers\' seat) was on {n["project"]} already'
     magoris("POST", f"/projects/{project}/members", owner, {"actor_id": me["id"]})
