@@ -871,6 +871,124 @@ test('the same repository linked to another project, or in another workspace, im
   assert.equal((await w.tasks()).length, 1)
 })
 
+const words = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+const madeOn = (repo: { full_name: string }) => sent.filter((x) => x.method === 'POST' && x.path === `/repos/${repo.full_name}/issues`)
+
+test('a link that leaves new tasks off GitHub still pairs its issues both ways, and makes no issue for a task made here', async () => {
+  const w = await synced('Issues only')
+  const repo = repoNamed('only')
+  const before = nextIssue++
+  openOn.set(repo.full_name, [openIssue(before, 'Filed before')])
+
+  // Turned on with the box ticked: its open issues are brought in all the same.
+  const put = await w.call('PUT', `/projects/${w.project}/github`, { repo_id: repo.id, issues: true, no_new_issues: true })
+  assert.equal(put.status, 200)
+  await drain()
+  const read = (await (await w.call('GET', `/projects/${w.project}/github`)).json()) as {
+    link: { issues: boolean; no_new_issues: boolean }
+  }
+  assert.deepEqual([read.link.issues, read.link.no_new_issues], [true, true])
+  assert.deepEqual(
+    (await w.tasks()).map((t) => [t.title, t.issue]),
+    [['Filed before', before]],
+  )
+
+  // A new issue on GitHub: its task here.
+  const fresh = nextIssue++
+  openOn.get(repo.full_name)!.push(openIssue(fresh, 'Filed on GitHub'))
+  await event(w, repo, { action: 'opened', issue: openIssue(fresh, 'Filed on GitHub') })
+  await githubWork(20, '0')
+  const filed = (await w.tasks()).find((t) => t.issue === fresh)
+  assert.equal(filed?.title, 'Filed on GitHub')
+
+  // Changed there: changed here.
+  await event(w, repo, { action: 'edited', issue: openIssue(fresh, 'Renamed on GitHub') })
+  await githubWork(20, '0')
+  assert.equal((await w.tasks()).find((t) => t.id === filed!.id)?.title, 'Renamed on GitHub')
+
+  // Changed here, and said here: both reach the issue.
+  sent.length = 0
+  assert.equal((await w.call('PATCH', `/tasks/${filed!.id}`, { title: 'Renamed here' })).status, 200)
+  assert.equal((await w.call('POST', `/tasks/${filed!.id}/comments`, { body: words('Seen it') })).status, 201)
+  await drain()
+  assert.equal(sent.find((x) => x.method === 'PATCH' && x.path === `/repos/${repo.full_name}/issues/${fresh}`)?.body?.title, 'Renamed here')
+  assert.ok(sent.some((x) => x.method === 'POST' && x.path === `/repos/${repo.full_name}/issues/${fresh}/comments`))
+
+  // A task made here, and a subtask added here under a paired task: nothing on GitHub.
+  sent.length = 0
+  assert.equal((await w.call('POST', `/projects/${w.project}/tasks`, { title: 'Ours alone', list_id: w.backlog })).status, 201)
+  const step = await w.call('POST', `/tasks/${filed!.id}/steps`, { title: 'A step of ours' })
+  assert.equal(step.status, 201)
+  const stepId = ((await step.json()) as { id: string }).id
+  await drain()
+  const ours = (await w.tasks()).find((t) => t.title === 'Ours alone')
+  assert.equal(ours?.issue, null)
+  assert.equal(await issueOf(w, stepId), null)
+  // Changed again later, still nothing: no issue, no comment, no sub-issue.
+  assert.equal((await w.call('PATCH', `/tasks/${ours!.id}`, { title: 'Ours alone, renamed' })).status, 200)
+  assert.equal((await w.call('POST', `/tasks/${ours!.id}/comments`, { body: words('Just here') })).status, 201)
+  assert.equal((await w.call('PATCH', `/tasks/${ours!.id}`, { list_id: w.done })).status, 200)
+  await drain()
+  assert.deepEqual(
+    sent.filter((x) => !x.path.endsWith('/access_tokens')),
+    [],
+  )
+
+  // A copy into this project is said not to become an issue.
+  const copy = await w.call('POST', `/tasks/${filed!.id}/copy`, { project_id: w.project, dry: true })
+  assert.equal(copy.status, 200)
+  assert.equal(((await copy.json()) as { github_to: boolean }).github_to, false)
+})
+
+test('the box ticked on a link already syncing leaves its pairs paired, and only new tasks off GitHub', async () => {
+  const w = await synced('Ticked later')
+  const repo = repoNamed('later')
+  openOn.set(repo.full_name, [])
+  await w.link(w.project, repo.id)
+  const [paired] = await madeWhileLinked(w, ['Made while full'])
+  const link = await currentLink(w)
+
+  // Only a member who may change the project's settings, never through a token's agent.
+  assert.equal((await w.call('PATCH', `/projects/${w.project}/github`, { no_new_issues: 'yes' })).status, 400)
+  assert.equal((await w.call('PATCH', `/projects/${w.project}/github`, { no_new_issues: true })).status, 200)
+  // The same link, and the task's pairing under it.
+  assert.equal(await currentLink(w), link)
+  assert.equal((await pairingOf(w, paired!.id))?.link_id, link)
+  const [line] = await withActor(
+    w.ctx.actorId,
+    w.workspaceId,
+    (tx) => tx<{ meta: { no_new_issues?: boolean } }[]>`
+      select meta from activity_event where object_id = ${w.project} and action = 'project.github.issues' order by id desc limit 1`,
+  )
+  assert.equal(line?.meta.no_new_issues, true)
+
+  sent.length = 0
+  assert.equal((await w.call('PATCH', `/tasks/${paired!.id}`, { title: 'Made while full, renamed' })).status, 200)
+  assert.equal((await w.call('POST', `/projects/${w.project}/tasks`, { title: 'Made after the box' })).status, 201)
+  await drain()
+  const renamed = sent.find((x) => x.method === 'PATCH' && x.path === `/repos/${repo.full_name}/issues/${paired!.issue}`)
+  assert.equal(renamed?.body?.title, 'Made while full, renamed')
+  assert.equal(madeOn(repo).length, 0)
+  assert.equal((await w.tasks()).find((t) => t.title === 'Made after the box')?.issue, null)
+
+  // Linked again without saying: the box stays as it was.
+  assert.equal((await w.call('PUT', `/projects/${w.project}/github`, { repo_id: repo.id, issues: true })).status, 200)
+  await drain()
+  const again = (await (await w.call('GET', `/projects/${w.project}/github`)).json()) as { link: { no_new_issues: boolean } }
+  assert.equal(again.link.no_new_issues, true)
+
+  // Unticked: a task made here is an issue again.
+  assert.equal((await w.call('PATCH', `/projects/${w.project}/github`, { no_new_issues: false })).status, 200)
+  sent.length = 0
+  assert.equal((await w.call('POST', `/projects/${w.project}/tasks`, { title: 'Made after unticking', list_id: w.backlog })).status, 201)
+  await drain()
+  assert.ok(madeOn(repo).some((x) => x.body?.title === 'Made after unticking'))
+
+  // No link: nothing to change.
+  assert.equal((await w.call('DELETE', `/projects/${w.project}/github`)).status, 204)
+  assert.equal((await w.call('PATCH', `/projects/${w.project}/github`, { no_new_issues: true })).status, 404)
+})
+
 /** Tasks made in the project while it is linked, each an issue on GitHub. */
 async function madeWhileLinked(w: Awaited<ReturnType<typeof synced>>, titles: string[]) {
   for (const title of titles) {

@@ -8507,6 +8507,9 @@
         "issues": {
           "type": "boolean"
         },
+        "no_new_issues": {
+          "type": "boolean"
+        },
         "linked_by": {
           "type": "string",
           "format": "uuid",
@@ -8527,6 +8530,7 @@
         "repo_name",
         "private",
         "issues",
+        "no_new_issues",
         "linked_by",
         "linked_by_name",
         "stopped_at"

@@ -3221,8 +3221,9 @@ repository**: the worker carries an access token signed for them with
 | POST | `/api/github/installs` | `audit.read`; `{ installation_id, state }` as GitHub sent the owner back. The state must be this workspace's and this person's, and GitHub must say the installation exists and was made in the last two hours, and the person's own linked GitHub must see it (`GET /user/installations`) — `400 link_first` when they have not linked theirs. An installation's id counts up, and the state proves only who started an install; `409` when another workspace has it |
 | DELETE | `/api/github/install` | `audit.read`; forgets it here, and every project's link with it. The app stays installed on GitHub |
 | GET | `/api/github/repos` | the owner, or whoever may change some project's settings; never through a token. `{ repos: [{ id, name, private, project_id }] }` — what the installation was given, and which project each is linked to |
-| GET | `/api/projects/:id/github` | `{ link: { repo_id, repo_name, issues, linked_by, linked_by_name } \| null }` |
-| PUT | `/api/projects/:id/github` | `project.tools` there, and — for anybody but the owner — their own linked GitHub must be able to read the repository (`403` otherwise); `{ repo_id, issues?, confirm? }`. One repository a project and one project a repository (`409`). A public repository with `issues` needs `confirm` to be its full name. Never a sample project — `409 sample`: anybody on it deletes it for good in one press, which would take the link; the web does not offer it there |
+| GET | `/api/projects/:id/github` | `{ link: { repo_id, repo_name, private, issues, no_new_issues, linked_by, linked_by_name, stopped_at } \| null }` |
+| PUT | `/api/projects/:id/github` | `project.tools` there, and — for anybody but the owner — their own linked GitHub must be able to read the repository (`403` otherwise); `{ repo_id, issues?, no_new_issues?, confirm? }`; `no_new_issues` left out keeps what the project's link to the same repository said, else `false`. One repository a project and one project a repository (`409`). A public repository with `issues` needs `confirm` to be its full name. Never a sample project — `409 sample`: anybody on it deletes it for good in one press, which would take the link; the web does not offer it there |
+| PATCH | `/api/projects/:id/github` | `project.tools` there, never through a token; `{ no_new_issues }` changed on the link as it is, so every pair under it stays paired; recorded `project.github.issues`. `404` with no link |
 | DELETE | `/api/projects/:id/github` | `project.tools` there; unlinks it |
 | GET | `/api/github/me` | `{ configured, linked: { login, avatar_url } \| null }` — the person's own GitHub account |
 | POST | `/api/github/me/start` | `{ url }` on GitHub to authorise the app as yourself, with a signed `state` (fifteen minutes) |
@@ -3275,6 +3276,16 @@ sides since the last sync keeps the losing text as a comment on the task. A
 task deleted here closes its issue as not planned — and its subtasks',
 which go with it; an issue deleted there deletes its task, its sub-issues'
 tasks first made tasks of their own.
+
+**Full two-way sync, or GitHub's issues only.** The web calls `issues` "Full
+two-way sync". Under it, `no_new_issues` ("Don't create GitHub issues for new
+Magoris tasks") leaves a task made here off GitHub: the worker makes no issue
+for a task that has no pair — a top-level task made here, or a subtask added
+here under a paired task — and everything else is as above. An issue made on
+GitHub still gets its task, and every pair still syncs both ways; turning the
+link on with it still brings the open issues in. Ticked later
+(`PATCH /api/projects/:id/github`), existing pairs stay paired. A copy into
+such a project answers `github_to: false`.
 
 **Sub-issues** ("Sub-issues"). A subtask is
 paired too, its issue a sub-issue of its parent's (`POST …/sub_issues` with
