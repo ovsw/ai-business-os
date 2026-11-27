@@ -5,6 +5,10 @@ import { ahead, known } from '../data/ahead.js'
 import { GITHUB as W } from '../words/github.js'
 import { Icon } from './glyphs.jsx'
 import { Button, Hairline, Panel, SectionHead, Switch } from './kit.jsx'
+import { Glass } from './Glass.jsx'
+import { Fluid, Over } from './kit/rows.jsx'
+import { inWindow } from './kit/labels.jsx'
+import { findField } from './kit/fields.jsx'
 
 /**
  * GitHub: the workspace's installation, a
@@ -203,6 +207,123 @@ type Link = {
   stopped_at: string | null
 }
 
+/**
+ * Which repository, typed to narrow: an account can reach a hundred of them,
+ * and the browser's own select made you scroll the lot. The shape of the
+ * kit's ProjectPick: a pill that opens a menu with a find line on top.
+ */
+function RepoPick({ repos, value, projectId, onPick }: { repos: Repo[]; value: string; projectId: string; onPick: (id: string) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number; w: number } | null>(null)
+  const [typed, setTyped] = useState('')
+  const face = useRef<HTMLButtonElement>(null)
+  const here = repos.find((r) => String(r.id) === value) ?? null
+  useEffect(() => {
+    if (!at) setTyped('')
+  }, [at])
+  useEffect(() => {
+    if (!at) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setAt(null)
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [at])
+  const q = typed.trim().toLowerCase()
+  const rows = q ? repos.filter((r) => r.name.toLowerCase().includes(q)) : repos
+  const taken = (r: Repo) => Boolean(r.project_id && r.project_id !== projectId)
+  const pick = (id: string) => {
+    setAt(null)
+    if (id !== value) onPick(id)
+  }
+  const width = at ? Math.max(at.w, 264) : 264
+
+  return (
+    <>
+      <button
+        ref={face}
+        type="button"
+        data-testid="github-repo"
+        data-repo-pick={value}
+        aria-label={W.repository}
+        aria-haspopup="listbox"
+        aria-expanded={at !== null}
+        data-control
+        onClick={() => {
+          if (at) return setAt(null)
+          const box = face.current?.getBoundingClientRect()
+          if (box) setAt({ x: box.left, y: box.bottom, w: box.width })
+        }}
+        className="flex h-8 max-w-full items-center gap-2 rounded-full bg-transparent px-3 text-left text-base text-ink"
+        style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+      >
+        <span className="min-w-px flex-1 truncate">{here?.name ?? W.noRepository}</span>
+        <Icon name="updown" size={12} className="text-ink-3" style={{ flexShrink: 0 }} />
+      </button>
+      {at && <Over onClose={() => setAt(null)} />}
+      {at && (
+        <div data-over data-repo-menu className="fixed z-40" style={{ left: inWindow(at.x, width), top: at.y + 6, width }}>
+          <Glass radius={16} className="overflow-hidden py-1">
+            <input
+              {...findField}
+              data-testid="github-repo-search"
+              aria-label={W.findARepository}
+              autoFocus
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                const first = rows.find((r) => !taken(r))
+                if (e.key === 'Enter' && q && first) {
+                  e.preventDefault()
+                  pick(String(first.id))
+                }
+              }}
+              placeholder={W.repositoryExample}
+              className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"
+            />
+            <Hairline inset={0} />
+            <div className="relative max-h-[320px] overflow-y-auto py-1" role="listbox" data-fluid data-menu data-reads-down>
+              <Fluid />
+              {!q && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === ''}
+                  data-row
+                  data-repo-option=""
+                  onClick={() => pick('')}
+                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink-2"
+                  style={{ height: 'var(--row-h)' }}
+                >
+                  <span className="min-w-px flex-1 truncate">{W.noRepository}</span>
+                  {value === '' && <Icon name="tasks" size={14} className="text-ink-2" />}
+                </button>
+              )}
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="option"
+                  aria-selected={String(r.id) === value}
+                  aria-disabled={taken(r)}
+                  disabled={taken(r)}
+                  data-row
+                  data-repo-option={r.id}
+                  onClick={() => pick(String(r.id))}
+                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink disabled:opacity-50"
+                  style={{ height: 'var(--row-h)' }}
+                >
+                  <span className="min-w-px flex-1 truncate">{r.name}</span>
+                  {taken(r) && <span className="shrink-0 text-sm text-ink-3">{W.takenBy}</span>}
+                  {String(r.id) === value && <Icon name="tasks" size={14} className="text-ink-2" />}
+                </button>
+              ))}
+              {rows.length === 0 && <div className="px-3 py-2 text-base text-ink-3">{W.noMatchingRepositories}</div>}
+            </div>
+          </Glass>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** In a project's settings: which repository is its, for whoever may change its settings. */
 export function ProjectGithub({ projectId, may }: { projectId: string; may: boolean }) {
   const [hello, setHello] = useState<Hello | null>(() => known<Hello>('/github') ?? null)
@@ -246,38 +367,25 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
           <Icon name="github" size={20} className="text-ink" />
           <div className="flex min-w-px flex-1 flex-col gap-1">
             {hello.install && may ? (
-              <select
-                data-testid="github-repo"
-                aria-label={W.repository}
-                data-pill
+              <RepoPick
+                repos={repos ?? (link ? [{ id: Number(link.repo_id), name: link.repo_name, private: true, project_id: projectId }] : [])}
                 value={link?.repo_id ?? ''}
-                onChange={async (e) => {
+                projectId={projectId}
+                onPick={async (id) => {
                   setTrouble(null)
                   try {
-                    if (!e.target.value) await api(`/projects/${projectId}/github`, { method: 'DELETE' })
+                    if (!id) await api(`/projects/${projectId}/github`, { method: 'DELETE' })
                     else
                       await api(`/projects/${projectId}/github`, {
                         method: 'PUT',
-                        body: JSON.stringify({ repo_id: Number(e.target.value) }),
+                        body: JSON.stringify({ repo_id: Number(id) }),
                       })
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
                   await reload()
                 }}
-                className="h-8 max-w-full rounded-full bg-transparent px-3 text-base text-ink"
-                style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
-              >
-                <option value="">{W.noRepository}</option>
-                {(repos ?? (link ? [{ id: Number(link.repo_id), name: link.repo_name, private: true, project_id: projectId }] : [])).map(
-                  (r) => (
-                    <option key={r.id} value={String(r.id)} disabled={Boolean(r.project_id && r.project_id !== projectId)}>
-                      {r.name}
-                      {r.project_id && r.project_id !== projectId ? ` — ${W.takenBy}` : ''}
-                    </option>
-                  ),
-                )}
-              </select>
+              />
             ) : (
               <span className="text-base text-ink">{link?.repo_name ?? (hello.install ? W.noRepository : W.ownerConnects)}</span>
             )}

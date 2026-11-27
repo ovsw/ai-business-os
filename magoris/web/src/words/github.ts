@@ -28,6 +28,9 @@ export const GITHUB = say({
 
   repository: ['Repository', 'Dépôt'],
   noRepository: ['No repository', 'Aucun dépôt'],
+  findARepository: ['Find a repository', 'Trouver un dépôt'],
+  repositoryExample: ['e.g. magoris', 'ex. magoris'],
+  noMatchingRepositories: ['No matching repositories.', 'Aucun dépôt correspondant.'],
   linkedBy: [
     (who: string) => `Linked by ${who}. Changes from GitHub are made as them.`,
     (who: string) => `Lié par ${who}. Les changements venus de GitHub sont faits en son nom.`,
