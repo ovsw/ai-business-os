@@ -403,9 +403,33 @@ test('everything goes where it belongs, linked back, and a second run copies not
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   )
   assert.deepEqual(
-    [t.todos.there, t.cards.there, t.steps.there, t.messages.there, t.documents.there, t.files.there, t.comments.there],
-    [2, 2, 2, 1, 1, 1, 5],
+    [t.todos.there, t.cards.there, t.steps.there, t.messages.there, t.documents.there, t.files.there, t.comments.there, t.folders.there],
+    /* Four folders: the board's folder is only looked for when a post still has to be copied into it. */
+    [2, 2, 2, 1, 1, 1, 5, 4],
   )
+})
+
+test('a card in a column named like a finishing list stays open, and a blank step is not copied twice', async () => {
+  const f = fakeMagoris()
+  const s = source()
+  s.cards[0]!.column = 'Done'
+  s.cards[0]!.steps.push({ title: '   ', done: false, due_on: null, assignees: [] })
+  await copyProject(s, f.m, { dryRun: false, download })
+  const footer = f.tasks.find((t) => t.title === 'Footer')!
+  const list = f.lists.find((l) => l.id === footer.list_id)!
+  assert.equal(list.name, 'Done')
+  assert.equal(list.finishes, false)
+  const again = await copyProject(s, f.m, { dryRun: false, download })
+  assert.equal(again.tally.steps.new, 0)
+  assert.equal(again.tally.steps.there, 3)
+})
+
+test('without --into, only a project of the Basecamp name is reused, not one whose key matches', async () => {
+  const f = fakeMagoris()
+  const s = source()
+  s.name = 'OTH'
+  const { project } = await copyProject(s, f.m, { dryRun: true, download })
+  assert.equal(project.made, true)
 })
 
 test('after a run that stopped part-way, the next one makes only what is missing', async () => {

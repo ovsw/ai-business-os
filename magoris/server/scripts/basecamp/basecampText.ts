@@ -51,7 +51,7 @@ function attrsOf(tag: string): Record<string, string> {
 export function parse(html: string): El {
   const root: El = { name: '#root', attrs: {}, children: [] }
   const stack: El[] = [root]
-  const text = html.slice(0, 1_000_000)
+  const text = html
   let i = 0
   while (i < text.length) {
     const lt = text.indexOf('<', i)
@@ -253,9 +253,17 @@ function block(el: El): Node[] {
     case 'h4':
     case 'h5':
     case 'h6': {
-      const inner = blocks(el.children).flatMap((n) => (n.type === 'paragraph' ? (n.content ?? []) : []))
-      if (!inner.length) return []
-      return [{ type: 'heading', attrs: { level: Math.min(3, Number(el.name[1])) }, content: inner }]
+      /* Its words are the heading; a file or other block inside it follows, in order. */
+      const out: Node[] = []
+      for (const n of blocks(el.children)) {
+        if (n.type !== 'paragraph') out.push(n)
+        else if (n.content?.length) {
+          const last = out.at(-1)
+          if (last?.type === 'heading') last.content!.push({ type: 'hardBreak' }, ...n.content)
+          else out.push({ type: 'heading', attrs: { level: Math.min(3, Number(el.name[1])) }, content: [...n.content] })
+        }
+      }
+      return out
     }
     case 'ul':
     case 'ol': {

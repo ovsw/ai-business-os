@@ -37,12 +37,13 @@ if (args.includes('--help') || !where || (intoAt !== -1 && !into) || !base || !t
 let held = process.env.BASECAMP_TOKEN ?? null
 const basecampToken = async (fresh = false) => {
   if (held && !fresh) return held
-  if (process.env.BASECAMP_TOKEN && !fresh) return process.env.BASECAMP_TOKEN
+  /* A rejected BASECAMP_TOKEN stops the run: renewing from the CLI could carry on as someone else. */
+  if (process.env.BASECAMP_TOKEN) throw new Error('Basecamp rejected BASECAMP_TOKEN (401). Set a valid token, or unset it to use the Basecamp CLI.')
   held = execFileSync('basecamp', ['auth', 'token'], { encoding: 'utf8' }).trim()
   return held
 }
 
-const api = basecampApi(basecampToken, 'Magoris basecamp-copy')
+const api = basecampApi(basecampToken, 'Magoris basecamp-copy (https://github.com/ovsw/ai-business-os)')
 const say = (s: string) => console.log(s)
 try {
   say(`Reading Basecamp project ${where.project}${dryRun ? ' (dry run: nothing is written)' : ''}.`)

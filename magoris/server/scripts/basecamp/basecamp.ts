@@ -100,6 +100,8 @@ export function basecampApi(
       return { json: await r.json(), next }
     },
     async download(url, max) {
+      /* Only Basecamp's own files: an address in someone's text is not fetched from the machine running the copy. */
+      if (!isBasecamp(url)) return null
       const r = await ask(url)
       if (!r.ok) {
         await r.body?.cancel().catch(() => {})
@@ -109,8 +111,29 @@ export function basecampApi(
         await r.body?.cancel().catch(() => {})
         return 'too_big'
       }
-      const bytes = await r.arrayBuffer()
-      return bytes.byteLength > max ? 'too_big' : { bytes, type: r.headers.get('content-type') ?? 'application/octet-stream' }
+      /* Counted as it comes, so a file with no length given stops at the ceiling, not in memory. */
+      const parts: Uint8Array[] = []
+      let size = 0
+      if (r.body) {
+        const reader = r.body.getReader()
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          size += value.byteLength
+          if (size > max) {
+            await reader.cancel().catch(() => {})
+            return 'too_big'
+          }
+          parts.push(value)
+        }
+      }
+      const bytes = new Uint8Array(size)
+      let at = 0
+      for (const part of parts) {
+        bytes.set(part, at)
+        at += part.byteLength
+      }
+      return { bytes: bytes.buffer, type: r.headers.get('content-type') ?? 'application/octet-stream' }
     },
   }
 }

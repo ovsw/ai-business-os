@@ -176,7 +176,10 @@ export async function copyProject(
   const tally = emptyTally()
   const wanted = fold(o.into ?? source.name)
   const all = await m.projects()
-  const found = all.find((p) => p.id === o.into) ?? all.find((p) => [p.name, p.key, p.slug].some((x) => fold(x) === wanted))
+  /* `--into` may name a project any way; without it, only a project of the same name is the one. */
+  const found = o.into
+    ? (all.find((p) => p.id === o.into) ?? all.find((p) => [p.name, p.key, p.slug].some((x) => fold(x) === wanted)))
+    : all.find((p) => fold(p.name) === wanted)
   if (o.into && !found) throw new Error(`No Magoris project ${quoted(o.into)} that this token can see.`)
   let projectId: Id | null = found?.id ?? null
   const name = found?.name ?? cut(source.name, 200)
@@ -198,6 +201,8 @@ export async function copyProject(
     if (own) held.set(own, { id, keys, steps })
   }
   const folders = new Map<string, Id | null>([['', null]])
+  /* Folders that were here before this run, each counted once when a source folder reuses it. */
+  const before = new Set<string>()
   let lists: MList[] = []
   let labels: { id: Id; name: string }[] = []
   let members: { actor_id: Id; name: string }[] = []
@@ -230,7 +235,11 @@ export async function copyProject(
     const byId = new Map(files.filter((f) => f.kind === 'folder').map((f) => [f.id, f]))
     const pathOf = (f: MFile, depth = 0): string =>
       depth > 20 ? f.name : `${f.folder_id && byId.has(f.folder_id) ? `${pathOf(byId.get(f.folder_id)!, depth + 1)}/` : ''}${fold(f.name)}`
-    for (const f of byId.values()) if (!folders.has(pathOf(f))) folders.set(pathOf(f), f.id)
+    for (const f of byId.values())
+      if (!folders.has(pathOf(f))) {
+        folders.set(pathOf(f), f.id)
+        before.add(pathOf(f))
+      }
     lists = await m.lists(projectId)
     labels = await m.labels(projectId)
     members = await m.members(projectId)
@@ -251,6 +260,7 @@ export async function copyProject(
         .map(fold)
         .join('/')
       if (folders.has(at)) {
+        if (before.delete(at)) tally.folders.there++
         parent = folders.get(at) ?? null
         continue
       }
@@ -274,7 +284,8 @@ export async function copyProject(
   }
   const listFor = async (name: string, icon: string): Promise<Id> => {
     const n = cut(name.trim() || 'Untitled', 200)
-    const had = lists.find((l) => fold(l.name) === fold(n))
+    /* Never a list that finishes work: a card in an open column is open. */
+    const had = lists.find((l) => !l.finishes && fold(l.name) === fold(n))
     if (had) return had.id
     tally.lists++
     say(`${o.dryRun ? 'would make' : '+'} list ${quoted(n)}`)
@@ -374,7 +385,8 @@ export async function copyProject(
     const left = [...have]
     let n = 0
     for (const s of steps) {
-      const at = left.findIndex((t) => fold(t) === fold(cut(s.title, 300)))
+      const title = cut(s.title.trim() || 'Untitled step', 300)
+      const at = left.findIndex((t) => fold(t) === fold(title))
       if (at !== -1) {
         left.splice(at, 1)
         tally.steps.there++
@@ -385,7 +397,7 @@ export async function copyProject(
       if (o.dryRun || !task) continue
       const who = people(s.assignees)
       const id = await m.createStep(task, {
-        title: cut(s.title.trim() || 'Untitled step', 300),
+        title,
         ...(s.due_on ? { due_on: s.due_on } : {}),
         ...(who.ids.length ? { assignee_ids: who.ids } : {}),
       })

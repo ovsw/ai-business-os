@@ -136,3 +136,13 @@ test('nothing, or only markup, is no blocks', () => {
   assert.deepEqual(basecampBlocks(null), [])
   assert.deepEqual(basecampBlocks('<div><br></div><p>  </p>'), [])
 })
+
+test('a file inside a heading is kept, after the heading', () => {
+  const nodes = basecampBlocks(
+    '<h1>Logo<bc-attachment content-type="image/png" href="https://storage.3.basecamp.com/1/blobs/a/download/l.png" filename="l.png"></bc-attachment></h1>',
+  )
+  assert.deepEqual(
+    nodes.map((n) => n.type),
+    ['heading', 'attachment'],
+  )
+})
