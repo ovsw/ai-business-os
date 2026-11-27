@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { EditorContent, Extension, useEditor, type Editor as Tip } from '@tiptap/react'
 import { DocRef, Mention, TaskRef } from './refs.js'
 import StarterKit from '@tiptap/starter-kit'
@@ -75,9 +75,12 @@ export type ChatComposerHandle = {
   quote: (nodes: unknown[]) => void
 }
 
+/** Somebody @ can call in: a room's member, or one of a project's people. */
+type Called = { actor_id: string; name: string; avatar_url?: string | null | undefined }
+
 type Props = {
   placeholder: string
-  people: PersonInWorkspace[]
+  people: readonly Called[]
   /** The clip, from `useAttach`, drawn first on the bottom row. */
   clip?: React.ReactNode
   /** What the clip picked and is not sent yet, from `useAttach`: drawn in
@@ -109,6 +112,18 @@ type Props = {
   /** ↑ in a line with nothing in it: the last message you wrote here opens
       for editing — `docs/specs/keyboard.md`. True when one did. */
   onEditLast?: () => boolean
+  /**
+   * The line under a task, a document or an announcement — a comment's,
+   * `docs/specs/comments.md`. One line until the hand is in it, then the row
+   * of tools under it; no space kept over it, which a room's wants; and `#`
+   * names what its project holds, there being no room to ask.
+   */
+  comment?: boolean
+  /** Takes the caret when it appears. */
+  autoFocus?: boolean
+  testId?: string
+  /** The words as they are written, for whoever reads addresses in them. */
+  onWords?: (text: string) => void
 }
 
 export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatComposer(
@@ -128,12 +143,21 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     onGif,
     onTyping,
     onEditLast,
+    comment = false,
+    autoFocus = false,
+    testId,
+    onWords,
   },
   ref,
 ) {
   /* Read from a ref: the editor keeps the callbacks it was made with. */
   const typingRef = useRef(onTyping)
   typingRef.current = onTyping
+  const wordsRef = useRef(onWords)
+  wordsRef.current = onWords
+  /* A comment's line is one line until somebody writes on it: under every
+     thread, the tools of each would be most of the page. */
+  const [woken, setWoken] = useState(!comment || Boolean(initial) || autoFocus)
   /* A GIF button only where the deployment has KLIPY's key. */
   const [gifs, setGifs] = useState(false)
   useEffect(() => {
@@ -169,7 +193,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
      question still being asked. */
   const [answered, setAnswered] = useState('')
   useEffect(() => {
-    if (calling?.kind !== '#' || !roomId) return
+    if (calling?.kind !== '#' || !(roomId || projectId)) return
     let alive = true
     const q = calling.q.trim()
     /*
@@ -179,7 +203,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
      */
     const wait = setTimeout(
       () => {
-        void api<{ tasks: TaskHit[] }>(`/conversations/${roomId}/tasks?q=${encodeURIComponent(q)}${only ? `&kind=${only}` : ''}`)
+        /* With no room — a comment's line — what the project itself holds. */
+        const from = roomId ? `/conversations/${roomId}/tasks` : `/projects/${projectId}/nameable`
+        void api<{ tasks: TaskHit[] }>(`${from}?q=${encodeURIComponent(q)}${only ? `&kind=${only}` : ''}`)
           .then((r) => {
             if (!alive) return
             setTasks(r.tasks)
@@ -193,12 +219,12 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       alive = false
       clearTimeout(wait)
     }
-  }, [calling?.kind, calling?.q, roomId, only])
+  }, [calling?.kind, calling?.q, roomId, projectId, only])
   const [chose, setChose] = useState(0)
-  const live = useRef({ calling, chose, found: [] as PersonInWorkspace[], tasks: [] as TaskHit[], faces: [] as Emoji[] })
+  const live = useRef({ calling, chose, found: [] as Called[], tasks: [] as TaskHit[], faces: [] as Emoji[] })
   /* The whole room, by one name, last in the list — a mention for each of
      them, through Mentions only. Only in a room. `docs/specs/notifications.md`. */
-  const everyone = { actor_id: 'everyone', name: W.everyone } as PersonInWorkspace
+  const everyone: Called = { actor_id: 'everyone', name: W.everyone }
   const found =
     calling?.kind === '@'
       ? [
@@ -265,7 +291,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     onCreate: ({ editor: e }) => {
       setEmpty(bare(e))
       /* An edit starts with the caret at the end of what was said. */
-      if (initial) e.commands.focus('end')
+      if (initial || autoFocus) e.commands.focus('end')
       /* And so does a kept draft, without taking the focus: the room
          focuses the field when it opens, and the caret was then put at
          the start of the words, ahead of everything already written. */ else if (kept)
@@ -292,7 +318,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       attributes: {
         class: 'outline-none max-h-[240px] overflow-y-auto',
         'data-message-field': '',
-        'aria-label': W.message,
+        'aria-label': comment ? placeholder : W.message,
+        ...(testId ? { 'data-testid': testId } : {}),
       },
       handlePaste: (_v, e) => onPaste?.(e.clipboardData) ?? false,
       handleKeyDown: (view, e) => {
@@ -382,7 +409,9 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       watch(e)
       keep(e)
       if (!bare(e)) typingRef.current?.()
+      wordsRef.current?.(e.getText())
     },
+    onFocus: () => setWoken(true),
     onSelectionUpdate: ({ editor: e }) => {
       watch(e)
       redraw((n) => n + 1)
@@ -395,6 +424,14 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       if (transaction.storedMarksSet) redraw((n) => n + 1)
     },
   })
+
+  /* The caret at once, where the line appears under the hand that asked
+     for it — a reply's, made when pressed: `focus('end')` above waits a
+     frame, and what was typed in that frame went nowhere. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the line is made
+  useLayoutEffect(() => {
+    if (autoFocus && editor && !editor.isDestroyed) editor.view.focus()
+  }, [editor])
 
   function watch(e: Tip) {
     const { $from, empty: collapsed } = e.state.selection
@@ -421,7 +458,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     setCalling(null)
   }
 
-  function call(who: PersonInWorkspace) {
+  function call(who: Called) {
     if (!editor || !live.current.calling) return
     const to = editor.state.selection.$from.pos
     editor
@@ -507,6 +544,8 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
     editor.commands.clearContent(true)
     setEmpty(true)
     keep(editor)
+    /* Said: a comment's line is one line again once the hand has left it. */
+    if (comment && !editor.isFocused) setWoken(false)
   }
   sendRef.current = send
 
@@ -558,7 +597,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       /* Files carried over it wash it in the accent, with the accent's
          stroke in place of the grey one — colour only, so nothing in the
          room moves while the hand is deciding where to let go. */
-      className={`relative mt-3 flex shrink-0 flex-col transition-[background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
+      className={`relative ${comment ? '' : 'mt-3 '}flex shrink-0 flex-col transition-[background-color,box-shadow] duration-150 ease-out motion-reduce:transition-none ${
         dropping
           ? 'bg-[var(--accent-soft)] shadow-[inset_0_0_0_1px_var(--accent)]'
           : 'bg-[var(--track)] focus-within:shadow-[inset_0_0_0_1px_var(--line-strong)]'
@@ -669,7 +708,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
       )}
 
       <div className="relative">
-        <EditorContent editor={editor} className="prose-body chat-field px-4 pt-3 pb-1 text-base" />
+        <EditorContent editor={editor} className={`prose-body chat-field px-4 pt-3 text-base ${woken ? 'pb-1' : 'pb-3'}`} />
         {empty && (
           <span
             data-placeholder
@@ -682,7 +721,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
         )}
       </div>
 
-      <div className="flex items-center gap-1 px-2 pb-2">
+      <div className={`${woken ? 'flex' : 'hidden'} items-center gap-1 px-2 pb-2`}>
         {clip}
         {mark('type', styled ? W.hideFormatting : W.showFormatting, styled, () => setStyled(!styled))}
         <Popover
@@ -898,13 +937,13 @@ export const ChatComposer = forwardRef<ChatComposerHandle, Props>(function ChatC
                   <Icon name="people" size={16} />
                 </span>
               ) : (
-                <Avatar id={p.actor_id} name={p.name} url={p.avatar_url} size={20} />
+                <Avatar id={p.actor_id} name={p.name} url={p.avatar_url ?? null} size={20} />
               )}
               {/* An agent, said under its name — and away, so nobody waits on
                   an answer that is not coming yet. */}
               <span className="flex min-w-px flex-1 flex-col">
                 <span className="truncate">{p.name}</span>
-                {'agent' in p && p.agent && (
+                {'agent' in p && Boolean(p.agent) && (
                   <span data-mention-agent className="truncate text-xs text-ink-3">
                     {agentLabel(p as PersonInWorkspace)}
                   </span>

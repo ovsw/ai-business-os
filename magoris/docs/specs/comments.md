@@ -20,10 +20,13 @@ Behind a menu on the comment, not two words on its line: they were the
 loudest thing on every comment, in red, for the two things done to one least
 often. Under the pointer on a desk, always there on a touch screen.
 
-Editing is in place — Enter keeps, Escape leaves it. What is not words, a
-picture or a file sent with it, is shown while editing with a way to take it
-out; the edit keeps what is left. Fixing a typo never drops a screenshot,
-and dropping one is a choice made where it can be seen.
+Editing is in place, on the line the comment was written on (below) —
+Enter or Save keeps, Escape or Cancel leaves it, as a message is changed
+(`message-edit.md`). What the line cannot hold — a picture or a file sent
+with it, a link's card, a heading or a table a tool wrote — is shown beside
+it while editing with a way to take it out; the edit keeps what is left,
+after the words. Fixing a typo never drops a screenshot, and dropping one is
+a choice made where it can be seen.
 
 Whose may be changed: your own, and somebody else's by the owner and
 whoever holds `edit.any` or `manage` on the project (`content.edit.said`,
@@ -76,6 +79,29 @@ says "Nothing said yet." any more: the line to write on is right under the
 heading and says it better. An
 announcement's is headed Replies and its line says Reply; the shape is the
 same.
+
+## The line it is written on
+
+A comment was a single line of plain words: no list of steps, no snippet,
+no link on a word, and Enter was the only key that did anything. It is the
+chat's line now (`chat-composer.md`, `CommentLine.tsx`), so a comment is
+written with what a task's description is written with — bold, italic,
+underline, strike, a link, the two lists, a quote, code and a code block
+behind Aa, emoji, `@` for a person and `#` for a task or a document of the
+project — and drawn by `Doc` as it always was.
+
+- **Enter says it. Shift+Enter is a new line**; in a list or a code block
+  Enter is a new line of that and ⌘Enter says it.
+- It is **one line until the hand is in it**, then the row of tools comes
+  up under it. A reply's line, under every thread, is not made until it is
+  pressed: an editor each for lines nobody is writing on is most of a long
+  task's page.
+- A **file** put, pasted or dropped on it becomes a row in the project's
+  Docs and goes with the words; the **card** of the first address written
+  goes with them too unless taken off.
+- Refused by the server, the words go back on the line.
+
+The same line starts a thread on a document's words.
 
 ## The line on top
 

@@ -5382,6 +5382,8 @@ test('a comment can be answered, and the answer stands under it', async ({ page 
   const thread = page.locator('[data-thread]').filter({ hasText: 'What about the edge case?' })
   await expect(thread).toBeVisible({ timeout: 15_000 })
 
+  /* A reply's line is made when it is pressed. */
+  await thread.getByTestId('reply-comment').click()
   await thread.getByTestId('reply-comment').fill('Covered in the second step.')
   await thread.getByTestId('reply-comment').press('Enter')
   // In the same card, under the comment it answers — and still after a reload.
@@ -5906,8 +5908,7 @@ test('a comment is edited in place, keeps what is not words, and can be taken ba
   // Nothing says "edited" about a thing nobody has edited.
   await expect(row.locator('[data-edited]')).toHaveCount(0)
 
-  /* Escape leaves it alone, and does not let the blur that follows keep what
-     it just threw away. */
+  /* Escape leaves it alone. */
   await row.hover()
   await row.getByTestId('comment-menu').click()
   await page.getByTestId('edit-comment').click()
@@ -14006,13 +14007,12 @@ test('@ in a task names somebody on its project, in the description and in a com
   await page.reload()
   await expect(page.getByTestId('task-body').locator('[data-mention]')).toHaveText('@Sam', { timeout: 15_000 })
 
-  /* And on the comment line, where it is written as words and sent as the
-     mention. */
+  /* And on the comment line, which is the chat's: the mention itself. */
   const line = page.getByTestId('new-comment')
   await line.fill('Thanks @Sa')
   await expect(page.locator('[data-mention-list] [data-mention-row]').filter({ hasText: 'Sam' })).toBeVisible()
   await line.press('Enter')
-  await expect(line).toHaveValue('Thanks @Sam ')
+  await expect(line.locator('[data-mention]')).toHaveText('@Sam')
   await line.pressSequentially('that works')
   await line.press('Enter')
   const said = page.locator('[data-comment]').filter({ hasText: 'that works' })
@@ -14023,7 +14023,7 @@ test('@ in a task names somebody on its project, in the description and in a com
   await said.getByTestId('comment-menu').click()
   await page.getByTestId('edit-comment').click()
   const field = page.getByTestId('edit-comment-field')
-  await expect(field).toHaveValue('Thanks @Sam that works')
+  await expect(field).toHaveText('Thanks @Sam that works')
   await field.press('End')
   await field.pressSequentially(', ask @De')
   await expect(page.locator('[data-mention-list] [data-mention-row]').filter({ hasText: 'Dev' })).toBeVisible()

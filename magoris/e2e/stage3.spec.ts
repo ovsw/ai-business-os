@@ -956,7 +956,7 @@ test('a task comment names a document with #', async ({ page }) => {
   const line = page.getByTestId('new-comment')
   await line.click()
   await page.keyboard.type(`See #${doc.slice(0, 8)}`)
-  await page.locator('[data-name-row]').filter({ hasText: doc }).first().click()
+  await page.locator('[data-task-row]').filter({ hasText: doc }).first().click()
   await line.press('Enter')
   await expect(page.locator('[data-comment] [data-docref]').filter({ hasText: doc })).toBeVisible({ timeout: 15_000 })
 })
