@@ -43,6 +43,8 @@ export function BlockerPick({
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const [typed, setTyped] = useState('')
   const [found, setFound] = useState<Picked[]>([])
+  /* The words those results answer: Enter takes one only while they are still the words typed. */
+  const [foundFor, setFoundFor] = useState('')
   const asked = useRef(0)
   const trigger = useRef<HTMLButtonElement>(null)
   const on = new Set(value.map((p) => p.id))
@@ -64,6 +66,7 @@ export function BlockerPick({
       .then((r) => {
         if (mine !== asked.current) return
         const skip = new Set(not)
+        setFoundFor(q.trim())
         setFound(
           r.results
             .filter((x) => x.type === 'task' && x.number && x.project_id && !skip.has(x.id))
@@ -89,6 +92,8 @@ export function BlockerPick({
         aria-expanded={at !== null}
         onClick={() => {
           if (at) return setAt(null)
+          /* A search from the last time it was open does not answer into this one. */
+          asked.current++
           setTyped('')
           setFound([])
           const box = trigger.current?.getBoundingClientRect()
@@ -139,7 +144,7 @@ export function BlockerPick({
                 /* Enter takes the first found, as the task screen's search does. */
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  const first = found.find((f) => !on.has(f.id))
+                  const first = foundFor === typed.trim() ? found.find((f) => !on.has(f.id)) : undefined
                   if (first) {
                     onPick([...value, first])
                     setTyped('')

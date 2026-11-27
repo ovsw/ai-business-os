@@ -653,7 +653,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (waiter === 'missing') return 'missing' as const
       if (waiter === 'forbidden') return 'forbidden' as const
       /* What it will wait on: tasks the caller can read, each once. */
-      const waitsOn = [...new Set(body.data.blocked_by ?? [])]
+      const waitsOn = [...new Set((body.data.blocked_by ?? []).map((u) => u.toLowerCase()))]
       const blockers = waitsOn.length
         ? await tx<{ project_id: string }[]>`
           select t.project_id from task t join project p on p.id = t.project_id

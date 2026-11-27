@@ -369,7 +369,7 @@ test('a task made with what it waits on is made and linked at once, and refused 
   const made = await post(`/api/projects/${s.web}/tasks`, s.token, {
     title: 'Landing page',
     list_id: s.webTodo,
-    blocked_by: [logo.id, copy.id, logo.id],
+    blocked_by: [logo.id, copy.id, logo.id.toUpperCase()],
   })
   assert.equal(made.status, 201, JSON.stringify(made.body))
   const waiting = await get(`/api/tasks/${made.body.id}`, s.token)
