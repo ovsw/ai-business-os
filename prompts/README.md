@@ -4,7 +4,8 @@ The instructions of the agents, one folder per agent. Each folder is the source 
 
 | Folder | Agent | Runs in |
 |---|---|---|
-| [lois](lois) | Lois, the Chief of Staff | Grok Bot |
+| [lois](lois) | the Grok Bot named Lois, being phased out | Grok Bot |
+| [lois-boton](lois-boton) | Lois, the Chief of Staff, whom Ovi talks to in Magoris | Botons on the Magoris server |
 | [stb-r-pm](stb-r-pm) | the STB-R PM, project manager for STB-R | Botons on the Magoris server |
 | [cpc-r-pm](cpc-r-pm) | the CPC-R PM, project manager for CPC-R | Botons on the Magoris server |
 

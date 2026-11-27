@@ -33,4 +33,4 @@ A new bot or routine in Botons gets a file here the same way: a folder per bot u
 | Trigger | | webhook: the hook relay calls it when Magoris gives the PM a task or mentions it |
 | Session | | the bot's chat |
 
-Lois also exists as a bot in Botons, the Chief of Staff, with empty instructions and no routine; since 2026-11-27 she has a seat in Magoris (agent "Lois") and the connector `tuff-lois` to it. She is not the Grok Bot of the same name, which is being phased out. Her texts, for Grok Bot, are in [`../lois`](../lois).
+Lois, the Chief of Staff, is a bot in Botons too; her texts are in [`../lois-boton`](../lois-boton). The texts of the Grok Bot of the same name, which is being phased out, are in [`../lois`](../lois).
