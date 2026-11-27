@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PullOnTask } from '@tracker/shared-schema'
 import { api, Refused } from '../data/api.js'
 import { ahead, known } from '../data/ahead.js'
 import { GITHUB as W } from '../words/github.js'
 import { Icon } from './glyphs.jsx'
 import { Button, Hairline, Panel, SectionHead, Switch } from './kit.jsx'
+import { Glass } from './Glass.jsx'
+import { Fluid, Over } from './kit/rows.jsx'
+import { inWindow } from './kit/labels.jsx'
+import { findField } from './kit/fields.jsx'
 
 /**
  * GitHub: the workspace's installation, a
@@ -193,7 +197,175 @@ export function GithubAccount() {
 }
 
 type Repo = { id: number; name: string; private: boolean; project_id: string | null }
-type Link = { repo_id: string; repo_name: string; private: boolean; issues: boolean; linked_by_name: string; stopped_at: string | null }
+type Link = {
+  repo_id: string
+  repo_name: string
+  private: boolean
+  issues: boolean
+  no_new_issues: boolean
+  linked_by_name: string
+  stopped_at: string | null
+}
+
+/**
+ * Which repository, typed to narrow: an account can reach a hundred of them,
+ * and the browser's own select made you scroll the lot. The shape of the
+ * kit's ProjectPick: a pill that opens a menu with a find line on top.
+ */
+function RepoPick({
+  repos,
+  value,
+  projectId,
+  onPick,
+}: {
+  repos: Repo[]
+  value: string
+  projectId: string
+  onPick: (id: string) => Promise<void>
+}) {
+  const [at, setAt] = useState<{ x: number; top: number; y: number; w: number } | null>(null)
+  /* A choice is written, then read back; a second one picked meanwhile would
+     be measured against the old value, so the pill waits for the first. */
+  const [busy, setBusy] = useState(false)
+  const [typed, setTyped] = useState('')
+  const face = useRef<HTMLButtonElement>(null)
+  const here = repos.find((r) => String(r.id) === value) ?? null
+  useEffect(() => {
+    if (!at) setTyped('')
+  }, [at])
+  useEffect(() => {
+    if (!at) return
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  const q = typed.trim().toLowerCase()
+  const rows = q ? repos.filter((r) => r.name.toLowerCase().includes(q)) : repos
+  const taken = (r: Repo) => Boolean(r.project_id && r.project_id !== projectId)
+  /* Closing takes the focus back to the pill: the find line it sat in is gone. */
+  function close() {
+    setAt(null)
+    face.current?.focus()
+  }
+  const pick = async (id: string) => {
+    close()
+    if (id === value) return
+    setBusy(true)
+    try {
+      await onPick(id)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const width = at ? Math.max(at.w, 264) : 264
+  /* Below the pill when the list fits there, above it when there is more room
+     there; the list never taller than the window leaves, the find line aside. */
+  const below = at ? window.innerHeight - at.y - 14 : 0
+  const above = at ? at.top - 14 : 0
+  const up = Boolean(at) && below < 240 && above > below
+  const listMost = Math.max(96, Math.min(320, (up ? above : below) - 52))
+
+  return (
+    <>
+      <button
+        ref={face}
+        type="button"
+        data-testid="github-repo"
+        data-repo-pick={value}
+        aria-label={W.repository}
+        aria-haspopup="listbox"
+        aria-expanded={at !== null}
+        data-control
+        disabled={busy}
+        onClick={() => {
+          if (at) return setAt(null)
+          const box = face.current?.getBoundingClientRect()
+          if (box) setAt({ x: box.left, top: box.top, y: box.bottom, w: box.width })
+        }}
+        className="flex h-8 max-w-full items-center gap-2 rounded-full bg-transparent px-3 text-left text-base text-ink"
+        style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+      >
+        <span className="min-w-px flex-1 truncate">{here?.name ?? W.noRepository}</span>
+        <Icon name="updown" size={12} className="text-ink-3" style={{ flexShrink: 0 }} />
+      </button>
+      {at && <Over onClose={() => setAt(null)} />}
+      {at && (
+        <div
+          data-over
+          data-repo-menu
+          className="fixed z-40"
+          style={{ left: inWindow(at.x, width), width, ...(up ? { bottom: window.innerHeight - at.top + 6 } : { top: at.y + 6 }) }}
+        >
+          <Glass radius={16} className="overflow-hidden py-1">
+            <input
+              {...findField}
+              data-testid="github-repo-search"
+              aria-label={W.findARepository}
+              autoFocus
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                const first = rows.find((r) => !taken(r))
+                if (e.key === 'Enter' && q && first) {
+                  e.preventDefault()
+                  pick(String(first.id))
+                }
+              }}
+              placeholder={W.repositoryExample}
+              className="w-full bg-transparent px-3 py-2 text-base outline-none text-ink"
+            />
+            <Hairline inset={0} />
+            <div
+              className="relative overflow-y-auto py-1"
+              style={{ maxHeight: listMost }}
+              role="listbox"
+              data-fluid
+              data-menu
+              data-reads-down
+            >
+              <Fluid />
+              {!q && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === ''}
+                  data-row
+                  data-repo-option=""
+                  onClick={() => pick('')}
+                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink-2"
+                  style={{ height: 'var(--row-h)' }}
+                >
+                  <span className="min-w-px flex-1 truncate">{W.noRepository}</span>
+                  {value === '' && <Icon name="tasks" size={14} className="text-ink-2" />}
+                </button>
+              )}
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  role="option"
+                  aria-selected={String(r.id) === value}
+                  aria-disabled={taken(r)}
+                  disabled={taken(r)}
+                  data-row
+                  data-repo-option={r.id}
+                  onClick={() => pick(String(r.id))}
+                  className="flex w-full items-center gap-3 px-3 text-left text-base text-ink disabled:opacity-50"
+                  style={{ height: 'var(--row-h)' }}
+                >
+                  <span className="min-w-px flex-1 truncate">{r.name}</span>
+                  {taken(r) && <span className="shrink-0 text-sm text-ink-3">{W.takenBy}</span>}
+                  {String(r.id) === value && <Icon name="tasks" size={14} className="text-ink-2" />}
+                </button>
+              ))}
+              {rows.length === 0 && <div className="px-3 py-2 text-base text-ink-3">{W.noMatchingRepositories}</div>}
+            </div>
+          </Glass>
+        </div>
+      )}
+    </>
+  )
+}
 
 /** In a project's settings: which repository is its, for whoever may change its settings. */
 export function ProjectGithub({ projectId, may }: { projectId: string; may: boolean }) {
@@ -203,14 +375,31 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
   const [trouble, setTrouble] = useState<string | null>(null)
   /* The switch moves when pressed, not when the server has answered. */
   const [syncing, setSyncing] = useState<boolean | null>(null)
+  const [leaving, setLeaving] = useState<boolean | null>(null)
 
-  const load = useCallback(async () => {
-    const [h, l] = await Promise.all([ahead<Hello>('/github'), ahead<{ link: Link | null }>(`/projects/${projectId}/github`)])
-    setHello(h)
-    setLink(l.link)
-    if (h.install && may) setRepos((await api<{ repos: Repo[] }>('/github/repos')).repos)
-  }, [projectId, may])
+  /* `again` after a write: a read sent before it would answer with what was
+     there before it, and only the last read asked is drawn. */
+  const asked = useRef(0)
+  const load = useCallback(
+    async (again = false) => {
+      const mine = ++asked.current
+      const [h, l] = await Promise.all([
+        ahead<Hello>('/github', again),
+        ahead<{ link: Link | null }>(`/projects/${projectId}/github`, again),
+      ])
+      if (mine !== asked.current) return
+      setHello(h)
+      setLink(l.link)
+      if (h.install && may) {
+        const r = await api<{ repos: Repo[] }>('/github/repos')
+        if (mine === asked.current) setRepos(r.repos)
+      }
+    },
+    [projectId, may],
+  )
   useEffect(() => void load().catch(() => {}), [load])
+  /* After a write: the read that follows it, its failure said like the write's. */
+  const reload = () => load(true).catch((err: unknown) => setTrouble(err instanceof Refused ? err.message : String(err)))
 
   if (!hello?.configured) return null
   return (
@@ -221,38 +410,25 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
           <Icon name="github" size={20} className="text-ink" />
           <div className="flex min-w-px flex-1 flex-col gap-1">
             {hello.install && may ? (
-              <select
-                data-testid="github-repo"
-                aria-label={W.repository}
-                data-pill
+              <RepoPick
+                repos={repos ?? (link ? [{ id: Number(link.repo_id), name: link.repo_name, private: true, project_id: projectId }] : [])}
                 value={link?.repo_id ?? ''}
-                onChange={async (e) => {
+                projectId={projectId}
+                onPick={async (id) => {
                   setTrouble(null)
                   try {
-                    if (!e.target.value) await api(`/projects/${projectId}/github`, { method: 'DELETE' })
+                    if (!id) await api(`/projects/${projectId}/github`, { method: 'DELETE' })
                     else
                       await api(`/projects/${projectId}/github`, {
                         method: 'PUT',
-                        body: JSON.stringify({ repo_id: Number(e.target.value) }),
+                        body: JSON.stringify({ repo_id: Number(id) }),
                       })
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
-                  await load()
+                  await reload()
                 }}
-                className="h-8 max-w-full rounded-full bg-transparent px-3 text-base text-ink"
-                style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
-              >
-                <option value="">{W.noRepository}</option>
-                {(repos ?? (link ? [{ id: Number(link.repo_id), name: link.repo_name, private: true, project_id: projectId }] : [])).map(
-                  (r) => (
-                    <option key={r.id} value={String(r.id)} disabled={Boolean(r.project_id && r.project_id !== projectId)}>
-                      {r.name}
-                      {r.project_id && r.project_id !== projectId ? ` — ${W.takenBy}` : ''}
-                    </option>
-                  ),
-                )}
-              </select>
+              />
             ) : (
               <span className="text-base text-ink">{link?.repo_name ?? (hello.install ? W.noRepository : W.ownerConnects)}</span>
             )}
@@ -269,12 +445,17 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                 try {
                   await api(`/projects/${projectId}/github`, {
                     method: 'PUT',
-                    body: JSON.stringify({ repo_id: Number(link.repo_id), issues: link.issues, confirm: link.repo_name }),
+                    body: JSON.stringify({
+                      repo_id: Number(link.repo_id),
+                      issues: link.issues,
+                      no_new_issues: link.no_new_issues,
+                      confirm: link.repo_name,
+                    }),
                   })
                 } catch (err) {
                   setTrouble(err instanceof Refused ? err.message : String(err))
                 }
-                await load()
+                await reload()
               }}
             >
               {W.relink}
@@ -308,16 +489,49 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                   try {
                     await api(`/projects/${projectId}/github`, {
                       method: 'PUT',
-                      body: JSON.stringify({ repo_id: Number(link.repo_id), issues: on, ...(confirm ? { confirm } : {}) }),
+                      body: JSON.stringify({
+                        repo_id: Number(link.repo_id),
+                        issues: on,
+                        no_new_issues: leaving ?? link.no_new_issues,
+                        ...(confirm ? { confirm } : {}),
+                      }),
                     })
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
                   }
-                  await load()
+                  await reload()
                   setSyncing(null)
                 }}
               />
             </div>
+            {/* Under it, and ticked before it is turned on as well: the
+                open issues are brought in either way. Changed on the link
+                as it is, so what is paired stays paired. */}
+            <label className={`flex items-start gap-3 px-4 pb-4 ${may ? 'cursor-pointer' : ''}`}>
+              <input
+                type="checkbox"
+                data-testid="github-no-new-issues"
+                className="mt-1 size-4 shrink-0"
+                checked={leaving ?? link.no_new_issues}
+                disabled={!may || syncing !== null}
+                onChange={async (e) => {
+                  const on = e.target.checked
+                  setTrouble(null)
+                  setLeaving(on)
+                  try {
+                    await api(`/projects/${projectId}/github`, { method: 'PATCH', body: JSON.stringify({ no_new_issues: on }) })
+                  } catch (err) {
+                    setTrouble(err instanceof Refused ? err.message : String(err))
+                  }
+                  await reload()
+                  setLeaving(null)
+                }}
+              />
+              <span className="flex min-w-px flex-1 flex-col gap-1">
+                <span className="text-base text-ink">{W.noNewIssues}</span>
+                <span className="text-sm text-ink-3">{W.noNewIssuesHint}</span>
+              </span>
+            </label>
           </>
         )}
       </Panel>

@@ -22,6 +22,10 @@ export const DONE = say<Record<string, string>>({
   'project.archive': ['archived the project', 'a archivé le projet'],
   'project.unarchive': ['unarchived the project', 'a désarchivé le projet'],
   'project.github': ['linked a GitHub repository to the project', 'a lié un dépôt GitHub au projet'],
+  'project.github.issues': [
+    'changed whether new tasks create GitHub issues in the project',
+    'a modifié si les nouvelles tâches créent des issues GitHub dans le projet',
+  ],
   'github.install': ['connected GitHub', 'a connecté GitHub'],
   'project.slack': ['chose the project’s Slack channel', 'a choisi le canal Slack du projet'],
   'project.feedback.on': ['turned on the project’s feedback page', 'a activé la page de retours du projet'],

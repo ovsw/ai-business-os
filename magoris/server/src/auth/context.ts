@@ -218,6 +218,15 @@ async function feedbackProjectOf(actorId: string): Promise<string | null> {
 }
 
 /**
+ * A person in one of their workspaces, as a command run on the server acts
+ * for them (`agentSeat.ts`): what they hold there, and nothing a token or a
+ * session would narrow. Null where they are not in it. No request makes one.
+ */
+export async function commandContext(actorId: string, workspaceId: string): Promise<AuthContext | null> {
+  return load(actorId, workspaceId, false, [])
+}
+
+/**
  * The same person, as they stand in another of their workspaces — for a
  * press that names a workspace other than the session's, where `can` still
  * decides. Only for a session's own person; null where they are not in it.

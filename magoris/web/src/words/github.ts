@@ -28,6 +28,9 @@ export const GITHUB = say({
 
   repository: ['Repository', 'Dépôt'],
   noRepository: ['No repository', 'Aucun dépôt'],
+  findARepository: ['Find a repository', 'Trouver un dépôt'],
+  repositoryExample: ['e.g. magoris', 'ex. magoris'],
+  noMatchingRepositories: ['No matching repositories.', 'Aucun dépôt correspondant.'],
   linkedBy: [
     (who: string) => `Linked by ${who}. Changes from GitHub are made as them.`,
     (who: string) => `Lié par ${who}. Les changements venus de GitHub sont faits en son nom.`,
@@ -42,10 +45,15 @@ export const GITHUB = say({
     (who: string) => `Arrêté : ${who} ne peut plus modifier ce projet, et GitHub agissait en son nom. Liez-le à nouveau en votre nom.`,
   ],
   relink: ['Link as me', 'Lier en mon nom'],
-  syncIssues: ['Keep issues in sync', 'Synchroniser les issues'],
+  syncIssues: ['Full two-way sync', 'Synchronisation complète dans les deux sens'],
   syncIssuesHint: [
     'Its issues and this project’s tasks become the same, both ways: titles, descriptions, status, people, labels and comments. Open issues are brought in.',
     'Ses issues et les tâches de ce projet deviennent les mêmes, dans les deux sens : titres, descriptions, statut, personnes, étiquettes et commentaires. Les issues ouvertes sont importées.',
+  ],
+  noNewIssues: ['Don’t create GitHub issues for new Magoris tasks', 'Ne pas créer d’issues GitHub pour les nouvelles tâches Magoris'],
+  noNewIssuesHint: [
+    'Issues made on GitHub still become tasks here and stay in sync both ways. A task or subtask made here stays here.',
+    'Les issues créées sur GitHub deviennent toujours des tâches ici et restent synchronisées dans les deux sens. Une tâche ou sous-tâche créée ici reste ici.',
   ],
   confirmPublic: [
     (repo: string) => `${repo} is public, and so will be every task and comment in this project. Type ${repo} to confirm.`,

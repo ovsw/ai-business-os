@@ -4,8 +4,8 @@ The texts that make Lois, the Chief, in Grok Bot. This folder is the Source of t
 
 | File | Goes into | Grok Bot copy |
 |---|---|---|
-| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois word for word as her rules file | 2026-11-12 |
-| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | 2026-11-12 |
+| [standing-instructions.md](standing-instructions.md) | the Home chat, saved by Lois word for word as her rules file | 2026-11-12; the edits of 2026-11-27 (#155) not pasted yet |
+| [routines/basecamp.md](routines/basecamp.md) | routine "Hook Basecamp" | 2026-11-12; the edits of 2026-11-27 (#155) not pasted yet |
 | [routines/gmail.md](routines/gmail.md) | routine "Hook Gmail" | not pasted yet |
 | [routines/telegram.md](routines/telegram.md) | routine "Hook Telegram" | not pasted yet |
 | [routines/github.md](routines/github.md) | routine "Hook GitHub" | not pasted yet |
@@ -19,6 +19,16 @@ Paste everything below the line `--- paste from here ---` of a file.
 **One rules file, short routines (Ovi, 2026-11-11).** A routine run starts from its own instruction, the event and Lois's saved memory, never the Home chat (#17, tested 2026-11-09), and it can read files on her computer (Lois, 2026-11-11). So the rules live in one place: the standing instructions, saved as her rules file, with the section "Rules for every routine run". Every routine starts by reading that file and holds only what is particular to it. A rule changes in one file, not in nine. If a run cannot read the file, it writes nothing and Pings Ovi.
 
 **Ovi's steps** (the wizard, pasting, the live checks): the section "Before implementation starts: the wizard" of [#19](https://github.com/ovsw/ai-business-os/issues/19), then [#28](https://github.com/ovsw/ai-business-os/issues/28) and [#26](https://github.com/ovsw/ai-business-os/issues/26).
+
+## Decisions of 2026-11-27 (Ovi, rollout #150, issue #155)
+
+- **Magoris is where work lives.** If it is not in Magoris, it does not exist. Lois reaches it through a Magoris connector in Grok Bot.
+- **Basecamp keeps only what a client sees or does**: messages to and from them, their review cards, blockers waiting on them. Internal documents live in Magoris; a project handed over from now on gets only the four shared Basecamp folders.
+- **A client request becomes a Magoris task**, from a Basecamp comment or message or from an email, made by Lois with a link back to the client's message, in the project's Triage, unassigned. It is Green: it needs nothing from Ovi. The rule lives once, in the standing instructions ("Client requests go into Magoris"); the Hook Basecamp, Hook Gmail and Daily catch-up routines point to it. Lois writes the request in her own words, since the project's manager agent acts on tasks.
+- **A new client with no Basecamp project** (ODB-S) is handled from email alone: requests become tasks, replies are drafted in a Ping, nothing is written to Basecamp.
+- **Still open for Ovi: the gauge.** The gauge journal and the hidden stage to-do lists it counts for its percent stay in Basecamp for now, as the only internal things Lois keeps there. The clean-up (#158) closes internal to-dos, which would break the percent: before it runs, Ovi decides whether the gauge ends or moves to Magoris.
+
+**Ovi's steps for #155**: give Lois a Magoris connector in Grok Bot (a seat on the client projects she handles); paste the edits above to Lois; then check that a client message in one project shows up as a Magoris task with its link.
 
 ## Decisions of 2026-11-10 (Ovi)
 

@@ -30,3 +30,30 @@ pnpm --filter @tracker/server test      # the tests
 
 Both read their settings from the environment (`.env.example` lists them):
 load `.env` into the shell first, with `set -a; . ./.env; set +a`.
+
+## Copying a Basecamp project in
+
+`scripts/basecampCopy.ts` (with `scripts/basecamp/`, kept out of what the server ships) copies one Basecamp project into one Magoris
+project, through the REST API with a person's token. Run it on forge, where
+the Basecamp CLI is signed in (or set `BASECAMP_TOKEN`); it only reads
+Basecamp.
+
+```bash
+export MAGORIS_URL=https://app.magoris.com MAGORIS_TOKEN=tok_...
+pnpm --filter @tracker/server basecamp-copy https://app.basecamp.com/6230954/projects/49045472 --dry-run
+pnpm --filter @tracker/server basecamp-copy https://app.basecamp.com/6230954/projects/49045472
+```
+
+- **Copied:** open to-dos (each to-do list a label) and open cards (each
+  column a list of that name, each card table a label, steps as subtasks),
+  each with its comments; message board posts as documents in a folder named
+  after the board; every document, and every uploaded file in its folder;
+  files inside any of their text.
+- **Left behind:** completed to-dos and cards, Campfire chat, the schedule.
+- Every copy starts with a "From Basecamp" link to its original, who wrote
+  it and when — in its body, or for an uploaded file in its first comment.
+  That link is how a second run knows what is there already: it copies only
+  what is missing, so a run that stopped goes on where it was.
+- The Magoris project is the one `--into` names (id, key, slug or name),
+  else the one with the Basecamp project's name, else a new one.
+- `--dry-run` reads both sides and prints what it would copy, with counts.

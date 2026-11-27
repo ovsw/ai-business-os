@@ -1,9 +1,9 @@
 <!--
-Version: 2026-11-12
+Version: 2026-11-27
 Grok Bot copy: 2026-11-12
 Lois — routine "Hook Basecamp" (webhook trigger; the routine was created empty in the wizard run of #19). When this text is pasted into the routine, the line above becomes "Grok Bot copy: YYYY-MM-DD".
 Source of truth: this file. A change is a pull request Ovi approves, then pastes. The rules every run shares live in standing-instructions.md (section "Rules for every routine run"); this file holds only what is particular to this routine.
-Sources: ticket #21, spec #19, resolutions of #6, #7, #8, #17 (ovsw/ai-business-os); Basecamp webhooks page (github.com/basecamp/bc3-api, sections/webhooks.md, read 2026-11-10).
+Sources: ticket #21, spec #19, resolutions of #6, #7, #8, #17, #155 (ovsw/ai-business-os); Basecamp webhooks page (github.com/basecamp/bc3-api, sections/webhooks.md, read 2026-11-10).
 Paste everything below the line "--- paste from here ---".
 -->
 
@@ -46,7 +46,7 @@ First re-read the recording at `url` as Lois (for `many_changes`, the project, a
 - **An assignment changed (`todo_assignment_changed`)**: on a blocker, the owner changed: update "open blockers".
 - **A card's assignee changed (`kanban_card_assignment_changed`)**: noise. Card assignees are not tracked; the column says where a page stands.
 - **Any other card event (`kanban_card_…`)**: re-read the "Website Pages Workflow" card table. A card moved to another column changes progress: add "page <title> moved to <column> (link)". Column names carry emoji (for example "❣️ Client Review"): match them by their words. The webhooks page names no separate "moved" kind (read 2026-11-10), so judge the move from the card's column. Do not change the percent; it moves with the next gauge update. Then check for "we are the bottleneck" and rejected cards (below).
-- **A comment (`comment_created`) or a message (`message_created`) by a client**: client input. Add its gist in one line with the link, never the text. If it asks Ovi something or waits for his answer, Ping (below). By Ovi: if your state file holds a pending draft for that thread and his comment answers the draft's request, append the Calibration row "draft client reply" (your draft against his comment) and remove the pending draft from the state file; record his comment only when it is Signal (a decision, a promise made or moved, a deliverable sent).
+- **A comment (`comment_created`) or a message (`message_created`) by a client**: client input. Add its gist in one line with the link, never the text. If it carries a client request (a comment on a review card asking for a change included), put it into Magoris as your rules say ("Client requests go into Magoris"). If it asks Ovi something or waits for his answer, Ping (below). By Ovi: if your state file holds a pending draft for that thread and his comment answers the draft's request, append the Calibration row "draft client reply" (your draft against his comment) and remove the pending draft from the state file; record his comment only when it is Signal (a decision, a promise made or moved, a deliverable sent).
 - **A document, an upload, a Google Doc or a cloud file (`document_created`, `upload_created`, `google_document_created`, `cloud_file_created`)**: by Ovi, a deliverable sent; by a client, an asset received. Add it with the link.
 - **A schedule entry created or changed (`schedule_entry_…`)**: a meeting or promise made or moved. Add it and update "next".
 - **A title or content changed (`…_title_updated`, `…_content_updated`)**: Signal only when it changes a promise, a date or the scope.
@@ -57,13 +57,14 @@ First re-read the recording at `url` as Lois (for `many_changes`, the project, a
 ## Green writes in this routine
 
 - Editing the latest gauge note of a project in shape, as your rules say.
+- Creating a Magoris task for a client request, or commenting on the task that holds it already, as your rules say.
 - Appending a Calibration row, and updating your state file.
 
-Nothing else. You do not complete, create, assign or comment on anything in this routine.
+Nothing else. You do not complete, create, assign or comment on anything in Basecamp in this routine.
 
 ## When to Ping
 
-- A client's comment or message asks Ovi something or waits for his answer: who, since when, where (link), the request in one line, your draft reply in Ovi's voice (read his last few comments or messages to this person first and match their tone, length and language) using only facts Basecamp holds, and "Will you answer it, or should I change the draft?". Save the draft in your state file as a pending draft (thread link, date, text). Promise no date, price or scope that Basecamp does not hold.
+- A client's comment or message asks Ovi something or waits for his answer: who, since when, where (link), the request in one line, your draft reply in Ovi's voice (read his last few comments or messages to this person first and match their tone, length and language) using only facts Basecamp or Magoris hold, and "Will you answer it, or should I change the draft?". Save the draft in your state file as a pending draft (thread link, date, text). Promise no date, price or scope that Basecamp or Magoris do not hold.
 - A client's comment shows they owe something new (a blocker that no meeting surfaced): propose the blocker to-do (title, client person, the date they gave) and ask whether to create it.
 - **We are the bottleneck**, after any card event: the project's list "8. Polish" is open, the Client Review column is empty, and cards still wait in To Plan, To Build or Internal Review: the client is waiting on us. Unless your state file already holds this alert for the project, Ping Ovi at once, starting "⚠️ <project code>: we're the bottleneck", with the count of cards in each of those columns, and save the alert in your state file. When a card reaches Client Review again, clear it from the state file; no message.
 - **Rejected cards**, after any card event (and after `many_changes` with a card kind in its `summary`): a card in the Rejected column needs Ovi's review; only he moves it back. Re-read the column. If it holds a card that your state file does not hold as already reported, Ping him at once, starting "⚠️ <project code>: rejected cards", with each such card (title and link), and save each one in your state file. Remove from the state file any card that has left Rejected; no message. Never move a card yourself.

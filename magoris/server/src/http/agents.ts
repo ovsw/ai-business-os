@@ -200,12 +200,45 @@ agents.post('/agents', async (c) => {
   } else if (url !== null && !(await publicHttps(url))) {
     return c.json({ error: { code: 'invalid', message: 'An agent’s webhook needs a public https URL.' } }, 400)
   }
-  const projects = [...new Set(body.data.project_ids)]
+  const made = await connectAgent(ctx, {
+    name: body.data.name,
+    projectIds: body.data.project_ids,
+    reach: body.data.reach,
+    url,
+    shape,
+    keyed: keyed ?? null,
+  })
+  /* The same answer for a project somebody is not on as for one that is not
+     there: which projects exist is not this endpoint's to tell. */
+  if (!made) return c.json(notTheirs, 404)
+  return c.json(made, 201)
+})
+
+/**
+ * The connecting itself, once whoever asks has been let: the agent, its
+ * places, its webhook and its key, the line in the activity, and its token.
+ * Shared by `POST /agents` and the server's own command (`agentSeat.ts`),
+ * which asks its own questions first. Null when `agent_connect` refuses:
+ * a project the actor is not on, or not there.
+ */
+export async function connectAgent(
+  ctx: AuthContext,
+  input: {
+    name: string
+    projectIds: string[]
+    reach: 'webhook' | 'mcp'
+    url: string | null
+    shape: 'tuff' | 'claude_routine' | null
+    keyed: string | null
+  },
+): Promise<{ agent_id: string; token: string; secret?: string } | null> {
+  const { name, reach, url, shape, keyed } = input
+  const projects = [...new Set(input.projectIds)]
   const id = uuidv7()
   const secret = url === null ? null : generateToken('whs')
   const made = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [r] = await tx<{ ok: boolean }[]>`
-      select agent_connect(${id}, ${body.data.name}, ${projects}::uuid[], ${body.data.reach}, ${AGENT_RIGHTS}::text[],
+      select agent_connect(${id}, ${name}, ${projects}::uuid[], ${reach}, ${AGENT_RIGHTS}::text[],
                            ${url}, ${secret}) as ok`
     if (!r?.ok) return false
     if (shape === 'claude_routine') await tx`select agent_webhook_shape(${id}, ${shape})`
@@ -214,22 +247,20 @@ agents.post('/agents', async (c) => {
     await record(tx, ctx, 'agent.connect', {
       meta: {
         agent_id: id,
-        name: body.data.name,
+        name,
         ...(shape === 'claude_routine' ? { shape } : {}),
         ...(keyed ? { authorization: 'set' } : {}),
       },
     })
     return true
   })
-  /* The same answer for a project somebody is not on as for one that is not
-     there: which projects exist is not this endpoint's to tell. */
-  if (!made) return c.json(notTheirs, 404)
+  if (!made) return null
   /* No list on its token: what an agent reaches is its places, which its
      page changes after this. A list here
      would now bound it to the projects it was born with — migration 191. */
-  const token = await issueApiToken(id, ctx.workspaceId, body.data.name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
-  return c.json({ agent_id: id, token, ...(secret ? { secret } : {}) }, 201)
-})
+  const token = await issueApiToken(id, ctx.workspaceId, name, [], TOKEN_DAYS, ctx.checkedAt ?? null)
+  return { agent_id: id, token, ...(secret ? { secret } : {}) }
+}
 
 agents.delete('/agents/:id', async (c) => {
   const ctx = c.get('ctx')

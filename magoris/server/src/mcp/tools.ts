@@ -778,7 +778,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    */
   made.copy_task = server.tool(
     'copy_task',
-    'Copy a task — by its id or its handle, like ACM-41 — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues, the copy opens an issue there. Lists come back from read_project.',
+    'Copy a task — by its id or its handle, like ACM-41 — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues and makes one for each new task, the copy opens an issue there. Lists come back from read_project.',
     {
       task_id: z.string(),
       project_id: z.uuid(),
