@@ -16,7 +16,9 @@ and skips each part that is there already, so it can be run again after a failur
    MAGORIS_TOKEN_<PROJECT>_PM.
 3. With --repo: a fleet gateway client for it, on forge and that T3 project only; the token goes into
    secrets.env as T3_FLEET_GATEWAY_TOKEN_<PROJECT>_PM (its client id beside it, as ..._CLIENT), and the
-   alias into the gateway's config.json.
+   alias into the gateway's config.json. And the workers' own seat in Magoris ("Claude", Claude Code on
+   forge, MAGORIS_TOKEN_CLAUDE) is put on the project, added by Ovi's token (MAGORIS_TOKEN_OVI): a worker
+   reads its task and reports there with it, so without it every job stops at "no task that you can see".
 4. In Botons on the server, through its API with the relay's paired-device key: its connectors
    (tuff-<project> for Magoris, fleet-<project> with --repo), the bot "<project> PM" with the STB-R PM's
    brain, model, access, time zone and group, and its routine "Tuff wake-up".
@@ -34,6 +36,8 @@ import argparse
 import datetime
 import json
 import os
+import urllib.error
+import urllib.request
 import pathlib
 import re
 import shlex
@@ -50,6 +54,9 @@ ROUTINE = "Tuff wake-up"
 MARKER = "--- paste from here ---"
 RELAY_HOOK = "https://hooks.magoris.com/hooks/tuff/{name}"
 MAGORIS_MCP = "https://app.magoris.com/mcp"
+MAGORIS_API = os.environ.get("MAGORIS_API", "https://app.magoris.com/api")
+WORKER_VAR = "MAGORIS_TOKEN_CLAUDE"  # the workers' seat in Magoris: Claude Code on forge
+OWNER_VAR = "MAGORIS_TOKEN_OVI"  # Ovi's own token, which may add a member to a project
 FLEET_MCP = "http://127.0.0.1:3790/mcp"
 NO_REPO = "This project has no code repository and you have no fleet connector: no work goes to coding workers."
 
@@ -251,6 +258,43 @@ def seat(n: dict, dry: bool) -> tuple[str, str | None]:
         return f"\"{n['bot']}\" was in Magoris already (agent {agent})", agent
     keep_secret(n["magoris_var"], answer["token"])
     return f"seated \"{n['bot']}\" in Magoris (agent {agent}), its token kept as {n['magoris_var']}", agent
+
+
+def magoris(method: str, path: str, token: str, body: dict | None = None) -> dict:
+    """One call to Magoris's API; its JSON answer. A refusal stops the command."""
+    req = urllib.request.Request(
+        MAGORIS_API + path,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        raise Stop(f"Magoris answered {e.code} to {method} {path}") from None
+
+
+def workers(n: dict, dry: bool) -> str:
+    """The workers' seat on the project, so a worker the fleet starts can read its task and report on it."""
+    if dry:
+        return f'would put the workers\' seat in Magoris ({WORKER_VAR}) on {n["project"]}'
+    worker, owner = secret(WORKER_VAR), secret(OWNER_VAR)
+    if not worker or not owner:
+        raise Stop(f"{WORKER_VAR} and {OWNER_VAR} must both be in {SECRETS} to put the workers' seat on the project")
+    me = magoris("GET", "/me", worker)["actor"]
+    projects = magoris("GET", "/projects", owner)
+    projects = projects.get("projects", projects) if isinstance(projects, dict) else projects
+    want = n["project"].casefold()
+    found = [p for p in projects if want in (str(p.get("key", "")).casefold(), str(p.get("name", "")).casefold())]
+    if len(found) != 1:
+        raise Stop(f"no single Magoris project named {n['project']}")
+    project = found[0]["id"]
+    members = magoris("GET", f"/projects/{project}/members", owner)["members"]
+    if any(m.get("actor_id") == me["id"] for m in members):
+        return f'"{me["name"]}" (the workers\' seat) was on {n["project"]} already'
+    magoris("POST", f"/projects/{project}/members", owner, {"actor_id": me["id"]})
+    return f'put "{me["name"]}" (the workers\' seat) on {n["project"]}'
 
 
 def grant(client: str, t3_project: str) -> None:
@@ -456,6 +500,7 @@ def run(project: str, site: str, repo: str | None, t3_project: str | None, repo_
         alias = gateway_alias(repo, t3_project, repo_desc or f"{n['project']} ({site})", dry)
         said.append(fleet_token(n, t3_project, dry))
         said.append(alias)
+        said.append(workers(n, dry))
     done_botons, routine = botons(n, bool(repo), dry)
     said += done_botons
     toml = REPO / "services/hook-relay/server/hook-relay.toml"
