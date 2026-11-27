@@ -44,6 +44,8 @@ type Target = {
   installation_id: string
   linked_by: string
   issues: boolean
+  /* A task made here is left off GitHub: only what GitHub made is paired. */
+  no_new_issues: boolean
   workspace_id: string
   project_key: string
 }
@@ -1121,6 +1123,9 @@ async function fieldsOut(t: Target, project: string, taskId: string, reattaching
   }
 
   if (!pair) {
+    /* Nothing is made on GitHub for a task made here, a subtask added
+       under a paired task among them, when the link says so. */
+    if (t.no_new_issues) return
     const path = `/repos/${t.repo_name}/issues`
     const made = await gh<Issue>(t, path, {
       method: 'POST',

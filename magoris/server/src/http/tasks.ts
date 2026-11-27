@@ -2309,7 +2309,7 @@ async function copyTask(
     ? await tx<{ name: string }[]>`select name from cycle where id = ${from.cycle_id} and deleted_at is null`
     : []
   const [github] = await tx<{ on: boolean }[]>`
-    select exists (select 1 from github_link where project_id = ${target} and issues and deleted_at is null) as on`
+    select exists (select 1 from github_link where project_id = ${target} and issues and not no_new_issues and deleted_at is null) as on`
   const said = {
     id: null as string | null,
     from_project_id: from.project_id,

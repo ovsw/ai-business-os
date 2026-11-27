@@ -2658,7 +2658,7 @@ public enum API {
         public let issues: Bool
         public let linkedBy: String
         public let linkedByName: String
-        public let githubLinkPrivate: Bool
+        public let noNewIssues, githubLinkPrivate: Bool
         public let repoID, repoName: String
         public let stoppedAt: String?
 
@@ -2666,16 +2666,18 @@ public enum API {
             case issues
             case linkedBy = "linked_by"
             case linkedByName = "linked_by_name"
+            case noNewIssues = "no_new_issues"
             case githubLinkPrivate = "private"
             case repoID = "repo_id"
             case repoName = "repo_name"
             case stoppedAt = "stopped_at"
         }
 
-        public init(issues: Bool, linkedBy: String, linkedByName: String, githubLinkPrivate: Bool, repoID: String, repoName: String, stoppedAt: String?) {
+        public init(issues: Bool, linkedBy: String, linkedByName: String, noNewIssues: Bool, githubLinkPrivate: Bool, repoID: String, repoName: String, stoppedAt: String?) {
             self.issues = issues
             self.linkedBy = linkedBy
             self.linkedByName = linkedByName
+            self.noNewIssues = noNewIssues
             self.githubLinkPrivate = githubLinkPrivate
             self.repoID = repoID
             self.repoName = repoName

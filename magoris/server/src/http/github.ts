@@ -330,6 +330,7 @@ type LinkRow = {
   repo_name: string
   private: boolean
   issues: boolean
+  no_new_issues: boolean
   linked_by: string
   linked_by_name: string
   stopped_at: string | null
@@ -342,7 +343,7 @@ githubApi.get('/projects/:id/github', async (c) => {
     ctx.workspaceId,
     (tx) =>
       tx<LinkRow[]>`
-      select l.id, l.repo_id::text, l.repo_name, l.private, l.issues, l.linked_by, a.name as linked_by_name, l.stopped_at
+      select l.id, l.repo_id::text, l.repo_name, l.private, l.issues, l.no_new_issues, l.linked_by, a.name as linked_by_name, l.stopped_at
       from github_link l join actor a on a.id = l.linked_by
       where l.project_id = ${c.req.param('id')} and l.deleted_at is null`,
   )
@@ -353,14 +354,20 @@ githubApi.get('/projects/:id/github', async (c) => {
  * A repository for this project, by whoever may change the project's
  * settings — and they are who GitHub's changes are made as. A public one
  * with its issues is confirmed by typing its name: everything synced there
- * is public.
+ * is public. `no_new_issues` left out keeps what the project's link to the
+ * same repository said, so linking again does not undo it.
  */
 githubApi.put('/projects/:id/github', async (c) => {
   const ctx = c.get('ctx')
   const projectId = c.req.param('id')
   if (ctx.viaMcp || ctx.viaGithub || !allowIn(ctx, 'project.tools', projectId)) return c.json(forbidden, 403)
   const body = z
-    .object({ repo_id: z.number().int().positive(), issues: z.boolean().default(false), confirm: z.string().optional() })
+    .object({
+      repo_id: z.number().int().positive(),
+      issues: z.boolean().default(false),
+      no_new_issues: z.boolean().optional(),
+      confirm: z.string().optional(),
+    })
     .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const row = await installed(ctx)
@@ -404,11 +411,14 @@ githubApi.put('/projects/:id/github', async (c) => {
       select 1 from github_link
       where workspace_id = ${ctx.workspaceId} and repo_id = ${repo.id} and project_id <> ${projectId} and deleted_at is null`
     if (elsewhere) return 'taken' as const
+    const [was] = await tx<{ no_new_issues: boolean }[]>`
+      select no_new_issues from github_link where project_id = ${projectId} and repo_id = ${repo.id} and deleted_at is null`
+    const noNewIssues = body.data.no_new_issues ?? was?.no_new_issues ?? false
     await tx`update github_link set deleted_at = now() where project_id = ${projectId} and deleted_at is null`
     await tx`
-      insert into github_link (id, workspace_id, project_id, install_id, repo_id, repo_name, private, issues, linked_by)
+      insert into github_link (id, workspace_id, project_id, install_id, repo_id, repo_name, private, issues, no_new_issues, linked_by)
       values (${uuidv7()}, ${ctx.workspaceId}, ${projectId}, ${row.id}, ${repo.id}, ${repo.full_name}, ${repo.private},
-              ${body.data.issues}, ${ctx.actorId})`
+              ${body.data.issues}, ${noNewIssues}, ${ctx.actorId})`
     await record(tx, ctx, 'project.github', { projectId, objectType: 'project', objectId: projectId, meta: { repo: repo.full_name } })
     /* Its open issues brought across, by the worker. */
     if (body.data.issues) {
@@ -422,6 +432,34 @@ githubApi.put('/projects/:id/github', async (c) => {
   if (done === 'sample') return c.json({ error: { code: 'sample', message: 'A sample project can’t be linked to a repository.' } }, 409)
   if (done === 'taken') return c.json({ error: { code: 'conflict', message: 'That repository is linked to another project.' } }, 409)
   return c.json({ repo_name: repo.full_name }, 200)
+})
+
+/**
+ * Whether a task made here creates an issue, changed on the link as it is:
+ * the link, and every task already paired under it, stay as they are.
+ */
+githubApi.patch('/projects/:id/github', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('id')
+  if (ctx.viaMcp || ctx.viaGithub || !allowIn(ctx, 'project.tools', projectId)) return c.json(forbidden, 403)
+  const body = z.object({ no_new_issues: z.boolean() }).safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [l] = await tx<{ repo_name: string }[]>`
+      update github_link set no_new_issues = ${body.data.no_new_issues}
+      where project_id = ${projectId} and deleted_at is null
+      returning repo_name`
+    if (!l) return false
+    await record(tx, ctx, 'project.github.issues', {
+      projectId,
+      objectType: 'project',
+      objectId: projectId,
+      meta: { repo: l.repo_name, no_new_issues: body.data.no_new_issues },
+    })
+    return true
+  })
+  if (!done) return c.json(missing, 404)
+  return c.json({ no_new_issues: body.data.no_new_issues }, 200)
 })
 
 githubApi.delete('/projects/:id/github', async (c) => {

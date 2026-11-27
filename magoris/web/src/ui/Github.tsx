@@ -193,7 +193,15 @@ export function GithubAccount() {
 }
 
 type Repo = { id: number; name: string; private: boolean; project_id: string | null }
-type Link = { repo_id: string; repo_name: string; private: boolean; issues: boolean; linked_by_name: string; stopped_at: string | null }
+type Link = {
+  repo_id: string
+  repo_name: string
+  private: boolean
+  issues: boolean
+  no_new_issues: boolean
+  linked_by_name: string
+  stopped_at: string | null
+}
 
 /** In a project's settings: which repository is its, for whoever may change its settings. */
 export function ProjectGithub({ projectId, may }: { projectId: string; may: boolean }) {
@@ -203,6 +211,7 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
   const [trouble, setTrouble] = useState<string | null>(null)
   /* The switch moves when pressed, not when the server has answered. */
   const [syncing, setSyncing] = useState<boolean | null>(null)
+  const [leaving, setLeaving] = useState<boolean | null>(null)
 
   const load = useCallback(async () => {
     const [h, l] = await Promise.all([ahead<Hello>('/github'), ahead<{ link: Link | null }>(`/projects/${projectId}/github`)])
@@ -269,7 +278,12 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                 try {
                   await api(`/projects/${projectId}/github`, {
                     method: 'PUT',
-                    body: JSON.stringify({ repo_id: Number(link.repo_id), issues: link.issues, confirm: link.repo_name }),
+                    body: JSON.stringify({
+                      repo_id: Number(link.repo_id),
+                      issues: link.issues,
+                      no_new_issues: link.no_new_issues,
+                      confirm: link.repo_name,
+                    }),
                   })
                 } catch (err) {
                   setTrouble(err instanceof Refused ? err.message : String(err))
@@ -308,7 +322,12 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                   try {
                     await api(`/projects/${projectId}/github`, {
                       method: 'PUT',
-                      body: JSON.stringify({ repo_id: Number(link.repo_id), issues: on, ...(confirm ? { confirm } : {}) }),
+                      body: JSON.stringify({
+                        repo_id: Number(link.repo_id),
+                        issues: on,
+                        no_new_issues: leaving ?? link.no_new_issues,
+                        ...(confirm ? { confirm } : {}),
+                      }),
                     })
                   } catch (err) {
                     setTrouble(err instanceof Refused ? err.message : String(err))
@@ -318,6 +337,34 @@ export function ProjectGithub({ projectId, may }: { projectId: string; may: bool
                 }}
               />
             </div>
+            {/* Under it, and ticked before it is turned on as well: the
+                open issues are brought in either way. Changed on the link
+                as it is, so what is paired stays paired. */}
+            <label className={`flex items-start gap-3 px-4 pb-4 ${may ? 'cursor-pointer' : ''}`}>
+              <input
+                type="checkbox"
+                data-testid="github-no-new-issues"
+                className="mt-1 size-4 shrink-0"
+                checked={leaving ?? link.no_new_issues}
+                disabled={!may}
+                onChange={async (e) => {
+                  const on = e.target.checked
+                  setTrouble(null)
+                  setLeaving(on)
+                  try {
+                    await api(`/projects/${projectId}/github`, { method: 'PATCH', body: JSON.stringify({ no_new_issues: on }) })
+                  } catch (err) {
+                    setTrouble(err instanceof Refused ? err.message : String(err))
+                  }
+                  await load()
+                  setLeaving(null)
+                }}
+              />
+              <span className="flex min-w-px flex-1 flex-col gap-1">
+                <span className="text-base text-ink">{W.noNewIssues}</span>
+                <span className="text-sm text-ink-3">{W.noNewIssuesHint}</span>
+              </span>
+            </label>
           </>
         )}
       </Panel>

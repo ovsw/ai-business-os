@@ -1996,6 +1996,9 @@ data class GithubLink (
     @SerialName("linked_by_name")
     val linkedByName: String,
 
+    @SerialName("no_new_issues")
+    val noNewIssues: Boolean,
+
     val private: Boolean,
 
     @SerialName("repo_id")

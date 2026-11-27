@@ -1617,13 +1617,16 @@ export const GithubRepo = z.object({ id: z.number().int(), name: z.string(), pri
 export const GithubRepos = z.object({ repos: z.array(GithubRepo) })
 /**
  * A project's repository — `GET /api/projects/:id/github`: who linked it,
- * whether issues sync, and when it stopped (its linker can no longer act).
+ * whether issues sync, whether a task made here is left off GitHub, and
+ * when it stopped (its linker can no longer act).
  */
 export const GithubLink = z.object({
   repo_id: z.string(),
   repo_name: z.string(),
   private: z.boolean(),
   issues: z.boolean(),
+  /** With `issues`: a task made here creates no issue; what GitHub made is still paired. */
+  no_new_issues: z.boolean(),
   linked_by: Uuid,
   linked_by_name: z.string(),
   stopped_at: z.string().nullable(),
@@ -2185,7 +2188,7 @@ export const TaskCopied = z.object({
   /** Files of the original's own project its words show, each copied as a
       file of the target; any other file it names keeps its id. */
   files: z.number().int(),
-  /** Whether that project keeps its tasks as GitHub issues, so the copy becomes one. */
+  /** Whether that project makes a GitHub issue for each new task, so the copy becomes one. */
   github_to: z.boolean(),
   /** The copy and its parts as that project's list draws them; absent for
       `dry`. */
