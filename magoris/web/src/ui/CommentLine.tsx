@@ -61,7 +61,7 @@ export function CommentLine({
      unless taken off. Not while changing a comment: its card, kept or taken
      out, is beside the line already. */
   const [text, setText] = useState('')
-  const link = useLinkCard(initial ? '' : text)
+  const link = useLinkCard(onCancel ? '' : text)
   const [asleep, setAsleep] = useState(lazy)
   /* Cancelled while a file was still going up, a Save says nothing: the
      line is gone, and what was on it was let go of. */
