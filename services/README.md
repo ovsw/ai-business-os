@@ -49,6 +49,8 @@ Four pieces of ours run on the Magoris server: Magoris, the hook relay, Botons a
 | Botons | `services/botons-server/botons-deploy.sh` |
 | Fleet gateway | `services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh` |
 
+They run by themselves after a merge: `services/auto-deploy/server-auto-deploy.sh`, on a timer on forge, deploys each piece main changed (Magoris once its CI passed). See [`auto-deploy/README.md`](auto-deploy/README.md).
+
 Settings files without secrets (`hook-relay.toml`, `botons.env`, the fleet gateway's `config.json`) come with each release: the file in `/etc` is a link into `current`, so after a deploy it is the repo's at that commit, and it goes back with a go-back. Secrets are made once on the server and never touched by a deploy. Every version other than our own code (Botons, the fleet gateway's commit, Claude Code, Node, uv, Python) is pinned in [`versions.env`](../versions.env) at the root of the repo and nowhere else (the Node pin is for Botons and the fleet gateway; Magoris runs the server's own Node, see [SERVER.md](../magoris/deploy/SERVER.md)); the deploy scripts read it at the deployed commit, so changing what runs is a pull request on that file, then a deploy.
 
 To see whether the server runs what is pinned, from a checkout of main on forge (it only reads; it exits 1 when anything differs or a service is down):
