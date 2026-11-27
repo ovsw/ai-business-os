@@ -116,9 +116,18 @@ export function Notifications() {
   useEffect(() => void load(), [load])
 
   async function patch(change: Partial<Notify>) {
-    changes.current++
+    const mine = ++changes.current
     setIt((prev) => (prev ? { ...prev, ...change } : prev))
-    await api('/inbox/settings', { method: 'PATCH', body: JSON.stringify(change) })
+    try {
+      await api('/inbox/settings', { method: 'PATCH', body: JSON.stringify(change) })
+    } finally {
+      /* Read again, kept or refused: a read sent before the write no longer
+         has the last word for a screen opened next, and a press the server
+         refused goes back to what the server has — unless something was
+         pressed since, which then says it. */
+      const read = await ahead<Notify>('/inbox/settings', true).catch(() => null)
+      if (read && changes.current === mine) setIt(read)
+    }
   }
 
   if (!it) return null
