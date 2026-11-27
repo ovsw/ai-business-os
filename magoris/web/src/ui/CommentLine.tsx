@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { asDoc, trimmed, withCard } from '../data/doc.js'
 import { useLinkCard } from '../data/linkCard.js'
 import { type ChatComposerHandle, ChatComposer } from './ChatComposer.jsx'
@@ -63,6 +63,15 @@ export function CommentLine({
   const [text, setText] = useState('')
   const link = useLinkCard(initial ? '' : text)
   const [asleep, setAsleep] = useState(lazy)
+  /* Cancelled while a file was still going up, a Save says nothing: the
+     line is gone, and what was on it was let go of. */
+  const here = useRef(true)
+  useEffect(() => {
+    here.current = true
+    return () => {
+      here.current = false
+    }
+  }, [])
   if (asleep) {
     return (
       <button
@@ -115,6 +124,7 @@ export function CommentLine({
           const words = trimmed(doc.content)
           /* A file still on its way up is waited for, as a message's is. */
           await attach.ready()
+          if (!here.current) return
           const body = withCard({ type: 'doc' as const, content: [...words, ...asDoc('', attach.spend()).content] }, card)
           try {
             await onSend(body)
