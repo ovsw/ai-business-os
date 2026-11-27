@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import * as Y from 'yjs'
 import { fromMarkdown } from '../src/mcp/markdown.js'
+import { markdown } from '../src/prompt.js'
+import { bodyOf, mergeInto, stateFrom } from '../src/yjson.js'
 
 /**
  * Markdown from an agent or from a GitHub issue, as the editor's document.
@@ -91,6 +94,41 @@ test('code is never linked, and a written link keeps its own words', () => {
   const block = fromMarkdown('```\nhttps://example.com\n```').content?.[0]
   assert.equal(block?.type, 'codeBlock')
   assert.equal(block?.content?.[0]?.marks, undefined)
+})
+
+/*
+ * A code block's language goes out to an agent as the fence's word and comes
+ * back from it the same; how the block is drawn — wrapped, numbered — is the
+ * editor's, which Markdown cannot say, and a block the agent sends back
+ * unchanged keeps it. docs/api.md, "A code block".
+ */
+test('a fenced block keeps its language both ways, and its wrapping and numbers through an agent’s edit', () => {
+  const read = fromMarkdown('```ts\nconst a = 1\n```').content?.[0]
+  assert.equal(read?.type, 'codeBlock')
+  assert.equal(read?.attrs?.language, 'ts')
+
+  const body = {
+    type: 'doc',
+    content: [
+      {
+        type: 'codeBlock',
+        attrs: { language: 'typescript', wrap: true, lineNumbers: true },
+        content: [{ type: 'text', text: 'const a = 1' }],
+      },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Before' }] },
+    ],
+  }
+  const md = markdown(body, () => null, [])
+  assert.equal(md, '```typescript\nconst a = 1\n```\n\nBefore')
+  const back = fromMarkdown(md.replace('Before', 'After'))
+  assert.deepEqual(back.content?.[0]?.attrs, { language: 'typescript' })
+
+  const d = new Y.Doc()
+  Y.applyUpdate(d, stateFrom(body))
+  assert.equal(mergeInto(d, body, back, true).changed, true)
+  const now = bodyOf(d).content
+  assert.deepEqual(now[0], body.content[0])
+  assert.equal(now[1]?.content?.[0]?.text, 'After')
 })
 
 test('only the web is linked: a bare javascript: or data: stays words', () => {
