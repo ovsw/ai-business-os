@@ -37,7 +37,7 @@ A task goes through these stages:
 
 ```
 Triage → Planning → Planned → Work Started → Internal Review → Client Review → Done
-   └→ Rejected
+   └→ Rejected        └──────────── at any point after Triage ────────────→ Canceled
 ```
 
 - **Every task begins as a request.** While it is in Triage it is called a
@@ -53,6 +53,10 @@ Triage → Planning → Planned → Work Started → Internal Review → Client 
 - **If the client rejects the work in Client Review**, the same task reopens
   and gets a new issue for the fix. Anything else the client asks for comes
   in as a new request.
+- **Client Review can be skipped.** Ovi decides, task by task, when he
+  approves the work in Internal Review.
+- **A task can be canceled at any point after Triage.** Rejected is the "no"
+  given in Triage; Canceled is a task stopped later.
 
 ### Size
 
@@ -188,11 +192,6 @@ To Spec → Ready to send → Scheduled (a call) or Sent (async) → Solved
 - **A stalled task shows "Waiting on client"** and sits in a collapsed group
   at the bottom of its column, in Planned as well as Work Started. When the
   blocker is solved or dropped, Magoris wakes the PM agent to resume.
-
-## Still open
-
-- Which tasks skip Client Review, and who decides.
-- Whether a task can be cancelled after Triage.
 
 ## What Magoris does differently today
 
