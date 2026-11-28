@@ -15,7 +15,10 @@ import { clientReviewOf, heldBy, taskHolder } from './blockers.js'
  * only with its issues specced (#183), and goes to Internal Review only when
  * nothing holds it (#184). Internal Review and Client Review are left, and
  * Done and Client Review entered, only through the reviews (#186), apart
- * from a tiny task its owner did, which may skip Internal Review.
+ * from a tiny task its owner did, which may skip Internal Review. A task
+ * with issues is moved into Work Started and Internal Review by Magoris,
+ * worked out from its issues (`issues.ts`), never by hand; a task with none
+ * is moved by whoever does it.
  */
 
 /** A move the rules refuse, said as the person reads it. Thrown, so whatever
@@ -42,6 +45,10 @@ export const STAGE_WORDS = {
   leaveInternalReview: 'A task leaves Internal Review when its owner approves it or sends it back.',
   leaveClientReview: 'A task leaves Client Review with the client’s answer, recorded on its client review blocker.',
   toDone: 'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.',
+  notStarted: 'This task is still in Planning, so it hasn’t been started. Move it to Planned or Work Started first.',
+  issueNotBuilt: 'An issue of this task isn’t Built yet. Magoris moves the task to Internal Review once all its issues are Built.',
+  fromIssues:
+    'This task has issues, so Magoris moves it from them: to Work Started once one is Building, and to Internal Review once all are Built.',
   toClientReview: 'A task goes to Client Review when its owner approves it in Internal Review.',
   needsClientReview: 'A task needs a client review blocker to go to Client Review. Add one first.',
   blockedByNotUsed:
@@ -111,7 +118,7 @@ export async function stageMove(
   if (to.stage === 'planning' && !move.size) throw new StageRefused(STAGE_WORDS.needsSize)
   if (to.stage === 'rejected' || to.stage === 'canceled') {
     if (to.stage === 'rejected' && from.stage !== 'triage') throw new StageRefused(STAGE_WORDS.rejectOnlyTriage)
-    if (to.stage === 'canceled' && (from.stage === 'rejected' || from.stage === 'canceled'))
+    if (to.stage === 'canceled' && (from.stage === 'rejected' || from.stage === 'canceled' || from.stage === 'done'))
       throw new StageRefused(STAGE_WORDS.alreadyEnded)
     if (!move.reason?.trim()) throw new StageRefused(STAGE_WORDS.needsReason(to.stage))
     return to.stage
@@ -141,13 +148,33 @@ export async function stageMove(
       move.actorId !== undefined &&
       p?.owner_id === move.actorId &&
       (from.stage === 'planned' || from.stage === 'work_started')
-    if (!skips) throw new StageRefused(to.stage === 'done' ? STAGE_WORDS.toDone : STAGE_WORDS.toClientReview)
+    if (!skips) {
+      /* A tiny task its owner did, but one not started yet: said as that,
+         not as though only who did it stood in the way. */
+      const unstarted = move.size === 'tiny' && move.actorId !== undefined && p?.owner_id === move.actorId && from.stage === 'planning'
+      if (unstarted) throw new StageRefused(STAGE_WORDS.notStarted)
+      throw new StageRefused(to.stage === 'done' ? STAGE_WORDS.toDone : STAGE_WORDS.toClientReview)
+    }
+    /* Skipping Internal Review skips no issue: one not Built yet is work
+       still to do. */
+    const [n] = await tx<{ unbuilt: number }[]>`
+      select count(*)::int as unbuilt from task_issue where task_id = ${move.taskId} and stage <> 'built'`
+    if ((n?.unbuilt ?? 0) > 0) throw new StageRefused(STAGE_WORDS.issueNotBuilt)
     if (to.stage === 'client_review' && !(await clientReviewOf(tx, move.taskId))) throw new StageRefused(STAGE_WORDS.needsClientReview)
   }
   /* Not to Internal Review while an external blocker holds it (#184). */
   if (to.stage === 'internal_review') {
     const holder = await taskHolder(tx, move.taskId)
     if (holder) throw new StageRefused(heldBy(holder))
+  }
+  /* Into Work Started and Internal Review, a task with issues is Magoris's
+     to move, worked out from them (`taskStageFromIssues`); by hand only a
+     task with none — a tiny one, moved by whoever does it (#179, story 22).
+     The derivation, the owner's send-back and the client's changes move it
+     themselves, not through here. */
+  if (to.stage === 'work_started' || to.stage === 'internal_review') {
+    const [n] = await tx<{ issues: number }[]>`select count(*)::int as issues from task_issue where task_id = ${move.taskId}`
+    if ((n?.issues ?? 0) > 0) throw new StageRefused(STAGE_WORDS.fromIssues)
   }
   if (move.reason !== undefined) throw new StageRefused(STAGE_WORDS.reasonWithoutEnd)
   return null

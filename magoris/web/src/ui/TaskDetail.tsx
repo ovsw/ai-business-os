@@ -68,7 +68,18 @@ import {
   waitedFor,
 } from './taskDetail/model.js'
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
-import { byStages, CancelTask, EndedReason, IssuesOnTask, ReviewTask, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
+import {
+  byStages,
+  CancelTask,
+  ENDED,
+  EndedReason,
+  handLists,
+  IssuesOnTask,
+  ReviewTask,
+  SizePick,
+  WorkTriage,
+  type StageMove,
+} from './workModel.jsx'
 import { WORK_MODEL } from '../words/workModel.js'
 import { BlockersOnTask } from './blockers.jsx'
 import { InternalBlockersOnTask } from './internalBlockers.jsx'
@@ -1321,6 +1332,7 @@ export function TaskDetail({
                   key={`review-${task.id}-${task.list_id}`}
                   taskId={taskId}
                   stage={stageNow}
+                  tiny={task.size === 'tiny'}
                   mergeDue={task.merge_due ?? null}
                   canWrite={canWrite}
                   onChanged={() => void load()}
@@ -1367,7 +1379,11 @@ export function TaskDetail({
                 <Fact chip={chips} icon="statusDoing" label={MORE.status}>
                   {/* The same ring and the same menu the list row has. */}
                   <Status
-                    lists={lists}
+                    lists={
+                      /* Work Started and Internal Review are Magoris's to set
+                         for a task with issues — `handLists`. */
+                      byStages(lists) && !(task.ancestors ?? []).length ? handLists(lists, issues.length, task.list_id) : lists
+                    }
                     value={task.list_id}
                     said={task.title}
                     disabled={!canWrite}
@@ -1770,6 +1786,7 @@ export function TaskDetail({
               <IssuesOnTask
                 key={`issues-${taskId}`}
                 taskId={taskId}
+                stage={stageNow}
                 issues={issues}
                 people={people}
                 canWrite={canWrite}
@@ -1787,6 +1804,7 @@ export function TaskDetail({
                 blockers={blockers}
                 issues={issues}
                 waits={waits}
+                ended={stageNow !== null && ENDED.has(stageNow)}
                 canWrite={canWrite}
                 onChanged={() => void load()}
               />

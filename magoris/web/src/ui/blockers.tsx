@@ -301,6 +301,7 @@ export function BlockersOnTask({
   blockers,
   issues,
   waits,
+  ended = false,
   canWrite,
   onChanged,
 }: {
@@ -311,6 +312,8 @@ export function BlockersOnTask({
   issues: IssueOnTask[]
   /** Whether it is waiting on the client, as the server worked out. */
   waits: boolean
+  /** Whether it has ended — Done, Rejected or Canceled — so nothing can hold it now. */
+  ended?: boolean
   canWrite: boolean
   /** After a change, for the screen to read the task again. */
   onChanged: () => void
@@ -339,7 +342,8 @@ export function BlockersOnTask({
     setJoinFailed(false)
     setPicked('')
     api<{ blockers: BlockerOnTask[] }>(`/projects/${projectId}/blockers`)
-      .then((r) => setOthers(r.blockers.filter((b) => !b.closed_at && !b.holds.some((h) => h.task_id === taskId))))
+      /* Not another task's client review: that is of its one task, and holds no other. */
+      .then((r) => setOthers(r.blockers.filter((b) => !b.closed_at && !b.client_review && !b.holds.some((h) => h.task_id === taskId))))
       .catch(() => setJoinFailed(true))
   }
 
@@ -371,6 +375,8 @@ export function BlockersOnTask({
     </fieldset>
   )
 
+  /* An ended task takes no blocker: only what held it is left to show. */
+  if (ended && blockers.length === 0) return null
   return (
     <section data-testid="task-blockers" className="flex flex-col gap-2">
       <div className="flex items-center gap-3">
@@ -384,7 +390,7 @@ export function BlockersOnTask({
             <BlockerRow b={b} issues={issues} taskId={taskId} canWrite={canWrite} busy={busy} send={send} />
           </div>
         ))}
-        {canWrite && (
+        {canWrite && !ended && (
           <>
             {blockers.length > 0 && <Hairline inset={16} />}
             {joining ? (

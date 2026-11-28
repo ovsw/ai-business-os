@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { WhyMe, WorklistItem } from '@tracker/shared-schema'
+import type { ProjectInList, WhyMe, WorklistItem } from '@tracker/shared-schema'
 import { WORKLIST as W, REASON_SAID, TASK_STAGE_SAID } from '../words/worklist.js'
 import { ISSUE_STAGE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
@@ -85,10 +85,24 @@ export function Worklist({
   const [read, setRead] = useState<{ items: WorklistItem[]; sort: Sort } | null>(null)
   const [failed, setFailed] = useState(false)
   const [trouble, setTrouble] = useState(false)
+  /* The projects to filter by, read again with the list: one switched or
+     joined since the page opened is there without a reload. Until then, and
+     if that read fails, the ones the page was opened with. */
+  const [switched, setSwitched] = useState<{ id: string; name: string }[] | null>(null)
   /* The latest read only: an older answer landing late would draw another filter. */
   const asked = useRef(0)
   const load = useCallback(async () => {
     const mine = ++asked.current
+    void api<{ projects: ProjectInList[] }>('/projects')
+      .then((r) => {
+        if (mine !== asked.current) return
+        const now = r.projects.filter((p) => p.work_model).map((p) => ({ id: p.id, name: p.name }))
+        setSwitched(now)
+        /* A project picked that has gone — archived, or left — is no filter
+           anybody can see: dropped, so the picker and the list agree. */
+        if (project && !now.some((p) => p.id === project)) setProject('')
+      })
+      .catch(() => {})
     try {
       const r = await api<{ items: WorklistItem[] }>(asking(sort, project, reason, notSetUp))
       if (mine !== asked.current) return
@@ -154,7 +168,7 @@ export function Worklist({
             style={selectRing}
           >
             <option value="">{W.everyProject}</option>
-            {projects.map((p) => (
+            {(switched ?? projects).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>

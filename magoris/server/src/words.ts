@@ -534,6 +534,14 @@ export const ERRORS_FR: Record<string, string> = {
     'Une tâche quitte la revue client avec la réponse du client, notée sur son blocage de revue client.',
   'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.':
     'Une tâche est terminée une fois approuvée. Seule une tâche minuscule faite par son propriétaire peut sauter la revue interne.',
+  'This task is still in Planning, so it hasn’t been started. Move it to Planned or Work Started first.':
+    'Cette tâche est encore en planification, elle n’a donc pas été commencée. Passez-la d’abord en « Planifiée » ou « Travail commencé ».',
+  'An issue of this task isn’t Built yet. Magoris moves the task to Internal Review once all its issues are Built.':
+    'Un ticket de cette tâche n’est pas encore « Construit ». Magoris passe la tâche en revue interne une fois tous ses tickets construits.',
+  'This task has issues, so Magoris moves it from them: to Work Started once one is Building, and to Internal Review once all are Built.':
+    'Cette tâche a des tickets, Magoris la déplace donc d’après eux : en « Travail commencé » dès que l’un est en construction, et en revue interne une fois tous construits.',
+  'This task is in review. A fix gets its issue when the task is sent back or the client wants changes.':
+    'Cette tâche est en revue. Une correction reçoit son ticket quand la tâche est renvoyée ou que le client demande des changements.',
   'A task goes to Client Review when its owner approves it in Internal Review.':
     'Une tâche passe en revue client quand son propriétaire l’approuve en revue interne.',
   'A task needs a client review blocker to go to Client Review. Add one first.':
