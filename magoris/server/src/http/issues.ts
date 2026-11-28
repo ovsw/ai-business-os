@@ -165,7 +165,9 @@ issues.patch('/issues/:id', async (c) => {
       select i.task_id, i.project_id, i.author_id, t.author_id as task_author_id, i.title, i.stage, i.assignee_id
       from task_issue i join task t on t.id = i.task_id
       where i.id = ${id} and t.deleted_at is null
-      for update of i`
+      /* The task's row too: a move out of Planning checks its issues
+         holding it, so the two cannot pass each other. */
+      for update of i, t`
     if (!i) return 'missing' as const
     if (!mayEdit(ctx, i.task_author_id, i.project_id) && !mayEdit(ctx, i.author_id, i.project_id)) return 'forbidden' as const
     let stage = i.stage
@@ -209,4 +211,36 @@ issues.patch('/issues/:id', async (c) => {
   if (done === 'forbidden') return c.json(forbidden, 403)
   if (typeof done === 'string') return c.json({ error: { code: 'conflict', message: done } }, 409)
   return c.json(done)
+})
+
+/**
+ * An issue deleted or transferred away on GitHub leaves its task: GitHub's
+ * word alone removes one, and the task's stage is worked out again from
+ * the issues it has left.
+ */
+issues.delete('/issues/:id', async (c) => {
+  const ctx = c.get('ctx')
+  if (!ctx.viaGithub) return c.json(forbidden, 403)
+  const id = c.req.param('id')
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [i] = await tx<{ task_id: string; project_id: string; author_id: string; task_author_id: string; title: string }[]>`
+      select i.task_id, i.project_id, i.author_id, t.author_id as task_author_id, i.title
+      from task_issue i join task t on t.id = i.task_id
+      where i.id = ${id} and t.deleted_at is null
+      for update of i, t`
+    if (!i) return 'missing' as const
+    if (!mayEdit(ctx, i.task_author_id, i.project_id) && !mayEdit(ctx, i.author_id, i.project_id)) return 'forbidden' as const
+    await tx`delete from task_issue where id = ${id}`
+    await record(tx, ctx, 'task.update', {
+      projectId: i.project_id,
+      objectType: 'task',
+      objectId: i.task_id,
+      meta: { issue_removed: i.title },
+    })
+    await taskStageFromIssues(tx, ctx, i.task_id)
+    return 'ok' as const
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  return c.body(null, 204)
 })

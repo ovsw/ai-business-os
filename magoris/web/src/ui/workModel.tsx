@@ -391,7 +391,9 @@ export function IssuesOnTask({
                 e.preventDefault()
                 const t = title.trim()
                 if (!t) return
-                void send(`/tasks/${taskId}/issues`, 'POST', { title: t }).then((ok) => ok && setTitle(''))
+                void send(`/tasks/${taskId}/issues`, 'POST', { title: t }).then(
+                  (ok) => ok && setTitle((now) => (now.trim() === t ? '' : now)),
+                )
               }}
             >
               <input

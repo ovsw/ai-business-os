@@ -77,7 +77,10 @@ async function planning(token: string, p: string, at: Record<string, string>, ti
 }
 
 test('a branch or a pull request names an issue by its number, and the task’s branch by its handle', () => {
-  assert.deepEqual(issueRefsIn('Login form (#34)\n\nCloses #35, see acme/web#36 and https://x.test/#37'), [34, 35])
+  assert.deepEqual(
+    issueRefsIn('Login form (#34)\n\nCloses #35, see acme/web#36 and https://x.test/#37 or https://x.test/?tab=#38'),
+    [34, 35],
+  )
   assert.equal(issueOfBranch('34-login-form'), 34)
   assert.equal(issueOfBranch('yuri/34-login-form'), 34)
   assert.equal(issueOfBranch('issue-34'), 34)

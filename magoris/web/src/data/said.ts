@@ -102,6 +102,7 @@ function which(e: Event): string {
     /* A task's issues, in a project working by stages (#183). */
     if (said1(m.issue_added)) return 'addedIssue'
     if (said1(m.issue)) return 'changedIssue'
+    if (said1(m.issue_removed)) return 'removedIssue'
     /*
      * Last, because every other kind of change is more specific than this
      * one and a save can carry several. The server has recorded `labelled`
@@ -162,8 +163,8 @@ export function alsoSaid(e: Event): string | null {
     if (said(m.due_on)) parts.push(DETAIL.dueFor(date(said(m.due_on)!)))
   }
   if (e.action === 'task.update' && m.repeat && typeof m.repeat === 'object') parts.push(repeatSaid(m.repeat as Repeat))
-  if (said(m.issue_added) || said(m.issue)) {
-    const issue = said(m.issue_added) ?? said(m.issue)!
+  if (said(m.issue_added) || said(m.issue) || said(m.issue_removed)) {
+    const issue = said(m.issue_added) ?? said(m.issue) ?? said(m.issue_removed)!
     parts.push(DETAIL.issueNamed(issue))
     if (said(m.issue_stage)) parts.push(DETAIL.movedTo(ISSUE_STAGE_SAID[said(m.issue_stage)!] ?? said(m.issue_stage)!))
   }

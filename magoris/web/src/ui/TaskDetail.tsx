@@ -1727,7 +1727,14 @@ export function TaskDetail({
 
             {/* Its issues, in a project working by stages — `ui/workModel.tsx`. */}
             {task && byStages(lists) && !(task.ancestors ?? []).length && (
-              <IssuesOnTask taskId={taskId} issues={issues} people={people} canWrite={canWrite} onChanged={() => void load()} />
+              <IssuesOnTask
+                key={taskId}
+                taskId={taskId}
+                issues={issues}
+                people={people}
+                canWrite={canWrite}
+                onChanged={() => void load()}
+              />
             )}
 
             {/* What GitHub says about it, above what people say about it. */}

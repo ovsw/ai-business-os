@@ -963,7 +963,8 @@ export async function githubOut(n = 10): Promise<number> {
           said = (await worksByStages(t, j.project_id)) ? await importIssuesOfTasks(t, j.project_id) : await importIssues(t, j.project_id)
         else if (j.kind === 'issue') await issueOut(t, j.project_id, j.object_id)
         else if (j.kind === 'gone') await gone(t, j.object_id)
-        else await toIssue(t, j.project_id, j.object_id)
+        // A task's job queued before its project was switched sends nothing: a switched project's tasks are never issues (#183).
+        else if (!(await worksByStages(t, j.project_id))) await toIssue(t, j.project_id, j.object_id)
       }
       await asWorker((tx) => tx`select github_out_done(${j.id}, ${said}, false)`)
     } catch (e) {
@@ -1909,15 +1910,35 @@ type IssueHere = {
 }
 
 async function issueByNumber(t: Target, project: string, number: number): Promise<IssueHere | null> {
-  const [i] = await withActor(
-    t.linked_by,
-    t.workspace_id,
-    (tx) => tx<IssueHere[]>`
+  return withActor(t.linked_by, t.workspace_id, async (tx) => {
+    const find = () => tx<IssueHere[]>`
       select i.id, i.task_id, i.link_id, i.number, i.title, i.stage, i.assignee_id, i.seen, k.number as task_number
       from task_issue i join task k on k.id = i.task_id
-      where i.project_id = ${project} and i.link_id = ${t.link_id} and i.number = ${number} and k.deleted_at is null`,
-  )
-  return i ?? null
+      where i.project_id = ${project} and i.link_id = ${t.link_id} and i.number = ${number} and k.deleted_at is null`
+    const [i] = await find()
+    if (i) return i
+    /* Kept under a link that has gone, when the same repository — by
+       GitHub's own id, as `earlier` holds it — is linked again to this
+       project: moved onto the current link, not made a second time. */
+    const moved = await tx`
+      update task_issue set link_id = ${t.link_id}
+      where id = (
+        select h.id from task_issue h
+        join github_link was on was.id = h.link_id
+        join github_link cur on cur.id = ${t.link_id}
+        join task k on k.id = h.task_id
+        where h.project_id = ${project} and h.number = ${number} and h.link_id <> ${t.link_id}
+          and was.project_id = ${project} and cur.project_id = ${project} and was.repo_id = cur.repo_id
+          and k.deleted_at is null
+        order by h.updated_at desc
+        limit 1
+        for update of h)
+        and not exists (select 1 from task_issue x where x.link_id = ${t.link_id} and x.number = ${number})
+      returning 1`
+    if (!moved.length) return null
+    const [again] = await find()
+    return again ?? null
+  })
 }
 
 /** A GitHub issue's event, in a switched project. */
@@ -1929,7 +1950,8 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
   if (!issue?.number || issue.pull_request) return
   const here = await issueByNumber(t, project, issue.number)
   if (p.action === 'deleted' || p.action === 'transferred') {
-    if (here) await withActor(t.linked_by, t.workspace_id, (tx) => tx`delete from task_issue where id = ${here.id}`)
+    /* Through the API, so the task's stage is worked out again without it. */
+    if (here) await rest(t.linked_by, t.workspace_id, 'DELETE', `/issues/${here.id}`)
     return
   }
   if (!here) {
@@ -1941,7 +1963,9 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
   }
   const logins = (issue.assignees ?? []).map((a) => a.login).sort()
   const patch: Record<string, unknown> = {}
-  if (issue.title && issue.title.slice(0, 300) !== here.title) patch.title = issue.title.slice(0, 300)
+  /* Only a title GitHub changed: one it still says as before leaves a
+     rename made here, still on its way out, alone. */
+  if (issue.title && issue.title !== here.seen.title && issue.title.slice(0, 300) !== here.title) patch.title = issue.title.slice(0, 300)
   /* Closed as done is Built; closed as not planned changes nothing here. A
      task is never finished from GitHub. */
   if (issue.state === 'closed' && issue.state_reason !== 'not_planned' && here.stage !== 'built') patch.stage = 'built'
@@ -1968,12 +1992,22 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
  */
 async function issueArrives(t: Target, project: string, issue: Issue): Promise<void> {
   const title = issue.title.slice(0, 300) || `#${issue.number}`
-  const under = async (task: string) =>
+  /* Given, from the start, to the first of GitHub's assignees who is
+     somebody here, as `fromIssueOfTask` does later. */
+  const folks = issue.assignees?.length ? await people(t.workspace_id) : []
+  const who = (issue.assignees ?? []).flatMap((a) => folks.filter((f) => f.github_id === String(a.id)).map((f) => f.actor_id))[0]
+  const make = (task: string, assignee?: string) =>
     rest(t.linked_by, t.workspace_id, 'POST', `/tasks/${task}/issues`, {
       title,
       number: issue.number,
       ...(issue.id ? { github_id: issue.id } : {}),
+      ...(assignee ? { assignee_id: assignee } : {}),
     })
+  /* Somebody here but not on this project is refused; the issue still comes, unassigned. */
+  const under = async (task: string) => {
+    const r = await make(task, who)
+    return r.status === 409 && who ? make(task) : r
+  }
   const { named } = handlesIn(`${issue.title}\n${issue.body ?? ''}`, t.project_key)
   if (named.length) {
     const [task] = await withActor(
@@ -1998,7 +2032,17 @@ async function issueArrives(t: Target, project: string, issue: Issue): Promise<v
   }
   /* The same event twice, or the import beside it, put the issue on a task
      meanwhile: the request just made would hold nothing, so it goes. */
-  if ((await under(made.body.id)).status !== 201) await rest(t.linked_by, t.workspace_id, 'DELETE', `/tasks/${made.body.id}`)
+  const drop = () => rest(t.linked_by, t.workspace_id, 'DELETE', `/tasks/${made.body.id}`)
+  let attached: { status: number }
+  try {
+    attached = await under(made.body.id)
+  } catch (e) {
+    /* Refused for now (a 500 rolls its write back, so nothing is on the
+       request): it goes, and the next try makes it again. */
+    await drop().catch(() => {})
+    throw e
+  }
+  if (attached.status !== 201) await drop()
 }
 
 /** Linking a repository to a switched project: its open issues arrive, each once. */
@@ -2064,6 +2108,9 @@ async function issueOut(t: Target, project: string, issueId: string): Promise<vo
   const send: Record<string, unknown> = {}
   if (i.title !== i.seen.title) send.title = i.title
   if (login && JSON.stringify(i.seen.assignees ?? []) !== JSON.stringify([login])) send.assignees = [login]
+  /* Taken off here is taken off there; given to somebody without a GitHub
+     login (an agent) leaves GitHub's as it is. */
+  if (i.assignee_id === null && (i.seen.assignees ?? []).length) send.assignees = []
   if (!Object.keys(send).length) return
   const path = `/repos/${t.repo_name}/issues/${i.number}`
   const after = await gh<Issue>(t, path, { method: 'PATCH', body: send }).catch((e) => {

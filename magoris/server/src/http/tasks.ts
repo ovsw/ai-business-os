@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { RichBody } from './body.js'
 import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
 import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
-import { issuesOf } from '../issues.js'
+import { issuesOf, taskStageFromIssues } from '../issues.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -1922,6 +1922,12 @@ tasks.patch('/tasks/:id', async (c) => {
           objectId: id,
           meta,
         })
+      }
+      /* Moved into Planned with an issue already being built: on to Work
+         Started, as a change to that issue would have moved it (#183). */
+      if (moving && row.parent_id === null && d.list_id) {
+        const [into] = await tx<{ stage: string | null }[]>`select stage from task_list where id = ${d.list_id}`
+        if (into?.stage === 'planned') await taskStageFromIssues(tx, ctx, id)
       }
       /*
        * The key it was given, so the caller can stop guessing.

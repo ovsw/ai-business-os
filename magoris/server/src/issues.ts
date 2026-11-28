@@ -107,7 +107,7 @@ export async function issuesOf(tx: Tx, of: { task: string } | { issue: string })
 export function issueRefsIn(text: string): number[] {
   /* Bounded, as `handlesIn` is. */
   const found = new Set<number>()
-  for (const m of text.slice(0, 20_000).matchAll(/(?<![A-Za-z0-9&#/])#(\d{1,9})(?![A-Za-z0-9])/g)) found.add(Number(m[1]))
+  for (const m of text.slice(0, 20_000).matchAll(/(?<![A-Za-z0-9&#/=?])#(\d{1,9})(?![A-Za-z0-9])/g)) found.add(Number(m[1]))
   return [...found].slice(0, 10)
 }
 

@@ -135,6 +135,7 @@ export const VERBS = say({
   /* A task's issues, in a project working by stages (#183). */
   addedIssue: ['added an issue to', 'a ajouté un ticket à'],
   changedIssue: ['changed an issue of', 'a modifié un ticket de'],
+  removedIssue: ['removed an issue from', 'a retiré un ticket de'],
 })
 
 /**
@@ -171,6 +172,7 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   labelled: [both('labelled it'), ['l’a étiqueté', 'l’a étiquetée']],
   addedIssue: [both('added an issue'), both('a ajouté un ticket')],
   changedIssue: [both('changed an issue'), both('a modifié un ticket')],
+  removedIssue: [both('removed an issue'), both('a retiré un ticket')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'file.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'post.create': [both('announced it'), ['l’a publié', 'l’a publiée']],
