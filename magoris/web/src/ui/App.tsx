@@ -657,8 +657,14 @@ export function App() {
                 {view === 'my' && !(loaded && canCreate && projects.length === 0 && archivedProjects.length === 0) && (
                   <MyTasks
                     meId={me.actor.id}
-                    tab={myTab(beneath.view === 'my' ? beneath.tab : undefined, me.can.includes('activity.read'))}
+                    tab={myTab(
+                      beneath.view === 'my' ? beneath.tab : undefined,
+                      me.can.includes('activity.read'),
+                      projects.some((p) => p.work_model),
+                    )}
                     canActivity={me.can.includes('activity.read')}
+                    /* The projects that work by stages, for the worklist (#187). */
+                    worklist={projects.filter((p) => p.work_model).map((p) => ({ id: p.id, name: p.name }))}
                     onTab={(tab) => navigate({ view: 'my', tab })}
                     onOpen={(projectId, taskId) => navigate({ view: 'projects', projectId, tool: 'tasks', objectId: taskId })}
                   />

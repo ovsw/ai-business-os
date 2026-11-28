@@ -525,6 +525,9 @@ export const ERRORS_FR: Record<string, string> = {
   'Say what is missing.': 'Dites ce qui manque.',
   'Say what planning missed, to clear it.': 'Dites ce que la planification a manqué, pour le lever.',
   'This internal blocker has already been cleared.': 'Ce blocage interne a déjà été levé.',
+  /* `http/worklist.ts`: the owner's worklist (#187). */
+  'Only work in a project that works by stages can say why you built it yourself.':
+    'Seul le travail d’un projet qui travaille par étapes peut dire pourquoi vous l’avez fait vous-même.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
