@@ -70,16 +70,22 @@ reviews.post('/tasks/:id/review', async (c) => {
  * alone, through the worker (`githubWork.ts`), as the person who linked the
  * repository.
  */
+const Merged = z.object({ merged_at: z.iso.datetime({ offset: true }).nullish() })
+
 reviews.post('/tasks/:id/merged', async (c) => {
   const ctx = c.get('ctx')
   if (!ctx.viaGithub) return c.json(forbidden, 403)
   const id = c.req.param('id')
+  /* When GitHub says it was merged, so a late word about an earlier pull request is told apart. */
+  const body = Merged.safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const at = body.data.merged_at ? new Date(body.data.merged_at) : undefined
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const t = await reviewed(tx, id)
     if (!t) return 'missing' as const
     if (!mayEdit(ctx, t.author_id, t.project_id)) return 'forbidden' as const
     if (!t.work_model || t.parent_id) return 'ok' as const
-    await merged(tx, ctx, t)
+    await merged(tx, ctx, t, at)
     return 'ok' as const
   })
   if (done === 'missing') return c.json(missing, 404)

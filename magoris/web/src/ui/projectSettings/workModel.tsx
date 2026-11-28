@@ -33,7 +33,7 @@ export function WorkModelSwitch({
   /* Switched from here, even while its lists haven't been read again. */
   const [done, setDone] = useState(false)
   const isSwitched = switched || done
-  /* As set from here, until the project is read again. */
+  /* As set from here, until the project has been read again. */
   const [live, setLive] = useState<boolean | null>(null)
   const isLaunched = live ?? launched
 
@@ -42,10 +42,18 @@ export function WorkModelSwitch({
     setTrouble(null)
     try {
       await api(`/projects/${projectId}/work-model`, { method: 'PATCH', body: JSON.stringify({ launched: on }) })
-      setLive(on)
-      await onChanged()
     } catch {
       setTrouble(W.notLaunched)
+      setBusy(false)
+      return
+    }
+    setLive(on)
+    try {
+      /* Read again, the project says it from now on — and whatever another manager sets after. */
+      await onChanged()
+      setLive(null)
+    } catch {
+      /* Not read again: what was set here stays shown. */
     } finally {
       setBusy(false)
     }

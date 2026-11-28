@@ -56,6 +56,7 @@ const BLOCKER_WORDS = {
   notInClientReview: 'Its task is not in Client Review, so there is no answer to record yet.',
   reviewNeedsAnswer: 'Record the client’s answer, approved or changes wanted, to solve a client review.',
   reviewInProgress: 'Its task is in Client Review. Record the client’s answer instead of dropping it.',
+  notOnMain: 'Its pull request isn’t merged to main yet, so the client can’t have seen it there. Record their approval once it is.',
   saysFix: 'Say what the client wants changed.',
   fixWithoutChanges: 'A fix goes with the client wanting changes.',
 } as const
@@ -254,6 +255,8 @@ blockers.patch('/blockers/:id', async (c) => {
       const t = await reviewing()
       if (!t || t.stage !== 'client_review') return BLOCKER_WORDS.notInClientReview
       if (d.outcome === 'changes' && !d.fix) return BLOCKER_WORDS.saysFix
+      /* Not launched, the client looks at main: approved only once the merge there is through. */
+      if (d.outcome === 'approved' && !t.launched && t.merge_due === 'main' && t.merged_at === null) return BLOCKER_WORDS.notOnMain
       await tx`update external_blocker set stage = 'solved', outcome = ${d.outcome}, closed_at = now() where id = ${id}`
       await sayOnTasks(tx, ctx, b.project_id, [t.id], { blocker_solved: b.needed, client_review: true, outcome: d.outcome })
       if (d.outcome === 'approved') await clientApproved(tx, ctx, t)

@@ -177,7 +177,8 @@ export async function blockersOf(
       closed_at: r.closed_at ? r.closed_at.toISOString() : null,
       created_at: r.created_at.toISOString(),
       holds: r.holds ?? [],
-      work: r.work,
+      /* A client review holds no work: the task is already built. */
+      work: r.client_review ? 0 : r.work,
     }
   })
 }

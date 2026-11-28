@@ -120,6 +120,12 @@ test('a project with tasks is switched with them where they were, for moving by 
     [...STAGES, 'Todo'],
   )
   assert.equal((await taskOf(me.token, old)).list_id, todo.id)
+  // Moved on by hand, but not past the reviews (#186): not to Done or Client Review.
+  for (const stage of ['done', 'client_review']) {
+    const to = lists.find((l) => l.stage === stage)!
+    assert.equal((await call('PATCH', `/tasks/${old}`, me.token, { list_id: to.id })).status, 409)
+  }
+  assert.equal((await taskOf(me.token, old)).list_id, todo.id)
 })
 
 test('a project is switched only by whoever runs its tools, by hand', async () => {

@@ -131,7 +131,8 @@ export async function stageMove(
      which may skip Internal Review; Client Review still needs its blocker. */
   if (from.stage === 'internal_review') throw new StageRefused(STAGE_WORDS.leaveInternalReview)
   if (from.stage === 'client_review') throw new StageRefused(STAGE_WORDS.leaveClientReview)
-  if (from.stage && (to.stage === 'done' || to.stage === 'client_review')) {
+  /* From any list, a list kept from before the switch among them. */
+  if (to.stage === 'done' || to.stage === 'client_review') {
     const [p] = await tx<{ owner_id: string | null }[]>`select owner_id from project where id = ${move.projectId}`
     const skips =
       move.size === 'tiny' &&

@@ -189,6 +189,7 @@ export function alsoSaid(e: Event): string | null {
   }
   /* The reviews and the merge (#186). */
   if (m.approved === true && m.client_review === false) parts.push(DETAIL.skippedClientReview)
+  if (m.client_answer === 'changes') parts.push(DETAIL.forClientChanges)
   if (said(m.fix)) parts.push(DETAIL.toFix(said(m.fix)!))
   if (said(m.merged)) parts.push(DETAIL.mergedTo(said(m.merged)!))
   if (said(m.moved_to)) {

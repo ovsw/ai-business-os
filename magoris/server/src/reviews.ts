@@ -48,6 +48,7 @@ export type Reviewed = {
   stage: TaskStage | null
   merge_due: Merge | null
   merged_at: Date | null
+  reopened_at: Date | null
   work_model: boolean
   launched: boolean
   owner_id: string | null
@@ -56,7 +57,7 @@ export type Reviewed = {
 export async function reviewed(tx: Tx, taskId: string): Promise<Reviewed | null> {
   const [t] = await tx<Reviewed[]>`
     select t.id, t.project_id, t.parent_id, t.author_id, t.title, t.size, l.stage, t.merge_due, t.merged_at,
-           p.work_model, p.launched, p.owner_id
+           t.reopened_at, p.work_model, p.launched, p.owner_id
     from task t join project p on p.id = t.project_id left join task_list l on l.id = t.list_id
     where t.id = ${taskId} and t.deleted_at is null
     for update of t`
@@ -171,9 +172,11 @@ async function askMerge(tx: Tx, ctx: AuthContext, t: Reviewed, merge: Merge): Pr
  * been merged, are forgotten: the fix makes it a pull request to merge again.
  */
 export async function reopen(tx: Tx, ctx: AuthContext, t: Reviewed, fix: string, meta: Record<string, unknown>): Promise<void> {
-  await tx`update task set merge_due = null, merged_at = null where id = ${t.id}`
+  const [r] = await tx<{ reopened_at: Date }[]>`
+    update task set merge_due = null, merged_at = null, reopened_at = now() where id = ${t.id} returning reopened_at`
   t.merge_due = null
   t.merged_at = null
+  t.reopened_at = r?.reopened_at ?? null
   await toStage(tx, ctx, t, 'work_started', { ...meta, fix })
   if (t.size === 'tiny') return
   const owner = t.owner_id && (await assigneesBelong(tx, ctx, t.project_id, [t.owner_id])) ? t.owner_id : null
@@ -241,9 +244,12 @@ export async function clientApproved(tx: Tx, ctx: AuthContext, t: Reviewed): Pro
  * after it waits for nothing. A task that waited for it moves on: Done,
  * when Client Review was skipped or the client has approved; still in
  * Client Review on a site that is not launched, where main is what the
- * client looks at.
+ * client looks at. A merge from before the task was last reopened is of
+ * the pull request its fix replaces — an event late from GitHub — and
+ * changes nothing.
  */
-export async function merged(tx: Tx, ctx: AuthContext, t: Reviewed): Promise<void> {
+export async function merged(tx: Tx, ctx: AuthContext, t: Reviewed, at?: Date): Promise<void> {
+  if (at && t.reopened_at && at <= t.reopened_at) return
   await tx`update task set merged_at = now(), merge_due = null where id = ${t.id}`
   const due = t.merge_due
   if (!due) return

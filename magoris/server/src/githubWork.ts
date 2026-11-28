@@ -263,7 +263,9 @@ async function taskPullMerged(r: Linked, p: Record<string, any>): Promise<void> 
   const token = await issueAccessToken({ sub: r.linked_by, workspace_id: r.workspace_id, via: 'github' })
   const res = await app.request(`/api/tasks/${task}/merged`, {
     method: 'POST',
-    headers: { ...fromInside(), authorization: `Bearer ${token}` },
+    headers: { ...fromInside(), authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    /* When it was merged: a late event for a pull request the task's fix replaced changes nothing. */
+    body: JSON.stringify(typeof pr.merged_at === 'string' ? { merged_at: pr.merged_at } : {}),
   })
   if (res.status >= 500) throw new Later(`merging ${task} → ${res.status}`)
   if (!res.ok) console.log(`github: ${task} not marked merged, ${res.status}`)

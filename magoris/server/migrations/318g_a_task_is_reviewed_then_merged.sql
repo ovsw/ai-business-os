@@ -12,7 +12,9 @@
  *
  * A task keeps the merge it waits for once approved (`merge_due`: to main
  * or to Production), and when its own pull request was merged
- * (`merged_at`), which a task sent back forgets.
+ * (`merged_at`), which a task sent back forgets. When it was last reopened
+ * (`reopened_at`): a merge GitHub says happened before it is of the pull
+ * request the fix replaces, and is not the task's merge.
  *
  * An external blocker can be a task's client review: the ask to the client
  * to look at the work, with their answer, approved or changes wanted, once
@@ -33,6 +35,7 @@ alter table project add column launched boolean not null default false;
 
 alter table task add column merge_due text check (merge_due in ('main', 'production'));
 alter table task add column merged_at timestamptz;
+alter table task add column reopened_at timestamptz;
 
 alter table external_blocker add column client_review boolean not null default false;
 alter table external_blocker add column outcome text check (outcome in ('approved', 'changes'));

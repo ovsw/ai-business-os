@@ -2373,19 +2373,20 @@ async function reviewing(name: string) {
     assert.equal((await w.read(id)).task.list_id, w.at.internal_review)
     return { id, handle }
   }
-  /** The task's own pull request merged into main. */
-  const merged = async (handle: string) => {
+  /** The task's own pull request merged into main — when GitHub says, if not now. */
+  const merged = async (handle: string, at?: string) => {
     await w.github('pull_request', {
       action: 'closed',
       pull_request: pull({
         title: handle,
         head: { ref: handle.toLowerCase(), sha: `t${n}`, repo: { id: w.repo.id } },
         base: { ref: 'main' },
+        ...(at ? { merged_at: at } : {}),
       }),
     })
     await githubWork(20, '0')
   }
-  type Task = { list_id: string; assignee_ids: string[]; merge_due: string | null; completed_at: string | null }
+  type Task = { list_id: string; assignee_ids: string[]; merge_due: string | null; merged_at?: string | null; completed_at: string | null }
   const task = async (id: string) => (await w.read(id)).task as unknown as Task
   /** What the agent was told it was given, by task. */
   const told = async (id: string) => {
@@ -2426,6 +2427,9 @@ test('a switched site not launched: approval merges the task’s pull request to
   t = await w.task(shown.id)
   assert.equal(t.list_id, w.at.client_review)
   assert.equal(t.merge_due, 'main')
+  // Not on main yet, so the client can't have approved it there.
+  assert.equal((await w.call('PATCH', `/blockers/${asked}`, { outcome: 'approved' })).status, 409)
+  assert.equal((await w.task(shown.id)).list_id, w.at.client_review)
   await w.merged(shown.handle)
   t = await w.task(shown.id)
   assert.equal(t.list_id, w.at.client_review, 'still with the client')
@@ -2439,6 +2443,27 @@ test('a switched site not launched: approval merges the task’s pull request to
   assert.equal((await w.task(early.id)).list_id, w.at.internal_review)
   assert.equal((await w.review(early.id, { verdict: 'approved', client_review: false })).status, 200)
   assert.equal((await w.task(early.id)).list_id, w.at.done)
+})
+
+test('a switched site: a late word that an earlier pull request merged does not count for a task reopened since', async () => {
+  const w = await reviewing('Late merge')
+  const shown = await w.built('Contact')
+  const asked = await w.clientReview(shown.id)
+  assert.equal((await w.review(shown.id, { verdict: 'approved', client_review: true })).status, 200)
+  const first = new Date(Date.now() - 60_000).toISOString()
+  await w.merged(shown.handle)
+  assert.ok((await w.task(shown.id)).merged_at)
+  // The client wants changes: reopened, its merge forgotten.
+  const changes = await w.call('PATCH', `/blockers/${asked}`, { outcome: 'changes', fix: 'A bigger map' })
+  assert.equal(changes.status, 200, await changes.clone().text())
+  let t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.work_started)
+  assert.equal(t.merged_at, null)
+  // GitHub's word about the first pull request, arriving late: not the fix's merge.
+  await w.merged(shown.handle, first)
+  t = await w.task(shown.id)
+  assert.equal(t.merged_at, null)
+  assert.equal(t.list_id, w.at.work_started)
 })
 
 test('a switched site that is launched: the pull request stays open through Client Review, and the PM agent merges it to Production', async () => {

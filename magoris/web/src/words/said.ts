@@ -146,7 +146,8 @@ export const VERBS = say({
   /* The two reviews, and the merge they wait for (#186). */
   approved: ['approved', 'a approuvé'],
   sentBack: ['sent back', 'a renvoyé'],
-  clientChanges: ['reopened for the client’s changes', 'a rouvert pour les modifications du client'],
+  /* The title follows the verb; what it was reopened for is a detail after it. */
+  clientChanges: ['reopened', 'a rouvert'],
   merged: ['merged the pull request of', 'a fusionné la pull request de'],
 })
 
@@ -192,10 +193,8 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   clearedBlocker: [both('cleared an internal blocker'), both('a levé un blocage interne')],
   approved: [both('approved it'), ['l’a approuvé', 'l’a approuvée']],
   sentBack: [both('sent it back'), ['l’a renvoyé', 'l’a renvoyée']],
-  clientChanges: [
-    both('reopened it for the client’s changes'),
-    ['l’a rouvert pour les modifications du client', 'l’a rouverte pour les modifications du client'],
-  ],
+  /* What it was reopened for is a detail after it (`DETAIL.forClientChanges`). */
+  clientChanges: [both('reopened it'), ['l’a rouvert', 'l’a rouverte']],
   merged: [both('merged its pull request'), both('a fusionné sa pull request')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'file.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
@@ -242,6 +241,7 @@ export const DETAIL = say({
   /* The reviews (#186): Client Review skipped, the fix asked for, the
      merge it waits for, and the client's answer. */
   skippedClientReview: ['skipping Client Review', 'sans revue client'],
+  forClientChanges: ['for the client’s changes', 'pour les modifications du client'],
   toFix: [(fix: string) => `to fix “${fix}”`, (fix: string) => `pour corriger « ${fix} »`],
   mergeTo: [
     (to: string): string => (to === 'production' ? 'to merge to Production' : 'to merge to main'),
