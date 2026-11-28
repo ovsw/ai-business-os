@@ -81,6 +81,8 @@ export type Full = {
   /** Why it was rejected in Triage, or canceled. */
   rejected_reason?: string | null
   canceled_reason?: string | null
+  /** Approved and waiting for its pull request to merge, to `main` or `production` (#186). */
+  merge_due?: string | null
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.

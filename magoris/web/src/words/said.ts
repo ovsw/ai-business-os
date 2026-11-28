@@ -143,6 +143,11 @@ export const VERBS = say({
   /* An internal blocker, raised by an agent and cleared by a person (#185). */
   raisedBlocker: ['raised an internal blocker on', 'a signalé un blocage interne sur'],
   clearedBlocker: ['cleared an internal blocker on', 'a levé un blocage interne sur'],
+  /* The two reviews, and the merge they wait for (#186). */
+  approved: ['approved', 'a approuvé'],
+  sentBack: ['sent back', 'a renvoyé'],
+  clientChanges: ['reopened for the client’s changes', 'a rouvert pour les modifications du client'],
+  merged: ['merged the pull request of', 'a fusionné la pull request de'],
 })
 
 /**
@@ -185,6 +190,13 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   droppedBlocker: [both('dropped a blocker'), both('a abandonné un blocage')],
   raisedBlocker: [both('raised an internal blocker'), both('a signalé un blocage interne')],
   clearedBlocker: [both('cleared an internal blocker'), both('a levé un blocage interne')],
+  approved: [both('approved it'), ['l’a approuvé', 'l’a approuvée']],
+  sentBack: [both('sent it back'), ['l’a renvoyé', 'l’a renvoyée']],
+  clientChanges: [
+    both('reopened it for the client’s changes'),
+    ['l’a rouvert pour les modifications du client', 'l’a rouverte pour les modifications du client'],
+  ],
+  merged: [both('merged its pull request'), both('a fusionné sa pull request')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'file.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'post.create': [both('announced it'), ['l’a publié', 'l’a publiée']],
@@ -227,6 +239,22 @@ export const DETAIL = say({
   issueNamed: [(title: string) => `“${title}”`, (title: string) => `« ${title} »`],
   /* Why a blocker was dropped (#184). */
   because: [(why: string) => `because ${why}`, (why: string) => `car ${why}`],
+  /* The reviews (#186): Client Review skipped, the fix asked for, the
+     merge it waits for, and the client's answer. */
+  skippedClientReview: ['skipping Client Review', 'sans revue client'],
+  toFix: [(fix: string) => `to fix “${fix}”`, (fix: string) => `pour corriger « ${fix} »`],
+  mergeTo: [
+    (to: string): string => (to === 'production' ? 'to merge to Production' : 'to merge to main'),
+    (to: string): string => (to === 'production' ? 'pour fusionner en production' : 'pour fusionner dans main'),
+  ],
+  mergedTo: [
+    (to: string): string => (to === 'production' ? 'into Production' : 'into main'),
+    (to: string): string => (to === 'production' ? 'en production' : 'dans main'),
+  ],
+  clientSaid: [
+    (outcome: string): string => (outcome === 'approved' ? 'the client approved' : 'the client wants changes'),
+    (outcome: string): string => (outcome === 'approved' ? 'le client a approuvé' : 'le client veut des modifications'),
+  ],
   /* A copy names the other task by its handle, or the other project as
      "another project" to whoever is not on it. */
   copiedFrom: [(from: string) => `from ${from}`, (from: string) => `depuis ${from}`],
