@@ -170,7 +170,9 @@ workModel.post('/tasks/:id/split', async (c) => {
     if (!t.work_model) return SPLIT_WORDS.notSwitched
     if (t.parent_id) return SPLIT_WORDS.subtask
     if (t.stage !== 'triage' && t.stage !== 'planning') return SPLIT_WORDS.notHere
-    if (t.stage === 'triage' && !body.data.size) return SPLIT_WORDS.needsSize
+    /* The size given now, or the one the request already carries. */
+    const size = body.data.size ?? t.size
+    if (t.stage === 'triage' && !size) return SPLIT_WORDS.needsSize
     const [planning] = await tx<{ id: string; name: string }[]>`
       select id, name from task_list where project_id = ${t.project_id} and stage = 'planning' and deleted_at is null`
     if (!planning) return 'missing' as const
@@ -183,7 +185,7 @@ workModel.post('/tasks/:id/split', async (c) => {
     const keys = generateNKeysBetween(null, top?.sort_key ?? null, body.data.tasks.length + 1)
     if (t.stage === 'triage') {
       await tx`
-        update task set list_id = ${planning.id}, size = ${body.data.size!}, sort_key = ${keys[0]!},
+        update task set list_id = ${planning.id}, size = ${size!}, sort_key = ${keys[0]!},
                         decided_at = now(), updated_at = now()
         where id = ${id}`
       await tx`update task set list_id = ${planning.id} where parent_id = ${id} and deleted_at is null`
@@ -191,7 +193,7 @@ workModel.post('/tasks/:id/split', async (c) => {
         projectId: t.project_id,
         objectType: 'task',
         objectId: id,
-        meta: { moved_to: planning.name, moved_from: t.list_name, size: body.data.size },
+        meta: { moved_to: planning.name, moved_from: t.list_name, size },
       })
     } else if (body.data.size && body.data.size !== t.size) {
       await tx`update task set size = ${body.data.size}, updated_at = now() where id = ${id}`

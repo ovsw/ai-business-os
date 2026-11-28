@@ -19,6 +19,10 @@ export const WORK_MODEL = say({
   switchNo: ['Not now', 'Pas maintenant'],
   switched: ['This project works by stages.', 'Ce projet travaille par étapes.'],
   couldNotSwitch: ['Couldn’t switch the project. Try again.', 'Impossible de basculer le projet. Réessayez.'],
+  switchedNotShown: [
+    'The project is switched, but its stages couldn’t be shown. Reload the page.',
+    'Le projet est basculé, mais ses étapes n’ont pas pu s’afficher. Rechargez la page.',
+  ],
   stage: ['Stage', 'Étape'],
   stageHint: [
     'A stage of the work model: it can be renamed, not removed.',

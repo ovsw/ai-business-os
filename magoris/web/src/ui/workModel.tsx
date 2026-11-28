@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { WORK_MODEL as W, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
 import { type Placed, Button, notALogin } from './kit.jsx'
@@ -116,6 +116,8 @@ export function WorkTriage({
   onSplit: () => void
 }) {
   const [picked, setPicked] = useState<string | null>(size)
+  /* The size set on the task itself is the one Accept sends. */
+  useEffect(() => setPicked(size), [size])
   const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
   const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
   const [trouble, setTrouble] = useState<string | null>(null)

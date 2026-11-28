@@ -1283,7 +1283,7 @@ export function TaskDetail({
                 />
               )}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
-                <CancelTask key={`cancel-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
+                <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
               )}
               {byStages(lists) && (
                 <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />

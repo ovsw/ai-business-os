@@ -24,18 +24,28 @@ export function WorkModelSwitch({
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<string | null>(null)
+  /* Switched from here, even while its lists haven't been read again. */
+  const [done, setDone] = useState(false)
+  const isSwitched = switched || done
 
   async function go() {
     setBusy(true)
     setTrouble(null)
     try {
       await api(`/projects/${projectId}/work-model`, { method: 'POST' })
-      /* The lists read again: the stages are the project's lists now. */
-      await ahead(`/projects/${projectId}/lists`, true).catch(() => {})
-      setAsking(false)
-      await onChanged()
     } catch {
       setTrouble(W.couldNotSwitch)
+      setBusy(false)
+      return
+    }
+    setDone(true)
+    setAsking(false)
+    try {
+      /* The lists read again: the stages are the project's lists now. */
+      await ahead(`/projects/${projectId}/lists`, true)
+      await onChanged()
+    } catch {
+      setTrouble(W.switchedNotShown)
     } finally {
       setBusy(false)
     }
@@ -47,16 +57,16 @@ export function WorkModelSwitch({
       <Panel>
         <div className="flex min-h-[56px] flex-wrap items-center gap-4 px-4 py-3">
           <span className="flex min-w-px flex-1 flex-col gap-1">
-            <span className="text-base text-ink">{switched ? W.switched : W.switchTitle}</span>
+            <span className="text-base text-ink">{isSwitched ? W.switched : W.switchTitle}</span>
             <span className="text-sm text-ink-3">{W.switchHint}</span>
           </span>
-          {!switched && may && !asking && (
+          {!isSwitched && may && !asking && (
             <Button data-testid="work-model-switch" onClick={() => setAsking(true)}>
               {W.switchOn}
             </Button>
           )}
         </div>
-        {!switched && asking && (
+        {!isSwitched && asking && (
           <div className="flex flex-wrap items-center gap-3 px-4 pb-3">
             <span className="min-w-px flex-1 text-sm text-ink">{W.switchSure}</span>
             <Button data-testid="work-model-no" disabled={busy} onClick={() => setAsking(false)}>

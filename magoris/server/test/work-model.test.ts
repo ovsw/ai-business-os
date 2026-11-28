@@ -247,6 +247,14 @@ test('one request is turned into several tasks in Planning, each with its size',
   assert.equal((await call('POST', `/tasks/${ask}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] })).status, 201)
   await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planned })
   assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /Triage or a task in Planning/)
+
+  // A request already given a size is split with that size.
+  const sized = await make(me.token, p, { title: 'A shop' })
+  assert.equal((await call('PATCH', `/tasks/${sized}`, me.token, { size: 'small' })).status, 200)
+  assert.equal((await call('POST', `/tasks/${sized}/split`, me.token, { tasks: parts })).status, 201)
+  const kept = await taskOf(me.token, sized)
+  assert.equal(kept.list_id, at.planning)
+  assert.equal(kept.size, 'small')
 })
 
 test('a project that has not been switched behaves as before', async () => {
