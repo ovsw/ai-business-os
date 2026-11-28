@@ -845,11 +845,15 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     },
     async ({ task, comment, issue_id }) => {
       const id = await taskNamed(task)
+      /* Where it opens, read before the write: a blocker is new on every
+         call, so nothing after an accepted POST may turn it into an error
+         that an agent would retry into a second one. */
+      const opens = await taskAt(id)
       const { internal_blocker: b } = (await call(`/api/tasks/${id}/internal-blockers`, {
         method: 'POST',
         body: JSON.stringify({ body: await text(comment, [], ofTask(id)), ...(issue_id ? { issue_id } : {}) }),
       })) as { internal_blocker: { id: string; task_id: string; issue_id: string | null } }
-      return brief({ id: b.id, task_id: b.task_id, issue_id: b.issue_id, url: await taskAt(b.task_id) })
+      return brief({ id: b.id, task_id: b.task_id, issue_id: b.issue_id, url: opens })
     },
   )
 
@@ -869,11 +873,13 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     },
     async ({ task, needed, from, reach, issue_ids }) => {
       const id = await taskNamed(task)
+      /* Read before the write, as for an internal blocker above. */
+      const opens = await taskAt(id)
       const { blocker: b } = (await call(`/api/tasks/${id}/blockers`, {
         method: 'POST',
         body: JSON.stringify({ needed, from, reach, ...(issue_ids?.length ? { issue_ids } : {}) }),
       })) as { blocker: { id: string; stage: string; assignee_id: string | null } }
-      return brief({ id: b.id, task_id: id, stage: b.stage, assignee_id: b.assignee_id, url: await taskAt(id) })
+      return brief({ id: b.id, task_id: id, stage: b.stage, assignee_id: b.assignee_id, url: opens })
     },
   )
 
