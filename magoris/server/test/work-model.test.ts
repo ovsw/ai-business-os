@@ -245,7 +245,8 @@ test('one request is turned into several tasks in Planning, each with its size',
   }
   // From Planning again, more of them; from anywhere later, refused.
   assert.equal((await call('POST', `/tasks/${ask}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] })).status, 201)
-  await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planned })
+  // Tiny, it leaves Planning without an issue (#183).
+  assert.equal((await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planned, size: 'tiny' })).status, 200)
   assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /Triage or a task in Planning/)
 
   // A request already given a size is split with that size.

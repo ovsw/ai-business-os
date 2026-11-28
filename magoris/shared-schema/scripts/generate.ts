@@ -114,6 +114,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   // The second step: a task whole, the inbox, the search and the people.
   LabelOnTask: S.LabelOnTask,
   PullOnTask: S.PullOnTask,
+  // A task's issues, in a project switched to the work model (#183).
+  IssueOnTask: S.IssueOnTask,
   Step: S.Step,
   TaskInDetail: S.TaskInDetail,
   TaskRead: S.TaskRead,

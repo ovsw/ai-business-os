@@ -15,6 +15,10 @@ import { ALONE, DETAIL, DONE, SAID as WORDS, VERBS } from '../words/said.js'
 import { recall } from './memory.js'
 import type { Repeat } from '@tracker/shared-schema'
 import { repeatSaid } from '../words/repeat.js'
+import { ISSUE_STAGE_SAID } from '../words/workModel.js'
+
+/* A word an event kept, or nothing. */
+const said1 = (v: unknown) => typeof v === 'string' && v.length > 0
 
 /* The other end of a copy, by its handle — `ACM-41` — when the reader is
    on that project; "another project" when not, whose key is not theirs. */
@@ -95,6 +99,9 @@ function which(e: Event): string {
     if (m.wrote) return 'wroteBody'
     if (m.repeat !== undefined) return m.repeat ? 'setRepeat' : 'clearedRepeat'
     if (m.reordered) return 'reordered'
+    /* A task's issues, in a project working by stages (#183). */
+    if (said1(m.issue_added)) return 'addedIssue'
+    if (said1(m.issue)) return 'changedIssue'
     /*
      * Last, because every other kind of change is more specific than this
      * one and a save can carry several. The server has recorded `labelled`
@@ -155,6 +162,11 @@ export function alsoSaid(e: Event): string | null {
     if (said(m.due_on)) parts.push(DETAIL.dueFor(date(said(m.due_on)!)))
   }
   if (e.action === 'task.update' && m.repeat && typeof m.repeat === 'object') parts.push(repeatSaid(m.repeat as Repeat))
+  if (said(m.issue_added) || said(m.issue)) {
+    const issue = said(m.issue_added) ?? said(m.issue)!
+    parts.push(DETAIL.issueNamed(issue))
+    if (said(m.issue_stage)) parts.push(DETAIL.movedTo(ISSUE_STAGE_SAID[said(m.issue_stage)!] ?? said(m.issue_stage)!))
+  }
   if (said(m.moved_to)) {
     parts.push(said(m.moved_from) ? DETAIL.movedFromTo(said(m.moved_to)!, said(m.moved_from)!) : DETAIL.movedTo(said(m.moved_to)!))
   }

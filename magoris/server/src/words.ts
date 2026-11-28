@@ -470,6 +470,21 @@ export const ERRORS_FR: Record<string, string> = {
   'This list is a stage of the work model, so it can’t be deleted or stop or start finishing tasks.':
     'Cette liste est une étape du modèle de travail. Elle ne peut pas être supprimée, ni cesser ou commencer de terminer les tâches.',
   'This project works by stages, so its Triage stays.': 'Ce projet travaille par étapes, son triage reste donc en place.',
+  /* `stages.ts` and `http/issues.ts`: a task's issues (#183). */
+  'An issue of this task is still To Spec. Move it to To Build before the task leaves Planning.':
+    'Un ticket de cette tâche est encore « À spécifier ». Passez-le à « À construire » avant que la tâche quitte la planification.',
+  'A large, medium or small task needs an issue to leave Planning. Add one, or make the task tiny.':
+    'Une tâche grande, moyenne ou petite a besoin d’un ticket pour quitter la planification. Ajoutez-en un, ou rendez la tâche minuscule.',
+  'Only a task in a project that works by stages has issues.': 'Seule une tâche d’un projet qui travaille par étapes a des tickets.',
+  'A subtask has no issues of its own. Add the issue to its task.':
+    'Une sous-tâche n’a pas de tickets à elle. Ajoutez le ticket à sa tâche.',
+  'This task has ended, so it takes no new issues.': 'Cette tâche est terminée, elle ne prend donc plus de nouveaux tickets.',
+  'An issue moves to Building when a branch or pull request names it, and to Built when that pull request is merged.':
+    'Un ticket passe à « En construction » quand une branche ou une pull request le nomme, et à « Construit » quand cette pull request est fusionnée.',
+  'This issue is already being built, so its stage is GitHub’s to set.':
+    'Ce ticket est déjà en construction, son étape est donc fixée par GitHub.',
+  'An issue is given to somebody on the project.': 'Un ticket est confié à quelqu’un du projet.',
+  'This GitHub issue is already on a task.': 'Ce ticket GitHub est déjà sur une tâche.',
   'A task in this project has one assignee: whoever owns its next step.':
     'Une tâche de ce projet a une seule personne assignée : celle à qui revient l’étape suivante.',
   'Only a task in a project that works by stages can be split.': 'Seule une tâche d’un projet qui travaille par étapes peut être découpée.',

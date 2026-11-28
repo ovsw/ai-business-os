@@ -2053,3 +2053,213 @@ test('a sample project is refused a repository, and Delete sample still goes in 
   assert.equal(left, undefined, 'the sample is gone for good')
   assert.equal(await links(w.project), 1, 'and the other project’s link is untouched')
 })
+
+/*
+ * Magoris: a task's issues, in a project switched to the work model
+ * (ovsw/ai-business-os#183). Here beside the fake GitHub, since the worker's
+ * queues are the whole database's; the rest of it is in
+ * `work-model-issues.test.ts`.
+ */
+
+/** A linked workspace whose project works by stages, with its key and its stage lists. */
+async function byStages(name: string) {
+  const w = await synced(name)
+  const switched = await w.call('POST', `/projects/${w.project}/work-model`)
+  assert.equal(switched.status, 200)
+  const at = ((await switched.json()) as { lists: Record<string, string> }).lists
+  const repo = repoNamed(name.toLowerCase())
+  openOn.set(repo.full_name, [])
+  await w.link(w.project, repo.id)
+  const [p] = await withActor(
+    w.ctx.actorId,
+    w.workspaceId,
+    (tx) => tx<{ key: string }[]>`select key::text from project where id = ${w.project}`,
+  )
+  const json = async <T>(r: Response | Promise<Response>) => (await (await r).json()) as T
+  type IssueRead = { id: string; title: string; stage: string; number: number | null; url: string | null; assignee_id: string | null }
+  const read = (task: string) =>
+    json<{ task: { list_id: string; assignee_ids: string[] }; issues: IssueRead[] }>(w.call('GET', `/tasks/${task}`))
+  /** A task accepted into Planning, with its handle. */
+  const planned = async (title: string) => {
+    const made = await w.call('POST', `/projects/${w.project}/tasks`, { title })
+    assert.equal(made.status, 201)
+    const { id } = (await made.json()) as { id: string }
+    assert.equal((await w.call('PATCH', `/tasks/${id}`, { list_id: at.planning, size: 'medium' })).status, 200)
+    const [t] = await withActor(w.ctx.actorId, w.workspaceId, (tx) => tx<{ number: number }[]>`select number from task where id = ${id}`)
+    return { id, handle: `${p!.key}-${t!.number}` }
+  }
+  const issue = async (task: string, title: string, more: Record<string, unknown> = {}) => {
+    const r = await w.call('POST', `/tasks/${task}/issues`, { title, ...more })
+    assert.equal(r.status, 201, await r.clone().text())
+    return ((await r.json()) as { issue: IssueRead }).issue
+  }
+  const github = (kind: string, payload: Record<string, unknown>) =>
+    hook(kind, {
+      installation: { id: w.installation },
+      repository: { id: repo.id, full_name: repo.full_name, default_branch: 'main' },
+      ...payload,
+    })
+  return { ...w, at, repo, key: p!.key, read, planned, issue, github }
+}
+
+test('a switched project: an issue made under a task is made on GitHub; one made on GitHub arrives under its task or as a request', async () => {
+  const w = await byStages('Built')
+  const { id: task, handle } = await w.planned('Sign-in')
+
+  // Made here: on GitHub, naming its task, and the task itself is never an issue.
+  sent.length = 0
+  const login = await w.issue(task, 'Login form')
+  await drain()
+  const made = madeOn(w.repo)
+  assert.deepEqual(
+    made.map((m) => [m.body?.title, m.body?.body]),
+    [['Login form', `Part of ${handle}.`]],
+  )
+  const [on] = (await w.read(task)).issues
+  assert.ok(on?.number)
+  assert.equal(on.url, `https://github.com/${w.repo.full_name}/issues/${on.number}`)
+
+  // Renamed here: renamed there.
+  sent.length = 0
+  assert.equal((await w.call('PATCH', `/issues/${login.id}`, { title: 'Login form, with errors' })).status, 200)
+  assert.equal((await w.call('PATCH', `/tasks/${task}`, { title: 'Sign-in, again' })).status, 200)
+  await drain()
+  assert.deepEqual(
+    sent.filter((s) => s.path.startsWith(`/repos/${w.repo.full_name}/issues`)).map((s) => [s.method, s.path, s.body]),
+    [['PATCH', `/repos/${w.repo.full_name}/issues/${on.number}`, { title: 'Login form, with errors' }]],
+  )
+
+  // Made on GitHub naming the task: under it.
+  await w.github('issues', {
+    action: 'opened',
+    sender: { type: 'User', login: 'octo' },
+    issue: openIssue(9001, 'Remember me', `For ${handle}`),
+  })
+  // Made on GitHub naming nothing: a request in Triage, the issue under it.
+  await w.github('issues', { action: 'opened', sender: { type: 'User', login: 'octo' }, issue: openIssue(9002, 'Crash on save', 'Steps') })
+  // Our own, come back as the app: nothing.
+  await w.github('issues', { action: 'opened', sender: { type: 'Bot', login: 'tuff[bot]' }, issue: openIssue(9003, 'Echo') })
+  await githubWork(20, '0')
+  assert.deepEqual(
+    (await w.read(task)).issues.map((i) => [i.title, i.number, i.stage]),
+    [
+      ['Login form, with errors', on.number, 'to_spec'],
+      ['Remember me', 9001, 'to_spec'],
+    ],
+  )
+  const tasks = await w.tasks()
+  assert.deepEqual(
+    tasks.map((t) => t.title),
+    ['Sign-in, again', 'Crash on save'],
+    'one request for the issue that named no task, and no task for an issue',
+  )
+  const request = tasks.find((t) => t.title === 'Crash on save')!
+  assert.equal(request.list_id, w.at.triage)
+  assert.deepEqual(
+    (await w.read(request.id)).issues.map((i) => [i.title, i.number]),
+    [['Crash on save', 9002]],
+  )
+  // Nothing of it sent back.
+  sent.length = 0
+  await drain()
+  assert.equal(madeOn(w.repo).length, 0)
+})
+
+test('a switched project: branches and pull requests move its issues, the task follows them, and nothing from GitHub finishes it', async () => {
+  const w = await byStages('Derived')
+  const { id: task, handle } = await w.planned('Checkout')
+  const cart = await w.issue(task, 'Cart', { stage: 'to_build' })
+  const pay = await w.issue(task, 'Payment', { stage: 'to_build' })
+  await drain()
+  const numbers = Object.fromEntries((await w.read(task)).issues.map((i) => [i.title, i.number!]))
+  assert.equal((await w.call('PATCH', `/tasks/${task}`, { list_id: w.at.planned })).status, 200)
+  const stages = async () => Object.fromEntries((await w.read(task)).issues.map((i) => [i.title, i.stage]))
+  const stage = async () => (await w.read(task)).task.list_id
+  const pr = (number: number, over: Record<string, unknown>) => ({
+    number,
+    title: 'Work',
+    body: '',
+    html_url: `https://github.com/${w.repo.full_name}/pull/${number}`,
+    state: 'open',
+    draft: false,
+    merged: false,
+    user: { login: 'yuri' },
+    head: { ref: 'x', sha: `sha${number}`, repo: { id: w.repo.id } },
+    base: { ref: 'main' },
+    author_association: 'MEMBER',
+    ...over,
+  })
+
+  // A branch named for the first issue: Building, and the task Work Started.
+  await w.github('push', { ref: `refs/heads/${numbers.Cart}-cart`, created: true, commits: [] })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Cart: 'building', Payment: 'to_build' })
+  assert.equal(await stage(), w.at.work_started)
+
+  // A pull request naming the second, into the task's branch: Building.
+  const into = handle.toLowerCase()
+  await w.github('pull_request', { action: 'opened', pull_request: pr(41, { body: `Closes #${numbers.Payment}`, base: { ref: into } }) })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Cart: 'building', Payment: 'building' })
+
+  // The first merged into main, not the task's branch: still Building.
+  const mergedPr = { state: 'closed', merged: true, merged_at: new Date().toISOString() }
+  await w.github('pull_request', {
+    action: 'closed',
+    pull_request: pr(40, { head: { ref: `${numbers.Cart}-cart`, sha: 'c1', repo: { id: w.repo.id } }, ...mergedPr }),
+  })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Cart: 'building', Payment: 'building' })
+
+  // Merged into the task's branch: Built. One still building, so the task stays.
+  await w.github('pull_request', {
+    action: 'closed',
+    pull_request: pr(42, { head: { ref: `${numbers.Cart}-cart-2`, sha: 'c2', repo: { id: w.repo.id } }, base: { ref: into }, ...mergedPr }),
+  })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Cart: 'built', Payment: 'building' })
+  assert.equal(await stage(), w.at.work_started)
+
+  // The last closed as done on GitHub: Built, and the task in Internal Review, the owner's.
+  await w.github('issues', {
+    action: 'closed',
+    sender: { type: 'User', login: 'octo' },
+    issue: { ...openIssue(numbers.Payment!, 'Payment'), state: 'closed', state_reason: 'completed' },
+  })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Cart: 'built', Payment: 'built' })
+  const after = await w.read(task)
+  assert.equal(after.task.list_id, w.at.internal_review)
+  assert.deepEqual(after.task.assignee_ids, [w.ctx.actorId])
+
+  // The task's own pull request merged into main, saying it fixes the task, and
+  // a commit on main saying so: the task stays where it is — never Done from GitHub.
+  await w.github('pull_request', {
+    action: 'closed',
+    pull_request: pr(43, {
+      title: `Checkout (${handle})`,
+      body: `Fixes ${handle}`,
+      head: { ref: into, sha: 'c3', repo: { id: w.repo.id } },
+      ...mergedPr,
+    }),
+  })
+  await w.github('push', { ref: 'refs/heads/main', commits: [{ message: `Fixes ${handle}` }] })
+  await githubWork(20, '0')
+  assert.equal(await stage(), w.at.internal_review)
+  assert.equal(cart.stage, 'to_build')
+  assert.equal(pay.stage, 'to_build')
+})
+
+test('a project that has not been switched keeps an issue as a task, as before', async () => {
+  const w = await synced('Unswitched')
+  const repo = repoNamed('unswitched')
+  openOn.set(repo.full_name, [])
+  await w.link(w.project, repo.id)
+  await event(w, repo, { action: 'opened', issue: openIssue(77, 'Still a task') })
+  await githubWork(20, '0')
+  const [t] = await w.tasks()
+  assert.equal(t?.title, 'Still a task')
+  assert.equal(t?.issue, 77)
+  const read = (await (await w.call('GET', `/tasks/${t!.id}`)).json()) as { issues: unknown[] }
+  assert.deepEqual(read.issues, [])
+})

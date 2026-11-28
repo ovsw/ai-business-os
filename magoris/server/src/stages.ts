@@ -33,6 +33,8 @@ export const STAGE_WORDS = {
   stageList: 'This list is a stage of the work model, so it can’t be deleted or stop or start finishing tasks.',
   triageStays: 'This project works by stages, so its Triage stays.',
   oneAssignee: 'A task in this project has one assignee: whoever owns its next step.',
+  issueToSpec: 'An issue of this task is still To Spec. Move it to To Build before the task leaves Planning.',
+  needsIssue: 'A large, medium or small task needs an issue to leave Planning. Add one, or make the task tiny.',
 } as const
 
 /**
@@ -69,6 +71,7 @@ async function placed(tx: Tx, projectId: string, listId: string | null): Promise
 export async function stageMove(
   tx: Tx,
   move: {
+    taskId: string
     projectId: string
     parentId: string | null
     from: string | null
@@ -99,6 +102,16 @@ export async function stageMove(
       throw new StageRefused(STAGE_WORDS.alreadyEnded)
     if (!move.reason?.trim()) throw new StageRefused(STAGE_WORDS.needsReason(to.stage))
     return to.stage
+  }
+  /* Out of Planning to be built (#183): not while an issue is still To
+     Spec, and not without an issue unless the task is tiny. Canceling,
+     above, and going back to Triage build nothing. */
+  if (from.stage === 'planning' && to.stage && to.stage !== 'triage') {
+    const [n] = await tx<{ issues: number; to_spec: number }[]>`
+      select count(*)::int as issues, count(*) filter (where stage = 'to_spec')::int as to_spec
+      from task_issue where task_id = ${move.taskId}`
+    if ((n?.to_spec ?? 0) > 0) throw new StageRefused(STAGE_WORDS.issueToSpec)
+    if (!n?.issues && move.size !== 'tiny') throw new StageRefused(STAGE_WORDS.needsIssue)
   }
   if (move.reason !== undefined) throw new StageRefused(STAGE_WORDS.reasonWithoutEnd)
   return null

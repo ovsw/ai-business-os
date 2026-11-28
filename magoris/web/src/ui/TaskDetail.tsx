@@ -7,7 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import type { Task as Row } from './tasks/model.jsx'
-import type { PullOnTask } from '@tracker/shared-schema'
+import type { IssueOnTask, PullOnTask } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
@@ -68,7 +68,7 @@ import {
   waitedFor,
 } from './taskDetail/model.js'
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
-import { byStages, CancelTask, EndedReason, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
+import { byStages, CancelTask, EndedReason, IssuesOnTask, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
 import { WORK_MODEL } from '../words/workModel.js'
 import { Round, RoundFace, Fact, Aside } from './taskDetail/aside.jsx'
 import { HistoryPanel } from './taskDetail/history.jsx'
@@ -201,6 +201,7 @@ export function TaskDetail({
   const [steps, setSteps] = useState<Step[]>(() => recall<Read>(`task:${taskId}`)?.steps ?? [])
   const [pulls, setPulls] = useState<PullOnTask[]>(() => recall<Read>(`task:${taskId}`)?.github?.pulls ?? [])
   const [issue, setIssue] = useState(() => recall<Read>(`task:${taskId}`)?.github?.issue ?? null)
+  const [issues, setIssues] = useState<IssueOnTask[]>(() => recall<Read>(`task:${taskId}`)?.issues ?? [])
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
@@ -520,6 +521,7 @@ export function TaskDetail({
     setSteps(r.steps)
     setPulls(r.github?.pulls ?? [])
     setIssue(r.github?.issue ?? null)
+    setIssues(r.issues ?? [])
     setAsked(r.feedback ?? null)
     setComments(r.comments)
     setSpent(r.time ?? [])
@@ -636,6 +638,7 @@ export function TaskDetail({
     setSteps(had?.steps ?? [])
     setPulls(had?.github?.pulls ?? [])
     setIssue(had?.github?.issue ?? null)
+    setIssues(had?.issues ?? [])
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
     setSpent(had?.time ?? [])
@@ -1720,6 +1723,11 @@ export function TaskDetail({
               <p data-testid="task-asked" className="px-1 text-sm text-ink-3" style={{ overflowWrap: 'anywhere' }}>
                 {asked.email ? FEEDBACK.askedBy(asked.email) : FEEDBACK.asked}
               </p>
+            )}
+
+            {/* Its issues, in a project working by stages — `ui/workModel.tsx`. */}
+            {task && byStages(lists) && !(task.ancestors ?? []).length && (
+              <IssuesOnTask taskId={taskId} issues={issues} people={people} canWrite={canWrite} onChanged={() => void load()} />
             )}
 
             {/* What GitHub says about it, above what people say about it. */}

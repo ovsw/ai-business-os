@@ -3,7 +3,7 @@ import { asWorker, type Tx, withActor, withoutActor } from './db.js'
 import { issueAccessToken } from './auth/tokens.js'
 import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
-import { appSlug, asInstallation, GithubRefused, personToken } from './github.js'
+import { appSlug, asInstallation, GithubRefused, handlesIn, personToken } from './github.js'
 import { plainDoc, readMarkdownOrPlain } from './mcp/markdownPool.js'
 import { markdown } from './prompt.js'
 
@@ -958,7 +958,10 @@ export async function githubOut(n = 10): Promise<number> {
       /* Done, with what an import could not bring across said beside it. */
       let said: string | null = null
       if (t) {
-        if (j.kind === 'import') said = await importIssues(t, j.project_id)
+        /* A switched project's issues are records of their own (#183). */
+        if (j.kind === 'import')
+          said = (await worksByStages(t, j.project_id)) ? await importIssuesOfTasks(t, j.project_id) : await importIssues(t, j.project_id)
+        else if (j.kind === 'issue') await issueOut(t, j.project_id, j.object_id)
         else if (j.kind === 'gone') await gone(t, j.object_id)
         else await toIssue(t, j.project_id, j.object_id)
       }
@@ -1866,4 +1869,216 @@ async function importNesting(t: Target, project: string, parents: number[]): Pro
       if (subs.length < 100) break
     }
   }
+}
+
+/* ===================================================================
+ * Magoris: a task's issues, in a project switched to the work model
+ * (ovsw/ai-business-os#183), apart from Tuff's pairing above.
+ *
+ * There an issue is a record of its own (`task_issue`), always a task's:
+ * an issue made under a task here is made on GitHub, and an issue made on
+ * GitHub arrives under the task its words name, or as a request in Triage
+ * when they name none — so no issue is without a task. A task itself is
+ * never sent as an issue (`record` queues nothing for it). From GitHub, an
+ * issue's title and assignee come back, and its closing as done makes it
+ * Built; nothing GitHub says finishes a task. What changes an issue goes
+ * through `PATCH /api/issues/:id`, as the linker with GitHub's token, so
+ * the task's stage is worked out there as for any other change.
+ * =================================================================== */
+
+/** Whether a project works by stages. */
+export async function worksByStages(t: { linked_by: string; workspace_id: string }, project: string): Promise<boolean> {
+  const [p] = await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx<{ work_model: boolean }[]>`select work_model from project where id = ${project}`,
+  )
+  return p?.work_model === true
+}
+
+type IssueHere = {
+  id: string
+  task_id: string
+  link_id: string | null
+  number: number | null
+  title: string
+  stage: string
+  assignee_id: string | null
+  seen: { title?: string; assignees?: string[] }
+  task_number: number
+}
+
+async function issueByNumber(t: Target, project: string, number: number): Promise<IssueHere | null> {
+  const [i] = await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx<IssueHere[]>`
+      select i.id, i.task_id, i.link_id, i.number, i.title, i.stage, i.assignee_id, i.seen, k.number as task_number
+      from task_issue i join task k on k.id = i.task_id
+      where i.project_id = ${project} and i.link_id = ${t.link_id} and i.number = ${number} and k.deleted_at is null`,
+  )
+  return i ?? null
+}
+
+/** A GitHub issue's event, in a switched project. */
+export async function fromIssueOfTask(project: string, p: Record<string, any>): Promise<void> {
+  const t = await target(project)
+  if (!t) return
+  if (p.sender?.type === 'Bot') return // our own, as the installation
+  const issue = p.issue as Issue
+  if (!issue?.number || issue.pull_request) return
+  const here = await issueByNumber(t, project, issue.number)
+  if (p.action === 'deleted' || p.action === 'transferred') {
+    if (here) await withActor(t.linked_by, t.workspace_id, (tx) => tx`delete from task_issue where id = ${here.id}`)
+    return
+  }
+  if (!here) {
+    /* Only an open issue arrives; one paired with a task before the
+       project was switched stays with that task. */
+    if (issue.state !== 'open' || (await pairOf(t, project, issue.number))) return
+    await issueArrives(t, project, issue)
+    return
+  }
+  const logins = (issue.assignees ?? []).map((a) => a.login).sort()
+  const patch: Record<string, unknown> = {}
+  if (issue.title && issue.title.slice(0, 300) !== here.title) patch.title = issue.title.slice(0, 300)
+  /* Closed as done is Built; closed as not planned changes nothing here. A
+     task is never finished from GitHub. */
+  if (issue.state === 'closed' && issue.state_reason !== 'not_planned' && here.stage !== 'built') patch.stage = 'built'
+  /* Its one assignee: the first of GitHub's who is somebody here. Nobody
+     here among them takes nobody off — an agent has no GitHub. */
+  if (JSON.stringify(logins) !== JSON.stringify(here.seen.assignees ?? [])) {
+    const folks = await people(t.workspace_id)
+    const who = (issue.assignees ?? []).flatMap((a) => folks.filter((f) => f.github_id === String(a.id)).map((f) => f.actor_id))[0]
+    if (who && who !== here.assignee_id) patch.assignee_id = who
+  }
+  if (Object.keys(patch).length) await rest(t.linked_by, t.workspace_id, 'PATCH', `/issues/${here.id}`, patch)
+  await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx`
+      update task_issue set seen = ${tx.json({ title: issue.title, assignees: logins } as never)} where id = ${here.id}`,
+  )
+}
+
+/**
+ * An issue made on GitHub, under the task its words name — `RED-12` — or,
+ * naming none (or one that takes no issues now), as a request in Triage,
+ * with the issue under it.
+ */
+async function issueArrives(t: Target, project: string, issue: Issue): Promise<void> {
+  const title = issue.title.slice(0, 300) || `#${issue.number}`
+  const under = async (task: string) =>
+    rest(t.linked_by, t.workspace_id, 'POST', `/tasks/${task}/issues`, {
+      title,
+      number: issue.number,
+      ...(issue.id ? { github_id: issue.id } : {}),
+    })
+  const { named } = handlesIn(`${issue.title}\n${issue.body ?? ''}`, t.project_key)
+  if (named.length) {
+    const [task] = await withActor(
+      t.linked_by,
+      t.workspace_id,
+      (tx) => tx<{ id: string }[]>`
+        select id from task
+        where project_id = ${project} and number = any(${named}::int[]) and parent_id is null and deleted_at is null
+        order by number limit 1`,
+    )
+    if (task && (await under(task.id)).status === 201) return
+  }
+  /* A request, as everything new arrives in a switched project (migration 318b). */
+  const made = await rest<{ id: string }>(t.linked_by, t.workspace_id, 'POST', `/projects/${project}/tasks`, {
+    title,
+    body: await inDoc(t, issue.body, project, undefined, trusted(issue)),
+    assignee_ids: [],
+  })
+  if (made.status !== 201) {
+    console.log(`github: issue #${issue.number} not made a request, ${made.status}`)
+    return
+  }
+  /* The same event twice, or the import beside it, put the issue on a task
+     meanwhile: the request just made would hold nothing, so it goes. */
+  if ((await under(made.body.id)).status !== 201) await rest(t.linked_by, t.workspace_id, 'DELETE', `/tasks/${made.body.id}`)
+}
+
+/** Linking a repository to a switched project: its open issues arrive, each once. */
+async function importIssuesOfTasks(t: Target, project: string): Promise<string | null> {
+  const all: Issue[] = []
+  for (let page = 1; page <= 50; page++) {
+    const issues = await gh<Issue[]>(t, `/repos/${t.repo_name}/issues?state=open&sort=created&direction=asc&per_page=100&page=${page}`)
+    all.push(...issues)
+    if (issues.length < 100) break
+  }
+  const missed: string[] = []
+  for (const issue of all) {
+    if (issue.pull_request) continue
+    try {
+      if ((await issueByNumber(t, project, issue.number)) || (await pairOf(t, project, issue.number))) continue
+      await issueArrives(t, project, issue)
+    } catch (e) {
+      if (e instanceof Later) throw e
+      missed.push(`#${issue.number}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return missed.length ? `not brought across: ${missed.join('; ').slice(0, 2000)}` : null
+}
+
+/**
+ * An issue made or changed here, onto GitHub: made there when it has no
+ * number yet, else its title and its one assignee where they changed since
+ * GitHub last said. Its stage is not sent: Building and Built come from
+ * GitHub, and To Spec and To Build mean nothing there.
+ */
+async function issueOut(t: Target, project: string, issueId: string): Promise<void> {
+  const [i] = await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx<IssueHere[]>`
+      select i.id, i.task_id, i.link_id, i.number, i.title, i.stage, i.assignee_id, i.seen, k.number as task_number
+      from task_issue i join task k on k.id = i.task_id
+      where i.id = ${issueId} and i.project_id = ${project} and k.deleted_at is null`,
+  )
+  if (!i) return
+  const folks = await people(t.workspace_id)
+  const login = folks.find((f) => f.actor_id === i.assignee_id)?.login ?? null
+  if (i.number === null) {
+    const path = `/repos/${t.repo_name}/issues`
+    const body = { title: i.title, body: `Part of ${t.project_key}-${i.task_number}.` }
+    const made = await gh<Issue>(t, path, { method: 'POST', body: { ...body, ...(login ? { assignees: [login] } : {}) } }).catch((e) => {
+      /* GitHub refuses an assignee who cannot be one there; the issue still goes. */
+      if (e instanceof GithubRefused && e.status === 422 && login) return gh<Issue>(t, path, { method: 'POST', body })
+      throw e
+    })
+    await withActor(
+      t.linked_by,
+      t.workspace_id,
+      (tx) => tx`
+        update task_issue set link_id = ${t.link_id}, number = ${made.number}, github_id = ${made.id ?? null},
+          seen = ${tx.json({ title: made.title, assignees: (made.assignees ?? []).map((a) => a.login).sort() } as never)}
+        where id = ${issueId} and number is null`,
+    )
+    return
+  }
+  /* Made under a link that has gone: its number names nothing here now. */
+  if (i.link_id !== t.link_id) return
+  const send: Record<string, unknown> = {}
+  if (i.title !== i.seen.title) send.title = i.title
+  if (login && JSON.stringify(i.seen.assignees ?? []) !== JSON.stringify([login])) send.assignees = [login]
+  if (!Object.keys(send).length) return
+  const path = `/repos/${t.repo_name}/issues/${i.number}`
+  const after = await gh<Issue>(t, path, { method: 'PATCH', body: send }).catch((e) => {
+    if (e instanceof GithubRefused && e.status === 422 && send.assignees) {
+      const { assignees: _drop, ...rest } = send
+      return Object.keys(rest).length ? gh<Issue>(t, path, { method: 'PATCH', body: rest }) : null
+    }
+    throw e
+  })
+  if (!after) return
+  await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx`
+      update task_issue set seen = ${tx.json({ title: after.title, assignees: (after.assignees ?? []).map((a) => a.login).sort() } as never)}
+      where id = ${issueId}`,
+  )
 }

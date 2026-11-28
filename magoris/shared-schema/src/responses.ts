@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { RichText, Uuid } from './primitives.js'
 import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
-import { Project, Task, TaskSize, TaskStage, Message, Comment, Post } from './entities.js'
+import { IssueStage, Project, Task, TaskSize, TaskStage, Message, Comment, Post } from './entities.js'
 import { Repeat } from './repeat.js'
 
 /**
@@ -976,6 +976,26 @@ export const TaskRead = z.object({
       issue: z.object({ number: z.number().int(), repo_name: z.string(), url: z.string() }).nullable().optional(),
     })
     .optional(),
+  /** Its issues, oldest first, in a project switched to the work model; empty elsewhere. */
+  issues: z.array(z.lazy(() => IssueOnTask)).optional(),
+})
+
+/**
+ * An issue of a task, in a project switched to the work model: one piece of
+ * how the task gets built, with its GitHub issue once GitHub has made it.
+ */
+export const IssueOnTask = z.object({
+  id: Uuid,
+  task_id: Uuid,
+  title: z.string(),
+  stage: IssueStage,
+  /** Its one assignee, a person or an agent. */
+  assignee_id: Uuid.nullable(),
+  /** Its number on GitHub, once GitHub has made it. */
+  number: z.number().int().nullable(),
+  /** Where it is on GitHub, once it is there. */
+  url: z.string().nullable(),
+  created_at: z.string(),
 })
 
 /** A pull request that names a task, as GitHub last said it stands. */
@@ -998,6 +1018,7 @@ export const PullOnTask = z.object({
   repo_name: z.string(),
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
+export type IssueOnTask = z.infer<typeof IssueOnTask>
 
 /**
  * A note in the inbox — `GET /api/inbox`, `docs/specs/inbox.md`. Said with
