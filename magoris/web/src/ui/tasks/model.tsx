@@ -48,6 +48,8 @@ export type Task = {
   repeat?: Repeat | null
   /** How big it is, in a project switched to the work model. */
   size?: string | null
+  /** Waiting on the client, in a project switched to the work model: worked out by the server (#184). */
+  waits_on_client?: boolean
 }
 
 /** The copy for showing, signed for this reader, and its size or nothing. */
