@@ -47,12 +47,22 @@ export const WORK_MODEL = say({
   acceptAs: [(size: string) => `Accept as ${size}`, (size: string) => `Accepter comme ${size}`],
   reject: ['Reject', 'Rejeter'],
   rejectWhy: ['Why it’s rejected', 'Pourquoi elle est rejetée'],
+  rejectExample: ['e.g. Not part of this contract', 'ex. Hors du périmètre du contrat'],
+  rejectTip: [
+    'Shown on the task under its title, so whoever opens it knows why.',
+    'Affiché sur la tâche sous son titre, pour que quiconque l’ouvre sache pourquoi.',
+  ],
   split: ['Split', 'Découper'],
   splitHint: [
     'This request becomes one task in Planning, with the tasks below beside it.',
     'Cette demande devient une tâche en planification, avec les tâches ci-dessous à côté.',
   ],
   splitTitle: ['Title of a task', 'Titre d’une tâche'],
+  splitExample: ['e.g. Contact form', 'ex. Formulaire de contact'],
+  splitTip: [
+    'Each title becomes a task of its own in Planning, with the size beside it.',
+    'Chaque titre devient une tâche à part en planification, avec la taille à côté.',
+  ],
   splitAdd: ['Add a task', 'Ajouter une tâche'],
   splitGo: ['Split into tasks', 'Découper en tâches'],
   pickSize: ['Pick a size first.', 'Choisissez d’abord une taille.'],
@@ -60,6 +70,11 @@ export const WORK_MODEL = say({
   /* A task after Triage. */
   cancel: ['Cancel task', 'Annuler la tâche'],
   cancelWhy: ['Why it’s canceled', 'Pourquoi elle est annulée'],
+  cancelExample: ['e.g. The client no longer wants it', 'ex. Le client n’en veut plus'],
+  cancelTip: [
+    'Shown on the task under its title, so whoever opens it knows why.',
+    'Affiché sur la tâche sous son titre, pour que quiconque l’ouvre sache pourquoi.',
+  ],
   cancelGo: ['Cancel it', 'L’annuler'],
   rejectedBecause: [(why: string) => `Rejected: ${why}`, (why: string) => `Rejetée : ${why}`],
   canceledBecause: [(why: string) => `Canceled: ${why}`, (why: string) => `Annulée : ${why}`],
@@ -68,6 +83,11 @@ export const WORK_MODEL = say({
   /* A task's issues (#183). */
   issues: ['Issues', 'Tickets'],
   issueTitle: ['Title of an issue', 'Titre d’un ticket'],
+  issueExample: ['e.g. Send the contact form by email', 'ex. Envoyer le formulaire de contact par e-mail'],
+  issueTip: [
+    'One piece of the build. It is made on GitHub too when the project is linked to a repository.',
+    'Un morceau du développement. Il est aussi créé sur GitHub quand le projet est lié à un dépôt.',
+  ],
   issueAdd: ['Add issue', 'Ajouter un ticket'],
   issueGivenTo: ['Assignee of the issue', 'Personne assignée au ticket'],
   issueStage: ['Stage of the issue', 'Étape du ticket'],

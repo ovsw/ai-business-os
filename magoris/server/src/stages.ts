@@ -36,6 +36,8 @@ export const STAGE_WORDS = {
   oneAssignee: 'A task in this project has one assignee: whoever owns its next step.',
   issueToSpec: 'An issue of this task is still To Spec. Move it to To Build before the task leaves Planning.',
   needsIssue: 'A large, medium or small task needs an issue to leave Planning. Add one, or make the task tiny.',
+  blockedByNotUsed:
+    'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.',
 } as const
 
 /**

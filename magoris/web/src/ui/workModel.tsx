@@ -4,6 +4,7 @@ import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/wo
 import { api } from '../data/api.js'
 import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
+import { Labelled } from './blockers.jsx'
 
 /*
  * The work model on a task's screen (ovsw/ai-business-os#181), Magoris's
@@ -65,32 +66,50 @@ export function SizePick({
 }
 
 /** A reason asked for in one field, confirmed by a press. */
-function Reason({ label, go, testId, onSay }: { label: string; go: string; testId: string; onSay: (why: string) => void }) {
+function Reason({
+  label,
+  example,
+  tip,
+  go,
+  testId,
+  onSay,
+}: {
+  label: string
+  example: string
+  tip: string
+  go: string
+  testId: string
+  onSay: (why: string) => void
+}) {
   const [text, setText] = useState('')
   return (
     <form
-      className="flex items-center gap-2"
+      className="flex items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
         if (text.trim()) onSay(text.trim())
       }}
     >
-      <label
-        className="flex h-9 min-w-px flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
-        style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
-      >
-        <input
-          {...notALogin}
-          autoFocus
-          data-testid={`${testId}-text`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          aria-label={label}
-          placeholder={label}
-          maxLength={2000}
-          className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
-        />
-      </label>
+      <span className="flex min-w-px flex-1 flex-col">
+        <Labelled label={label} tip={tip}>
+          <span
+            className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
+            style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+          >
+            <input
+              {...notALogin}
+              autoFocus
+              data-testid={`${testId}-text`}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              aria-label={label}
+              placeholder={example}
+              maxLength={2000}
+              className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+            />
+          </span>
+        </Labelled>
+      </span>
       <Button type="submit" data-testid={`${testId}-confirm`} disabled={!text.trim()}>
         {go}
       </Button>
@@ -185,6 +204,8 @@ export function WorkTriage({
       {asking === 'reject' && rejected && (
         <Reason
           label={W.rejectWhy}
+          example={W.rejectExample}
+          tip={W.rejectTip}
           go={W.reject}
           testId="work-reject"
           onSay={(why) => void onMove({ list_id: rejected.id, reason: why })}
@@ -200,22 +221,26 @@ export function WorkTriage({
         >
           <span className="text-sm text-ink-2">{W.splitHint}</span>
           {parts.map((p, i) => (
-            <div key={i} data-split-row className="flex flex-wrap items-center gap-2">
-              <label
-                className="flex h-9 min-w-[12rem] flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
-                style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
-              >
-                <input
-                  {...notALogin}
-                  autoFocus={i === parts.length - 1}
-                  value={p.title}
-                  maxLength={300}
-                  aria-label={W.splitTitle}
-                  placeholder={W.splitTitle}
-                  onChange={(e) => setParts(parts.map((q, j) => (j === i ? { ...q, title: e.target.value } : q)))}
-                  className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
-                />
-              </label>
+            <div key={i} data-split-row className="flex flex-wrap items-end gap-2">
+              <span className="flex min-w-[12rem] flex-1 flex-col">
+                <Labelled label={W.splitTitle} tip={W.splitTip}>
+                  <span
+                    className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                    style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+                  >
+                    <input
+                      {...notALogin}
+                      autoFocus={i === parts.length - 1}
+                      value={p.title}
+                      maxLength={300}
+                      aria-label={W.splitTitle}
+                      placeholder={W.splitExample}
+                      onChange={(e) => setParts(parts.map((q, j) => (j === i ? { ...q, title: e.target.value } : q)))}
+                      className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                    />
+                  </span>
+                </Labelled>
+              </span>
               <SizePick value={p.size} onPick={(s) => setParts(parts.map((q, j) => (j === i ? { ...q, size: s } : q)))} />
             </div>
           ))}
@@ -253,6 +278,8 @@ export function CancelTask({ lists, stage, onMove }: { lists: Placed[]; stage: s
       ) : (
         <Reason
           label={W.cancelWhy}
+          example={W.cancelExample}
+          tip={W.cancelTip}
           go={W.cancelGo}
           testId="work-cancel"
           onSay={(why) => void onMove({ list_id: canceled.id, reason: why })}
@@ -386,7 +413,7 @@ export function IssuesOnTask({
           <>
             {issues.length > 0 && <Hairline inset={16} />}
             <form
-              className="flex items-center gap-2 px-4 py-2"
+              className="flex items-end gap-2 px-4 py-2"
               onSubmit={(e) => {
                 e.preventDefault()
                 const t = title.trim()
@@ -396,16 +423,20 @@ export function IssuesOnTask({
                 )
               }}
             >
-              <input
-                {...notALogin}
-                data-testid="issue-title"
-                value={title}
-                maxLength={300}
-                aria-label={W.issueTitle}
-                placeholder={W.issueTitle}
-                onChange={(e) => setTitle(e.target.value)}
-                className="h-9 min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
-              />
+              <span className="flex min-w-px flex-1 flex-col">
+                <Labelled label={W.issueTitle} tip={W.issueTip}>
+                  <input
+                    {...notALogin}
+                    data-testid="issue-title"
+                    value={title}
+                    maxLength={300}
+                    aria-label={W.issueTitle}
+                    placeholder={W.issueExample}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="h-9 min-w-px bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                  />
+                </Labelled>
+              </span>
               <Button type="submit" data-testid="issue-add" disabled={busy || !title.trim()}>
                 <Icon name="plus" size={14} />
                 {W.issueAdd}

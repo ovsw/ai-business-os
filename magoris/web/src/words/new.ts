@@ -11,6 +11,8 @@ export const NEW = say({
   /* The head of the window when the task is made to block another. */
   newBlockerFor: [(handle: string) => `New blocker for ${handle}`, (handle: string) => `Nouvelle tâche bloquante pour ${handle}`],
   noList: ['No list', 'Sans liste'],
+  /* Its status in a project working by stages, which is not picked. */
+  arrivesInTriage: ['Every new task arrives here', 'Chaque nouvelle tâche arrive ici'],
   noOne: ['No one', 'Personne'],
   labels: [(n: number) => (n === 1 ? `${n} label` : `${n} labels`), (n: number) => (one(n) ? `${n} étiquette` : `${n} étiquettes`)],
   dueOfNewTask: ['Due date of the new task', 'Échéance de la nouvelle tâche'],

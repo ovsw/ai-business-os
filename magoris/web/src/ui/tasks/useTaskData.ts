@@ -9,6 +9,7 @@ import { numbered } from '../../data/route.js'
 import { type Task, type List, inOrder, takenBy } from './model.jsx'
 import { readPanel, PANEL_KEY, readShows, type Shows, showsKey, readFolds, readShut, OPEN_KEY, SHUT_KEY } from './view.jsx'
 import { type TasksProps } from '../Tasks.jsx'
+import { refusalSaid, type Refusal } from '../RefusedToast.jsx'
 
 /**
  * What the screen reads and how it is being looked at: the tasks, people,
@@ -236,6 +237,8 @@ export function useTaskData({
    */
 
   const [justDone, setJustDone] = useState<Set<string>>(new Set())
+  /* Why the server refused the last move or change made here, while it is said. */
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
   const open = openId
   const setOpen = (id: string | null) => onNavigate({ objectId: id })
   /*
@@ -700,7 +703,10 @@ export function useTaskData({
       try {
         await write(id, change, () => api<Changed>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }))
         return true
-      } catch {
+      } catch (e) {
+        /* Why, when the server said: a move the stages forbid names what stops it. */
+        const said = refusalSaid(e)
+        if (said) setRefusal({ said, at: Date.now() })
         /* A board's move places its cards itself before it asks, and says
            nothing here to put back: read again, the one case left. */
         if (Object.keys(change).length === 0) await load()
@@ -919,6 +925,8 @@ export function useTaskData({
     fitsBlockers,
     byColumn,
     EDGE,
+    refusal,
+    setRefusal,
   } as const
 }
 export type TaskData = ReturnType<typeof useTaskData>

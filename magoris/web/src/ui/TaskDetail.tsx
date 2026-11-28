@@ -77,6 +77,8 @@ import { HistoryPanel } from './taskDetail/history.jsx'
 import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
+import { RefusedToast, refusalSaid, type Refusal } from './RefusedToast.jsx'
+import { useUndoOffer } from '../data/undo.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -210,6 +212,11 @@ export function TaskDetail({
     () => recall<Read>(`task:${taskId}`)?.internal_blockers ?? [],
   )
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
+  /* Why the server refused the last change made here, while it is said —
+     and on which task, so it is not said on the next one opened. */
+  const [refusal, setRefusal] = useState<(Refusal & { of: string }) | null>(null)
+  /* A delete's Undo at the foot, which the refusal sits above. */
+  const offered = useUndoOffer()
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
   const tabSays = task ? `${projectKey}-${task.number} ${task.title}`.trim() : null
@@ -779,7 +786,10 @@ export function TaskDetail({
           body: JSON.stringify(sent),
         }),
       )
-    } catch {
+    } catch (e) {
+      /* And why, when the server said: a move the stages forbid names what stops it. */
+      const said = refusalSaid(e)
+      if (said) setRefusal({ said, at: Date.now(), of: taskId })
       /*
        * Refused: put back what this change moved, here as the list behind
        * has already done, unless something newer has moved it since. Not
@@ -1627,7 +1637,9 @@ export function TaskDetail({
                 )}
                 {/* Nothing under the description yet: the two things to add
                     there sit side by side, one row, not one above the other. */}
-                {canWrite && steps.length === 0 && (!adding || ((task.blocked_by ?? []).length === 0 && !blocking)) && (
+                {/* Not "Add a blocker" where the project works by stages:
+                    what holds a task there is an external blocker (#179). */}
+                {canWrite && steps.length === 0 && (!adding || (!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking)) && (
                   <div className="flex flex-wrap gap-2">
                     {!adding && (
                       <button
@@ -1640,7 +1652,7 @@ export function TaskDetail({
                         {MORE.addSubTask}
                       </button>
                     )}
-                    {(task.blocked_by ?? []).length === 0 && !blocking && (
+                    {!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking && (
                       <button
                         type="button"
                         data-testid="add-blocker"
@@ -1690,6 +1702,9 @@ export function TaskDetail({
                 blockedBy={task.blocked_by ?? []}
                 blocks={task.blocks ?? []}
                 canWrite={canWrite}
+                /* Where the project works by stages, a link made before the
+                   switch is shown and can be taken away; none is added. */
+                noNew={byStages(lists)}
                 self={{ projectId, handle: `${projectKey}-${task.number}` }}
                 {...(canWrite && steps.length === 0 && (task.ancestors?.length ?? 0) === 0
                   ? { adding: blocking, onAdding: setBlocking, bare: true }
@@ -1741,7 +1756,7 @@ export function TaskDetail({
             {/* Its issues, in a project working by stages — `ui/workModel.tsx`. */}
             {task && byStages(lists) && !(task.ancestors ?? []).length && (
               <IssuesOnTask
-                key={taskId}
+                key={`issues-${taskId}`}
                 taskId={taskId}
                 issues={issues}
                 people={people}
@@ -1756,6 +1771,7 @@ export function TaskDetail({
               <BlockersOnTask
                 key={`blockers-${taskId}`}
                 taskId={taskId}
+                projectId={projectId}
                 blockers={blockers}
                 issues={issues}
                 waits={waits}
@@ -1771,7 +1787,7 @@ export function TaskDetail({
             they are on — `ui/internalBlockers.tsx`. */}
             {internalBlockers.length > 0 && (
               <InternalBlockersOnTask
-                key={taskId}
+                key={`internal-blockers-${taskId}`}
                 blockers={internalBlockers}
                 canWrite={canWrite}
                 onChanged={() => {
@@ -1803,6 +1819,7 @@ export function TaskDetail({
           )}
         </div>
       </div>
+      <RefusedToast refusal={refusal?.of === taskId ? refusal : null} onGone={() => setRefusal(null)} lift={Boolean(offered)} />
       {copying && (
         <CopyTaskDialog
           taskId={taskId}
