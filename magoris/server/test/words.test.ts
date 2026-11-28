@@ -79,7 +79,16 @@ function bodyOf(text: string, name: string): string | null {
  * middleware that answers in French, a report to the operators, and a push
  * service's envelope.
  */
-const NOT_WORDS = new Set(['string', '(e as Error).message', 'frenchError(message)', 'message.slice(0, 8000)', ''])
+const NOT_WORDS = new Set([
+  'string',
+  '(e as Error).message',
+  'frenchError(message)',
+  'message.slice(0, 8000)',
+  '',
+  /* A refusal from one of the `*_WORDS` objects, which are read whole below. */
+  'result.refused',
+  'done',
+])
 
 /** Everything `{ error: { message } }` can carry, as the code writes it. */
 function messages(): { where: string; message: string }[] {
@@ -93,10 +102,18 @@ function messages(): { where: string; message: string }[] {
   }
   const out: { where: string; message: string }[] = []
   for (const { file, text } of all) {
+    // A file's refusals kept together, `const STAGE_WORDS = { … }`: every
+    // sentence in it is a message.
+    for (const w of text.matchAll(/const [A-Z][A-Z0-9_]*_WORDS = \{\n([\s\S]*?)\n\}/g)) {
+      for (const message of literals(w[1]!)) {
+        if (/^[A-Z].* /.test(message)) out.push({ where: `${file}: ${w[0].slice(0, 30)}`, message })
+      }
+    }
     for (const m of text.matchAll(/\bmessage:\s*/g)) {
       const expr = expressionAt(text, m.index + m[0].length)
       const where = `${file}: message: ${expr.slice(0, 60)}`
       if (NOT_WORDS.has(expr) || expr.startsWith('{')) continue
+      if (/^[A-Z][A-Z0-9_]*_WORDS\.\w+$/.test(expr)) continue
       // Literals, and a choice between literals; a call's own arguments are not.
       const bare = expr.replace(/\.\w+\([^()]*\)/g, '')
       if (/^['`]/.test(bare) || /\?\s*['`]/.test(bare)) {
