@@ -258,6 +258,9 @@ data class Contract (
     @SerialName("InviteRow")
     val inviteRow: InviteRow? = null,
 
+    @SerialName("IssueOnTask")
+    val issueOnTask: IssueOnTask? = null,
+
     @SerialName("LabelInProject")
     val labelInProject: LabelInProject? = null,
 
@@ -2441,6 +2444,33 @@ data class InvitePreview (
 )
 
 @Serializable
+data class IssueOnTask (
+    @SerialName("assignee_id")
+    val assigneeID: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val id: String,
+    val number: Long? = null,
+    val stage: IssueOnTaskStage,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    val title: String,
+    val url: String? = null
+)
+
+@Serializable
+enum class IssueOnTaskStage(val value: String) {
+    @SerialName("building") Building("building"),
+    @SerialName("built") Built("built"),
+    @SerialName("to_build") ToBuild("to_build"),
+    @SerialName("to_spec") ToSpec("to_spec");
+}
+
+@Serializable
 data class LabelInProject (
     val color: String? = null,
     val id: String,
@@ -2542,12 +2572,12 @@ data class ListInProject (
     @SerialName("sort_key")
     val sortKey: String? = null,
 
-    val stage: Stage? = null,
+    val stage: ListInProjectStage? = null,
     val tasks: Count? = null
 )
 
 @Serializable
-enum class Stage(val value: String) {
+enum class ListInProjectStage(val value: String) {
     @SerialName("canceled") Canceled("canceled"),
     @SerialName("client_review") ClientReview("client_review"),
     @SerialName("done") Done("done"),
@@ -4643,7 +4673,7 @@ data class TaskList (
     @SerialName("sort_key")
     val sortKey: String,
 
-    val stage: Stage? = null,
+    val stage: ListInProjectStage? = null,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -4704,6 +4734,7 @@ data class TaskRead (
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
     val github: Github? = null,
+    val issues: List<IssueOnTask>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,
     val steps: List<Step>? = null,

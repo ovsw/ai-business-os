@@ -132,7 +132,8 @@ test('Triage, Planning and Internal Review give the task to the project’s owne
   // Into Planning: the owner's again, after somebody else was given it.
   await call('PATCH', `/tasks/${byMember}`, me.token, { assignee_ids: [pm.agent_id] })
   assert.deepEqual(await whoOn(me.token, byMember), [pm.agent_id])
-  assert.equal((await call('PATCH', `/tasks/${byMember}`, me.token, { list_id: at.planning, size: 'medium' })).status, 200)
+  // Tiny, so it leaves Planning below without an issue (#183).
+  assert.equal((await call('PATCH', `/tasks/${byMember}`, me.token, { list_id: at.planning, size: 'tiny' })).status, 200)
   assert.deepEqual(await whoOn(me.token, byMember), [me.ctx.actorId])
 
   // Planned and Work Started are whoever does the work: the move keeps them.

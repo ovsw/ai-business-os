@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { RichBody } from './body.js'
 import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
 import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
+import { issuesOf, taskStageFromIssues } from '../issues.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -1010,7 +1011,7 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working] = await Promise.all([
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, issues] = await Promise.all([
       tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
@@ -1137,6 +1138,8 @@ tasks.get('/tasks/:id', async (c) => {
       select at from task_reminder where task_id = ${id} and actor_id = ${ctx.actorId}`,
       /* The agents saying they are at it now. */
       liveStatuses(tx, { task: id }),
+      /* Its issues, in a project switched to the work model (#183). */
+      issuesOf(tx, { task: id }),
     ])
     const [whole] = found
     if (!whole) return null
@@ -1177,6 +1180,7 @@ tasks.get('/tasks/:id', async (c) => {
         pulls,
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
+      issues,
     }
   })
   if (!row) return c.json(missing, 404)
@@ -1511,6 +1515,7 @@ tasks.patch('/tasks/:id', async (c) => {
          refusal throws, so a subtask taken out from under its task above is
          put back with it. Which reason the move writes, if any. */
       const ending = await stageMove(tx, {
+        taskId: id,
         projectId: row.project_id,
         parentId: row.parent_id,
         from: row.list_id,
@@ -1917,6 +1922,12 @@ tasks.patch('/tasks/:id', async (c) => {
           objectId: id,
           meta,
         })
+      }
+      /* Moved into Planned with an issue already being built: on to Work
+         Started, as a change to that issue would have moved it (#183). */
+      if (moving && row.parent_id === null && d.list_id) {
+        const [into] = await tx<{ stage: string | null }[]>`select stage from task_list where id = ${d.list_id}`
+        if (into?.stage === 'planned') await taskStageFromIssues(tx, ctx, id)
       }
       /*
        * The key it was given, so the caller can stop guessing.

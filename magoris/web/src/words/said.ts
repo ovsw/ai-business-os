@@ -132,6 +132,10 @@ export const VERBS = say({
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet'],
   /* An earlier version put back. */
   restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de'],
+  /* A task's issues, in a project working by stages (#183). */
+  addedIssue: ['added an issue to', 'a ajouté un ticket à'],
+  changedIssue: ['changed an issue of', 'a modifié un ticket de'],
+  removedIssue: ['removed an issue from', 'a retiré un ticket de'],
 })
 
 /**
@@ -166,6 +170,9 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   scheduled: [both('scheduled it'), ['l’a planifié', 'l’a planifiée']],
   reordered: [both('reordered it'), ['l’a réordonné', 'l’a réordonnée']],
   labelled: [both('labelled it'), ['l’a étiqueté', 'l’a étiquetée']],
+  addedIssue: [both('added an issue'), both('a ajouté un ticket')],
+  changedIssue: [both('changed an issue'), both('a modifié un ticket')],
+  removedIssue: [both('removed an issue'), both('a retiré un ticket')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'file.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'post.create': [both('announced it'), ['l’a publié', 'l’a publiée']],
@@ -204,6 +211,8 @@ const ROLE_FR: Record<string, string> = {
 /** The rest of the sentence: what was changed, and to what. */
 export const DETAIL = say({
   movedTo: [(to: string) => `to ${to}`, (to: string) => `vers ${to}`],
+  /* An issue of a task, by its title, and the stage it went to (#183). */
+  issueNamed: [(title: string) => `“${title}”`, (title: string) => `« ${title} »`],
   /* A copy names the other task by its handle, or the other project as
      "another project" to whoever is not on it. */
   copiedFrom: [(from: string) => `from ${from}`, (from: string) => `depuis ${from}`],

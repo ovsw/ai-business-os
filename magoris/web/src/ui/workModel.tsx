@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { WORK_MODEL as W, SIZES, SIZE_SAID } from '../words/workModel.js'
+import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
+import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
-import { type Placed, Button, notALogin } from './kit.jsx'
+import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 
 /*
@@ -270,5 +271,151 @@ export function EndedReason({ stage, rejected, canceled }: { stage: string | nul
     <p data-testid="work-ended" className="mt-3 rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
       {said}
     </p>
+  )
+}
+
+/** The stages an issue is set to here; Building and Built are GitHub's. */
+const SET_HERE = ['to_spec', 'to_build'] as const
+
+/** An issue's stage, coloured as GitHub colours a pull request at that point. */
+const STAGE_TONE: Record<string, string> = {
+  to_spec: 'var(--ink-3)',
+  to_build: 'var(--ink-2)',
+  building: 'var(--gh-open)',
+  built: 'var(--gh-merged)',
+}
+
+/**
+ * A task's issues, in a project working by stages (#183): each with its
+ * stage, its number on GitHub and its one assignee, and a field to add one.
+ * A task with one issue is one row here, and one card on the board. To Spec
+ * and To Build are picked here; Building and Built come from GitHub and are
+ * only shown.
+ */
+export function IssuesOnTask({
+  taskId,
+  issues,
+  people,
+  canWrite,
+  onChanged,
+}: {
+  taskId: string
+  issues: IssueOnTask[]
+  people: PersonInWorkspace[]
+  canWrite: boolean
+  /** After a change, for the screen to read the task again. */
+  onChanged: () => void
+}) {
+  const [title, setTitle] = useState('')
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function send(path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>) {
+    setTrouble(null)
+    setBusy(true)
+    try {
+      await api(path, { method, body: JSON.stringify(body) })
+      onChanged()
+      return true
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notSaved)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section data-testid="task-issues" className="flex flex-col gap-2">
+      <SectionHead>{W.issues}</SectionHead>
+      <Panel>
+        {issues.map((i, n) => (
+          <div key={i.id} className="contents">
+            {n > 0 && <Hairline inset={16} />}
+            <div data-issue-row={i.id} data-stage={i.stage} className="flex min-h-[48px] flex-wrap items-center gap-3 px-4 py-2">
+              {canWrite && (SET_HERE as readonly string[]).includes(i.stage) ? (
+                <select
+                  aria-label={W.issueStage}
+                  data-testid="issue-stage"
+                  value={i.stage}
+                  disabled={busy}
+                  onChange={(e) => void send(`/issues/${i.id}`, 'PATCH', { stage: e.target.value })}
+                  className="h-7 shrink-0 rounded-full px-2 text-sm font-medium bg-track text-ink"
+                >
+                  {SET_HERE.map((s) => (
+                    <option key={s} value={s}>
+                      {ISSUE_STAGE_SAID[s]}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span
+                  data-testid="issue-stage"
+                  className="shrink-0 rounded-full px-2 py-0.5 text-sm font-medium bg-track"
+                  style={{ color: STAGE_TONE[i.stage] }}
+                >
+                  {ISSUE_STAGE_SAID[i.stage] ?? i.stage}
+                </span>
+              )}
+              <span className="min-w-px flex-1 truncate text-base text-ink">{i.title}</span>
+              {i.url && i.number !== null && (
+                <a
+                  href={i.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={W.issueOnGithub(i.number)}
+                  className="flex shrink-0 items-center gap-1 text-sm tabular-nums text-ink-3 mouse:hover:text-ink"
+                >
+                  <Icon name="github" size={14} />#{i.number}
+                </a>
+              )}
+              <WhoPick
+                people={people}
+                value={i.assignee_id ? [i.assignee_id] : []}
+                said={i.title}
+                single
+                size={20}
+                label={W.issueGivenTo}
+                disabled={!canWrite || busy}
+                onPick={(to) => void send(`/issues/${i.id}`, 'PATCH', { assignee_id: to[0] ?? null })}
+              />
+            </div>
+          </div>
+        ))}
+        {canWrite && (
+          <>
+            {issues.length > 0 && <Hairline inset={16} />}
+            <form
+              className="flex items-center gap-2 px-4 py-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const t = title.trim()
+                if (!t) return
+                void send(`/tasks/${taskId}/issues`, 'POST', { title: t }).then(
+                  (ok) => ok && setTitle((now) => (now.trim() === t ? '' : now)),
+                )
+              }}
+            >
+              <input
+                {...notALogin}
+                data-testid="issue-title"
+                value={title}
+                maxLength={300}
+                aria-label={W.issueTitle}
+                placeholder={W.issueTitle}
+                onChange={(e) => setTitle(e.target.value)}
+                className="h-9 min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+              />
+              <Button type="submit" data-testid="issue-add" disabled={busy || !title.trim()}>
+                <Icon name="plus" size={14} />
+                {W.issueAdd}
+              </Button>
+            </form>
+          </>
+        )}
+      </Panel>
+      {issues.length === 0 && <span className="px-1 text-sm text-ink-3">{W.issuesHint}</span>}
+      {trouble && <span className="px-1 text-sm text-danger">{trouble}</span>}
+    </section>
   )
 }

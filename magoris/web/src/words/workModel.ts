@@ -64,7 +64,32 @@ export const WORK_MODEL = say({
   rejectedBecause: [(why: string) => `Rejected: ${why}`, (why: string) => `Rejetée : ${why}`],
   canceledBecause: [(why: string) => `Canceled: ${why}`, (why: string) => `Annulée : ${why}`],
   notMoved: ['Couldn’t move the task. Try again.', 'Impossible de déplacer la tâche. Réessayez.'],
+
+  /* A task's issues (#183). */
+  issues: ['Issues', 'Tickets'],
+  issueTitle: ['Title of an issue', 'Titre d’un ticket'],
+  issueAdd: ['Add issue', 'Ajouter un ticket'],
+  issueGivenTo: ['Assignee of the issue', 'Personne assignée au ticket'],
+  issueStage: ['Stage of the issue', 'Étape du ticket'],
+  issueOnGithub: [(n: number) => `Issue #${n} on GitHub`, (n: number) => `Ticket nº ${n} sur GitHub`],
+  issuesHint: [
+    'Each piece of the build is an issue on GitHub. A branch or pull request that names one starts it; merged into the task’s branch, it is built.',
+    'Chaque morceau du développement est un ticket sur GitHub. Une branche ou une pull request qui le nomme le démarre ; fusionné dans la branche de la tâche, il est construit.',
+  ],
+  notSaved: ['Couldn’t save the issue. Try again.', 'Impossible d’enregistrer le ticket. Réessayez.'],
+  to_spec: ['To Spec', 'À spécifier'],
+  to_build: ['To Build', 'À construire'],
+  building: ['Building', 'En construction'],
+  built: ['Built', 'Construit'],
 })
+
+/** An issue's stage as a person reads it. */
+export const ISSUE_STAGE_SAID: Record<string, string> = {
+  to_spec: WORK_MODEL.to_spec,
+  to_build: WORK_MODEL.to_build,
+  building: WORK_MODEL.building,
+  built: WORK_MODEL.built,
+}
 
 /** A size as a person reads it. */
 export const SIZE_SAID: Record<string, string> = {

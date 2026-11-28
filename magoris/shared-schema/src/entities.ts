@@ -183,6 +183,15 @@ export const TaskStage = z.enum([
 ])
 export type TaskStage = z.infer<typeof TaskStage>
 
+/**
+ * Where an issue stands: one piece of how a task of a switched project gets
+ * built. To Spec and To Build are set in Magoris; Building when a branch or
+ * pull request names it on GitHub; Built when that pull request is merged
+ * into the task's branch.
+ */
+export const IssueStage = z.enum(['to_spec', 'to_build', 'building', 'built'])
+export type IssueStage = z.infer<typeof IssueStage>
+
 export const Task = z.object({
   ...objectColumns,
   /**
