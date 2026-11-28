@@ -20,6 +20,7 @@ import { useUndoOffer } from '../data/undo.js'
 import { useBoardLayout } from './tasks/useBoardLayout.js'
 import { useBoardMoves } from './tasks/useBoardMoves.js'
 import { useTaskData } from './tasks/useTaskData.js'
+import { RefusedToast } from './RefusedToast.jsx'
 export { given } from './tasks/model.jsx'
 export type { Task } from './tasks/model.jsx'
 export { readShut, readPanel, readFolds, readShows } from './tasks/view.jsx'
@@ -141,6 +142,8 @@ export function Tasks({
     write,
     lay,
     takeOff,
+    refusal,
+    setRefusal,
   } = useTaskData({
     projectId,
     revision,
@@ -369,6 +372,8 @@ export function Tasks({
           </Glass>
         </div>
       )}
+      {/* Why a move was refused, where the board's toast is said. */}
+      <RefusedToast refusal={refusal} onGone={() => setRefusal(null)} lift={Boolean(undo || elsewhere)} />
       {/*
         Both create buttons sit on the project's own bar, beside the tabs,
         rather than on a second bar of their own — two bars of chrome above a

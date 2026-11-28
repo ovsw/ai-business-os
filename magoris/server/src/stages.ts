@@ -44,6 +44,8 @@ export const STAGE_WORDS = {
   toDone: 'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.',
   toClientReview: 'A task goes to Client Review when its owner approves it in Internal Review.',
   needsClientReview: 'A task needs a client review blocker to go to Client Review. Add one first.',
+  blockedByNotUsed:
+    'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.',
 } as const
 
 /**

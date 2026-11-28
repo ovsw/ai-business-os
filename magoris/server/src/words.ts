@@ -525,6 +525,8 @@ export const ERRORS_FR: Record<string, string> = {
   'Say what is missing.': 'Dites ce qui manque.',
   'Say what planning missed, to clear it.': 'Dites ce que la planification a manqué, pour le lever.',
   'This internal blocker has already been cleared.': 'Ce blocage interne a déjà été levé.',
+  'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.':
+    'Ce projet travaille par étapes, une tâche n’y est donc pas bloquée par une autre tâche. Si elle attend un client ou un autre prestataire, signalez un blocage externe.',
   /* `stages.ts`, `http/reviews.ts` and `http/blockers.ts`: the two reviews (#186). */
   'A task leaves Internal Review when its owner approves it or sends it back.':
     'Une tâche quitte la revue interne quand son propriétaire l’approuve ou la renvoie.',

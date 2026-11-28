@@ -5,6 +5,7 @@ import type { AuthContext } from '../auth/context.js'
 import { publish } from '../realtime.js'
 import { LINES, notify } from '../notify.js'
 import { forbidden, mayEdit, missing } from './objects.js'
+import { STAGE_WORDS } from '../stages.js'
 
 /**
  * Blocked by.
@@ -138,6 +139,12 @@ export async function waiting(tx: Tx, ctx: AuthContext, id: string) {
   return row
 }
 
+/** Whether a project works by stages, where "Blocked by" is not used. */
+export async function byStages(tx: Tx, projectId: string): Promise<boolean> {
+  const [p] = await tx<{ work_model: boolean }[]>`select work_model from project where id = ${projectId}`
+  return p?.work_model === true
+}
+
 const Add = z.object({ task_id: z.uuid() })
 
 blocks.post('/tasks/:id/blocked-by', async (c) => {
@@ -150,6 +157,10 @@ blocks.post('/tasks/:id/blocked-by', async (c) => {
     const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
       const task = await waiting(tx, ctx, id)
       if (typeof task === 'string') return task
+      /* Not in a project that works by stages, where what holds a task is
+         an external blocker (#179). Taking one away stays open there, for a
+         link made before the project was switched. */
+      if (await byStages(tx, task.project_id)) return 'stages' as const
       const [blocker] = await tx<{ project_id: string }[]>`
         select t.project_id from task t join project p on p.id = t.project_id
         where t.id = ${blockerId} and t.deleted_at is null and p.deleted_at is null`
@@ -169,6 +180,7 @@ blocks.post('/tasks/:id/blocked-by', async (c) => {
     if (result === 'missing') return c.json(missing, 404)
     if (result === 'forbidden') return c.json(forbidden, 403)
     if (result === 'self') return c.json({ error: { code: 'invalid', message: 'A task can’t wait on itself.' } }, 400)
+    if (result === 'stages') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.blockedByNotUsed } }, 409)
     return c.json({ blocker: result.blocker }, result.fresh ? 201 : 200)
   } catch (e) {
     const constraint = (e as { constraint_name?: string }).constraint_name

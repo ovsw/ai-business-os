@@ -846,16 +846,22 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
   }, [top, setD])
 
   /* One assignee in a project working by stages (#182): people picked
-     before its lists were read keep the first. */
+     before its lists were read keep the first. And no "Blocked by" there
+     (#179): one picked before then is not sent, its field being gone. */
   const single = byStages(lists)
   useEffect(() => {
     if (!single) return
     setD((was) => (was.assignees.length > 1 ? { ...was, assignees: was.assignees.slice(0, 1) } : was))
+    setD((was) => (was.blockedBy.length ? { ...was, blockedBy: [] } : was))
   }, [single, setD])
 
   /* Where it will land when nobody says: the first list, which is where the
      server puts it — said, rather than an empty status the task never has. */
-  const status = d.list || (lists.find((l) => !l.intake) ?? lists[0])?.id || null
+  /* In a project working by stages every new task arrives in Triage (#181),
+     whatever list the window was opened from: said, and not offered. */
+  const status = single
+    ? (lists.find((l) => l.stage === 'triage')?.id ?? null)
+    : d.list || (lists.find((l) => !l.intake) ?? lists[0])?.id || null
   const named = W.theNewTask
   /* Nobody chosen, in a list an agent takes: the agent is who it goes to,
      said in the quiet ink. */
@@ -902,12 +908,21 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
         data-chips={chips || undefined}
         className={`shrink-0 ${chips ? 'flex flex-wrap gap-2 py-1' : 'grid grid-cols-1 gap-x-8 py-1 sm:grid-cols-2'}`}
       >
-        <Fact chip={chips} icon="statusDoing" label={MORE.status} testId="new-status">
-          <Status lists={lists} value={status} said={named} onPick={(id) => set({ list: id })} />
-          <span className="truncate" style={{ color: status ? 'var(--ink)' : 'var(--ink-3)' }}>
-            {lists.find((l) => l.id === status)?.name ?? W.noList}
-          </span>
-        </Fact>
+        {single ? (
+          <Fact chip={chips} lead icon="statusDoing" label={MORE.status} testId="new-status">
+            <span className="truncate" title={W.arrivesInTriage}>
+              {lists.find((l) => l.id === status)?.name ?? W.noList}
+              {!chips && <span className="text-ink-3"> · {W.arrivesInTriage}</span>}
+            </span>
+          </Fact>
+        ) : (
+          <Fact chip={chips} icon="statusDoing" label={MORE.status} testId="new-status">
+            <Status lists={lists} value={status} said={named} onPick={(id) => set({ list: id })} />
+            <span className="truncate" style={{ color: status ? 'var(--ink)' : 'var(--ink-3)' }}>
+              {lists.find((l) => l.id === status)?.name ?? W.noList}
+            </span>
+          </Fact>
+        )}
         <Fact chip={chips} icon="person" label={MORE.assigned} testId="new-assignee">
           <WhoPick people={people} value={d.assignees} said={named} single={single} size={20} onPick={(to) => set({ assignees: to })} />
           <span className="truncate" style={{ color: d.assignees.length ? 'var(--ink)' : 'var(--ink-3)' }}>
@@ -966,28 +981,32 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </DateButton>
         </Fact>
         {/* What it waits on, so a task that cannot start yet says so from
-            the first moment, not after it is opened again. */}
-        <Fact chip={chips} lead={chips} icon="wait" label={W.blockedBy} testId="new-blocked-by">
-          <BlockerPick
-            value={d.blockedBy}
-            said={named}
-            not={what.blocks ? [what.blocks.id] : []}
-            onPick={(next) => set({ blockedBy: next })}
-            {...(chips
-              ? {
-                  face: (
-                    <span className="truncate" style={{ color: d.blockedBy.length ? 'var(--ink)' : 'var(--ink-3)' }}>
-                      {d.blockedBy.length === 1
-                        ? handleOf(d.blockedBy[0]!)
-                        : d.blockedBy.length
-                          ? W.blockers(d.blockedBy.length)
-                          : W.blockedBy}
-                    </span>
-                  ),
-                }
-              : {})}
-          />
-        </Fact>
+            the first moment, not after it is opened again. Not where the
+            project works by stages: what holds a task there is an external
+            blocker, raised on the task (#179). */}
+        {!single && (
+          <Fact chip={chips} lead={chips} icon="wait" label={W.blockedBy} testId="new-blocked-by">
+            <BlockerPick
+              value={d.blockedBy}
+              said={named}
+              not={what.blocks ? [what.blocks.id] : []}
+              onPick={(next) => set({ blockedBy: next })}
+              {...(chips
+                ? {
+                    face: (
+                      <span className="truncate" style={{ color: d.blockedBy.length ? 'var(--ink)' : 'var(--ink-3)' }}>
+                        {d.blockedBy.length === 1
+                          ? handleOf(d.blockedBy[0]!)
+                          : d.blockedBy.length
+                            ? W.blockers(d.blockedBy.length)
+                            : W.blockedBy}
+                      </span>
+                    ),
+                  }
+                : {})}
+            />
+          </Fact>
+        )}
         {/* Only where there are sprints to pick, as on the open task. */}
         {cycles.length > 0 && (
           <Fact chip={chips} lead icon="cycle" label={FACTS.cycle} testId="new-sprint">

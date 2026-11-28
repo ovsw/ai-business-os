@@ -34,6 +34,17 @@ export const BLOCKERS = say({
   wholeTask: ['The whole task', 'Toute la tâche'],
   raiseGo: ['Add', 'Ajouter'],
 
+  /* One already raised, holding this task too. */
+  join: ['Add to an existing blocker', 'Ajouter à un blocage existant'],
+  joinWhich: ['Blocker', 'Blocage'],
+  joinTip: [
+    'An ask already made for another task of this project. It holds this task too, so it is asked once.',
+    'Une demande déjà faite pour une autre tâche de ce projet. Elle bloque aussi cette tâche, pour n’être faite qu’une fois.',
+  ],
+  joinPick: ['Pick a blocker', 'Choisissez un blocage'],
+  joinNone: ['No other open blocker in this project.', 'Aucun autre blocage ouvert dans ce projet.'],
+  joinGo: ['Hold this task too', 'Bloquer aussi cette tâche'],
+
   /* Its stage. */
   stage: ['Stage of the blocker', 'Étape du blocage'],
   to_spec: ['To Spec', 'À spécifier'],

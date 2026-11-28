@@ -451,3 +451,39 @@ test('canceling a task drops the blockers that hold nothing else, with the reaso
   assert.ok((await thread(me.token, a.id)).some((m) => m.blocker_dropped === 'Event list' && m.reason === 'task canceled'))
   assert.equal(only.id, byName['Event list']!.id)
 })
+
+test('a switched project does not use the task-to-task “Blocked by”; a link made before the switch is still read and taken away', async () => {
+  const me = await makeOwner()
+  // Linked while the project worked as before, then switched.
+  const p = (await json<{ id: string }>(call('POST', '/projects', me.token, { name: 'Old links' }))).id
+  const page = await make(me.token, p, { title: 'Page' })
+  const copy = await make(me.token, p, { title: 'Copy' })
+  assert.equal((await call('POST', `/tasks/${page}/blocked-by`, me.token, { task_id: copy })).status, 201)
+  assert.equal((await call('POST', `/projects/${p}/work-model`, me.token)).status, 200)
+  type Linked = { task: { blocked_by: { id: string }[] } }
+  assert.deepEqual(
+    (await json<Linked>(call('GET', `/tasks/${page}`, me.token))).task.blocked_by.map((b) => b.id),
+    [copy],
+  )
+
+  // No new link, on the task's screen or on a new task, either way round.
+  const other = await make(me.token, p, { title: 'Other' })
+  assert.match(await refusal(await call('POST', `/tasks/${other}/blocked-by`, me.token, { task_id: copy })), /external blocker/)
+  assert.match(
+    await refusal(await call('POST', `/projects/${p}/tasks`, me.token, { title: 'New', blocked_by: [copy] })),
+    /external blocker/,
+  )
+  assert.match(await refusal(await call('POST', `/projects/${p}/tasks`, me.token, { title: 'New', blocks: page })), /external blocker/)
+  assert.deepEqual((await json<Linked>(call('GET', `/tasks/${other}`, me.token))).task.blocked_by, [])
+
+  // The old link is taken away as before.
+  assert.equal((await call('DELETE', `/tasks/${page}/blocked-by/${copy}`, me.token)).status, 200)
+  assert.deepEqual((await json<Linked>(call('GET', `/tasks/${page}`, me.token))).task.blocked_by, [])
+
+  // A project that works as before links as before.
+  const plain = (await json<{ id: string }>(call('POST', '/projects', me.token, { name: 'As before' }))).id
+  const a = await make(me.token, plain, { title: 'A' })
+  const b = await make(me.token, plain, { title: 'B' })
+  assert.equal((await call('POST', `/tasks/${a}/blocked-by`, me.token, { task_id: b })).status, 201)
+  assert.equal((await call('POST', `/projects/${plain}/tasks`, me.token, { title: 'C', blocked_by: [b] })).status, 201)
+})
