@@ -85,6 +85,10 @@ export function verb(e: Event): string {
 function which(e: Event): string {
   const m = e.meta ?? {}
   if (e.action === 'task.update') {
+    /* An internal blocker raised or cleared, which also gives the work to
+       somebody: said as what it is (#185). */
+    if (m.internal_blocker === 'raised') return 'raisedBlocker'
+    if (m.internal_blocker === 'cleared') return 'clearedBlocker'
     if (m.moved_to) return 'moved'
     /* Put under another task, or out from under one. */
     if (m.nested_under !== undefined || m.nested_from !== undefined) return 'moved'
@@ -163,6 +167,7 @@ export function alsoSaid(e: Event): string | null {
     if (said(m.due_on)) parts.push(DETAIL.dueFor(date(said(m.due_on)!)))
   }
   if (e.action === 'task.update' && m.repeat && typeof m.repeat === 'object') parts.push(repeatSaid(m.repeat as Repeat))
+  if (said(m.blocker_issue)) parts.push(DETAIL.issueNamed(said(m.blocker_issue)!))
   if (said(m.issue_added) || said(m.issue) || said(m.issue_removed)) {
     const issue = said(m.issue_added) ?? said(m.issue) ?? said(m.issue_removed)!
     parts.push(DETAIL.issueNamed(issue))

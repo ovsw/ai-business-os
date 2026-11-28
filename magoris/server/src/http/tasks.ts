@@ -4,6 +4,7 @@ import { RichBody } from './body.js'
 import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
 import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
 import { issuesOf, taskStageFromIssues } from '../issues.js'
+import { blockersOn } from './internalBlockers.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -1146,6 +1147,8 @@ tasks.get('/tasks/:id', async (c) => {
     /* What it waits on and what waits on it.
        After the task is known to be there, and as the reader. */
     const related = await relationsOf(tx, id)
+    /* Its internal blockers still on, each with its pinned comment (#185). */
+    const internal_blockers = await blockersOn(tx, { task: id })
     /* Not its words drawn out for search: the body is here already, and
        `said` is the index's, not the contract's. */
     const { said: _said, ...t } = whole as Record<string, unknown>
@@ -1181,6 +1184,7 @@ tasks.get('/tasks/:id', async (c) => {
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
       issues,
+      internal_blockers,
     }
   })
   if (!row) return c.json(missing, 404)

@@ -40,7 +40,7 @@ const ISSUE_WORDS = {
 const one = (a: string | null | undefined) => (a ? [a] : [])
 
 /** Owed to GitHub, when the project syncs its issues and GitHub did not cause it. */
-async function owed(tx: Tx, ctx: AuthContext, projectId: string, issueId: string): Promise<void> {
+export async function owed(tx: Tx, ctx: AuthContext, projectId: string, issueId: string): Promise<void> {
   if (ctx.viaGithub) return
   await tx`
     insert into github_out (id, workspace_id, project_id, kind, object_id, actor_id)

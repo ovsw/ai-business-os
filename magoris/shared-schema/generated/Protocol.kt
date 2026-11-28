@@ -240,6 +240,9 @@ data class Contract (
     @SerialName("InstanceOwner")
     val instanceOwner: InstanceOwner? = null,
 
+    @SerialName("InternalBlockerOnTask")
+    val internalBlockerOnTask: InternalBlockerOnTask? = null,
+
     @SerialName("Invite")
     val invite: Invite? = null,
 
@@ -2327,6 +2330,46 @@ enum class NoBackup(val value: String) {
 data class InstanceLetter (
     val mail: Boolean,
     val sent: Boolean
+)
+
+@Serializable
+data class InternalBlockerOnTask (
+    @SerialName("cleared_at")
+    val clearedAt: String? = null,
+
+    @SerialName("cleared_by")
+    val clearedBy: String? = null,
+
+    val comment: CommentClass? = null,
+
+    @SerialName("hand_back_to")
+    val handBackTo: String,
+
+    val id: String,
+
+    @SerialName("issue_id")
+    val issueID: String? = null,
+
+    @SerialName("issue_title")
+    val issueTitle: String? = null,
+
+    @SerialName("raised_at")
+    val raisedAt: String,
+
+    @SerialName("raised_by")
+    val raisedBy: String,
+
+    @SerialName("raised_by_name")
+    val raisedByName: String? = null,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+data class CommentClass (
+    val body: JsonObject,
+    val id: String
 )
 
 @Serializable
@@ -4734,6 +4777,10 @@ data class TaskRead (
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
     val github: Github? = null,
+
+    @SerialName("internal_blockers")
+    val internalBlockers: List<InternalBlockerOnTask>? = null,
+
     val issues: List<IssueOnTask>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,

@@ -1,5 +1,5 @@
 import type { Repeat } from '@tracker/shared-schema'
-import { type IssueOnTask, type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
+import { type InternalBlockerOnTask, type IssueOnTask, type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
 import { primeUrls } from '../../data/files.js'
@@ -298,6 +298,8 @@ export type Read = {
   github?: { pulls: PullOnTask[]; issue?: { number: number; repo_name: string; url: string } | null }
   /** Its issues, in a project working by stages (#183). */
   issues?: IssueOnTask[]
+  /** Its internal blockers still on, pinned to the top of its thread (#185). */
+  internal_blockers?: InternalBlockerOnTask[]
   /** Asked for on the project's feedback page. */
   feedback?: { email: string | null } | null
 }
