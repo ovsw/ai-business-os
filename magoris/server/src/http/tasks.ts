@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { RichBody } from './body.js'
 import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
-import { STAGE_WORDS, StageRefused, stageMove } from '../stages.js'
+import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -664,6 +664,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
+      if (!(await assigneesFit(tx, projectId, assignees))) return 'one_assignee' as const
       /* A sprint of this project, the way the labels are this project's: a
        task in another project's sprint is drawn in neither. */
       if (body.data.cycle_id) {
@@ -739,7 +740,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
          a draft it names is named without its title. */
       if (body.data.body)
         body.data.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, body.data.body, { project: projectId }))
-      await tx`
+      /* Who it was given to, as written: in a project working by stages, a
+         new task is in Triage and its owner's (migration 318c). */
+      const [put] = await tx<{ assignee_ids: string[] }[]>`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, priority, starts_at, ends_at,
                         cycle_id, sort_key, repeat)
@@ -751,7 +754,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
-              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})`
+              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})
+      returning assignee_ids`
+      const given = put?.assignee_ids ?? assignees
       /*
        * The words on it, which this did not write.
        *
@@ -778,7 +783,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         objectType: 'task',
         objectId: id,
         body: said,
-        assignees,
+        assignees: given,
         whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
       })
       /* With who it was given to, by id: an agent's week counts what it
@@ -787,7 +792,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         projectId,
         objectType: 'task',
         objectId: id,
-        ...(assignees.length ? { meta: { given_ids: assignees } } : {}),
+        ...(given.length ? { meta: { given_ids: given } } : {}),
       })
       /* Its number, which the trigger gave it, so the screen that made it can
        open it at the address a person reads. */
@@ -835,6 +840,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   }
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneOnIt, 400)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}), ...(row ? { task: row } : {}) }, 201) : c.json(missing, 404)
@@ -866,6 +872,8 @@ async function flat<T>(run: () => Promise<T>): Promise<T | 'nested' | 'has_subta
 
 /* One answer for anybody given a task they cannot be given. */
 const notOnIt = { error: { code: 'invalid', message: 'Somebody you chose isn’t on this project.' } }
+/* More than one person on a task of a project working by stages (#182). */
+const oneOnIt = { error: { code: 'invalid', message: STAGE_WORDS.oneAssignee } }
 
 /*
  * Tasks by the handles people say them by — `ACM-41` — for a body written
@@ -1406,11 +1414,12 @@ tasks.patch('/tasks/:id', async (c) => {
         const taker = await listTaker(tx, ctx, row.project_id, body.data.list_id)
         if (taker) assignees = [taker]
       }
-      const added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
-      const removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
+      let added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
+      let removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
       if (added.length && !(await assigneesBelong(tx, ctx, row.project_id, added))) {
         return 'assignee' as const
       }
+      if (!(await assigneesFit(tx, row.project_id, assignees))) return 'one_assignee' as const
       /* Under another task, or out from under one — after every other
        refusal, since returning from here commits what was written: a
        refusal after the move was a move that half happened. */
@@ -1583,7 +1592,7 @@ tasks.patch('/tasks/:id', async (c) => {
       }
 
       if (d.body) d.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, d.body, { project: row.project_id }))
-      await tx`
+      const [put] = await tx<{ assignee_ids: string[] }[]>`
       update task set
         title = coalesce(${d.title ?? null}, title),
         body = coalesce(${d.body ? tx.json(d.body as never) : null}, body),
@@ -1625,7 +1634,14 @@ tasks.patch('/tasks/:id', async (c) => {
         size = case when ${d.size !== undefined} then ${d.size ?? null} else size end,
         rejected_reason = case when ${ending === 'rejected'} then ${d.reason ?? null} else rejected_reason end,
         canceled_reason = case when ${ending === 'canceled'} then ${d.reason ?? null} else canceled_reason end
-      where id = ${id}`
+      where id = ${id}
+      returning assignee_ids`
+      /* Who is on it now, as written: a task entering Triage, Planning or
+         Internal Review of a project working by stages is its owner's
+         (migration 318c), and the history and the notice say so. */
+      const on = put?.assignee_ids ?? row.assignee_ids
+      added = on.filter((x) => !row.assignee_ids.includes(x))
+      removed = row.assignee_ids.filter((x) => !on.includes(x))
 
       /*
        * Moving a task takes its parts with it.
@@ -1958,6 +1974,7 @@ tasks.patch('/tasks/:id', async (c) => {
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
+  if (result === 'one_assignee') return c.json(oneOnIt, 400)
   if (result === 'nested') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
   if (result === 'invalid_nest') {
@@ -2789,6 +2806,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
     if (!(await labelsBelong(tx, t.project_id, body.data.labels))) return 'labels' as const
     const assignees = assigneesOf(body.data) ?? []
     if (!(await assigneesBelong(tx, ctx, t.project_id, assignees))) return 'assignee' as const
+    if (!(await assigneesFit(tx, t.project_id, assignees))) return 'one_assignee' as const
 
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task where parent_id = ${parentId} and deleted_at is null
@@ -2834,6 +2852,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
   })
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneOnIt, 400)
   if (made === 'forbidden') return c.json(forbidden, 403)
   return made === 'missing' ? c.json(missing, 404) : c.json({ id, ...(made.row ? { task: made.row } : {}) }, 201)
 })

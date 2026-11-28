@@ -41,6 +41,7 @@ import {
   type Priority,
   notALogin,
 } from './kit.jsx'
+import { byStages } from './workModel.jsx'
 
 /**
  * Making the three things that have more than a name to say.
@@ -900,7 +901,14 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </span>
         </Fact>
         <Fact chip={chips} icon="person" label={MORE.assigned} testId="new-assignee">
-          <WhoPick people={people} value={d.assignees} said={named} size={20} onPick={(to) => set({ assignees: to })} />
+          <WhoPick
+            people={people}
+            value={d.assignees}
+            said={named}
+            single={byStages(lists)}
+            size={20}
+            onPick={(to) => set({ assignees: to })}
+          />
           <span className="truncate" style={{ color: d.assignees.length ? 'var(--ink)' : 'var(--ink-3)' }}>
             {namesOf(people, d.assignees) || takes?.name || (chips ? MORE.assigned : W.noOne)}
           </span>

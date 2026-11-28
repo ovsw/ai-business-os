@@ -3,6 +3,7 @@ import { HEADS } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { WhoPick, whoOf, PriorityPick, LabelChip, RepeatMark, AgentDoing } from '../kit.jsx'
 import { SIZE_SAID } from '../../words/workModel.js'
+import { byStages } from '../workModel.jsx'
 import { useWorkingOn } from '../../data/working.js'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
@@ -103,6 +104,7 @@ export function cardRenderer({
                 people={people}
                 value={whoOf(t)}
                 said={t.title}
+                single={byStages(lists)}
                 disabled={!canWrite}
                 size={20}
                 task={t.id}
