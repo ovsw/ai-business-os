@@ -1,6 +1,6 @@
 import type { TaskSize, TaskStage } from '@tracker/shared-schema'
 import type { Tx } from './db.js'
-import { heldBy, taskHolder } from './blockers.js'
+import { clientReviewOf, heldBy, taskHolder } from './blockers.js'
 
 /*
  * The stage rules of the work model (ovsw/ai-business-os#179, #181): which
@@ -11,8 +11,11 @@ import { heldBy, taskHolder } from './blockers.js'
  * A request leaves Triage only accepted into Planning, with a size, or
  * rejected, with a reason. Nothing enters Planning without a size. Rejected
  * is the "no" given in Triage and nothing else; Canceled stops a task at
- * any stage after Triage, with a reason. Every other move between stages is
- * left as it was: the later parts of #179 add their own rules.
+ * any stage after Triage, with a reason. A task leaves Planning to be built
+ * only with its issues specced (#183), and goes to Internal Review only when
+ * nothing holds it (#184). Internal Review and Client Review are left, and
+ * Done and Client Review entered, only through the reviews (#186), apart
+ * from a tiny task its owner did, which may skip Internal Review.
  */
 
 /** A move the rules refuse, said as the person reads it. Thrown, so whatever
@@ -36,6 +39,11 @@ export const STAGE_WORDS = {
   oneAssignee: 'A task in this project has one assignee: whoever owns its next step.',
   issueToSpec: 'An issue of this task is still To Spec. Move it to To Build before the task leaves Planning.',
   needsIssue: 'A large, medium or small task needs an issue to leave Planning. Add one, or make the task tiny.',
+  leaveInternalReview: 'A task leaves Internal Review when its owner approves it or sends it back.',
+  leaveClientReview: 'A task leaves Client Review with the client’s answer, recorded on its client review blocker.',
+  toDone: 'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.',
+  toClientReview: 'A task goes to Client Review when its owner approves it in Internal Review.',
+  needsClientReview: 'A task needs a client review blocker to go to Client Review. Add one first.',
   blockedByNotUsed:
     'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.',
 } as const
@@ -83,6 +91,8 @@ export async function stageMove(
     /** The size it will have after this change. */
     size: TaskSize | null
     reason: string | undefined
+    /** Who is moving it, for a tiny task its owner did, which may skip Internal Review. */
+    actorId?: string
   },
 ): Promise<'rejected' | 'canceled' | null> {
   const moving = move.to !== undefined && move.to !== null && move.to !== move.from
@@ -115,6 +125,24 @@ export async function stageMove(
       from task_issue where task_id = ${move.taskId}`
     if ((n?.to_spec ?? 0) > 0) throw new StageRefused(STAGE_WORDS.issueToSpec)
     if (!n?.issues && move.size !== 'tiny') throw new StageRefused(STAGE_WORDS.needsIssue)
+  }
+  /* The reviews (#186). Out of Internal Review only by the owner's verdict,
+     out of Client Review only by the client's answer — both their own
+     doors (`http/reviews.ts`, `http/blockers.ts`) — or canceled, above. Into
+     Done or Client Review the same way, but for a tiny task its owner did,
+     which may skip Internal Review; Client Review still needs its blocker. */
+  if (from.stage === 'internal_review') throw new StageRefused(STAGE_WORDS.leaveInternalReview)
+  if (from.stage === 'client_review') throw new StageRefused(STAGE_WORDS.leaveClientReview)
+  /* From any list, a list kept from before the switch among them. */
+  if (to.stage === 'done' || to.stage === 'client_review') {
+    const [p] = await tx<{ owner_id: string | null }[]>`select owner_id from project where id = ${move.projectId}`
+    const skips =
+      move.size === 'tiny' &&
+      move.actorId !== undefined &&
+      p?.owner_id === move.actorId &&
+      (from.stage === 'planned' || from.stage === 'work_started')
+    if (!skips) throw new StageRefused(to.stage === 'done' ? STAGE_WORDS.toDone : STAGE_WORDS.toClientReview)
+    if (to.stage === 'client_review' && !(await clientReviewOf(tx, move.taskId))) throw new StageRefused(STAGE_WORDS.needsClientReview)
   }
   /* Not to Internal Review while an external blocker holds it (#184). */
   if (to.stage === 'internal_review') {

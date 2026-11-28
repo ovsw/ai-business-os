@@ -120,6 +120,12 @@ test('a project with tasks is switched with them where they were, for moving by 
     [...STAGES, 'Todo'],
   )
   assert.equal((await taskOf(me.token, old)).list_id, todo.id)
+  // Moved on by hand, but not past the reviews (#186): not to Done or Client Review.
+  for (const stage of ['done', 'client_review']) {
+    const to = lists.find((l) => l.stage === stage)!
+    assert.equal((await call('PATCH', `/tasks/${old}`, me.token, { list_id: to.id })).status, 409)
+  }
+  assert.equal((await taskOf(me.token, old)).list_id, todo.id)
 })
 
 test('a project is switched only by whoever runs its tools, by hand', async () => {
@@ -190,7 +196,9 @@ test('a task is canceled with a reason from any stage after Triage, and only the
   )
   await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.planning, size: 'tiny' })
   assert.match(await refusal(await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.rejected, reason: 'No' })), /Cancel the task/)
-  for (const stage of ['planned', 'work_started', 'internal_review', 'client_review']) {
+  // Client Review is entered only through the owner's approval (#186), and
+  // canceling from there is in `work-model-reviews.test.ts`.
+  for (const stage of ['planned', 'work_started', 'internal_review']) {
     assert.equal((await call('PATCH', `/tasks/${t}`, me.token, { list_id: at[stage] })).status, 200)
   }
   assert.match(await refusal(await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.canceled })), /why/)

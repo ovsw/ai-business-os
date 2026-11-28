@@ -1541,6 +1541,7 @@ tasks.patch('/tasks/:id', async (c) => {
         to: d.list_id,
         size: d.size !== undefined ? (d.size ?? null) : row.size,
         reason: d.reason,
+        actorId: ctx.actorId,
       })
       /* Whole, read off the date it is saved beside. */
       const rule =

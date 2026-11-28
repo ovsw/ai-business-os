@@ -89,6 +89,8 @@ export function ProjectSettings({
     mark_icon?: string | null | undefined
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
+    /** Whether its site is launched, in a project working by stages (#186). */
+    launched?: boolean | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -504,6 +506,7 @@ export function ProjectSettings({
             projectId={project.id}
             may={mayTools}
             switched={lists.some((l) => l.stage)}
+            launched={project.launched === true}
             onChanged={() => {
               setLists((had) => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? had)
               return onChanged()

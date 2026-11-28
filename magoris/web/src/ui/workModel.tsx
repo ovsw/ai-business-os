@@ -301,6 +301,123 @@ export function EndedReason({ stage, rejected, canceled }: { stage: string | nul
   )
 }
 
+/**
+ * Internal Review (#186): the owner approves the task — for Client Review,
+ * which needs its client review blocker, or skipping it — or sends it back
+ * with what needs fixing, which becomes a new issue. Once approved, and
+ * until its pull request is merged, it says which merge it waits for. The
+ * server says who may give the verdict: only the project's owner.
+ */
+export function ReviewTask({
+  taskId,
+  stage,
+  mergeDue,
+  canWrite,
+  onChanged,
+}: {
+  taskId: string
+  stage: string | null
+  mergeDue: string | null
+  canWrite: boolean
+  onChanged: () => void
+}) {
+  const [backing, setBacking] = useState(false)
+  const [fix, setFix] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const deciding = stage === 'internal_review' && !mergeDue && canWrite
+  if (!deciding && !mergeDue) return null
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true)
+    setTrouble(null)
+    try {
+      await api(`/tasks/${taskId}/review`, { method: 'POST', body: JSON.stringify(body) })
+      setBacking(false)
+      setFix('')
+      onChanged()
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notReviewed)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div data-testid="work-review" className="mt-3 flex flex-col gap-2">
+      {mergeDue && (
+        <p data-testid="work-merge-due" className="rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+          {W.mergeDue(mergeDue)}
+        </p>
+      )}
+      {deciding && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              tone="primary"
+              data-testid="work-review-client"
+              disabled={busy}
+              onClick={() => void send({ verdict: 'approved', client_review: true })}
+            >
+              <Icon name="check" size={14} />
+              {W.toClientReview}
+            </Button>
+            <Button data-testid="work-review-skip" disabled={busy} onClick={() => void send({ verdict: 'approved', client_review: false })}>
+              {W.skipClientReview}
+            </Button>
+            {!backing && (
+              <Button tone="danger" data-testid="work-review-back-open" disabled={busy} onClick={() => setBacking(true)}>
+                {W.sendBack}
+              </Button>
+            )}
+          </div>
+          {backing && (
+            <form
+              className="flex flex-col gap-1"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (fix.trim()) void send({ verdict: 'sent_back', fix: fix.trim() })
+              }}
+            >
+              <span className="flex items-center gap-1 text-sm text-ink-2">
+                {W.sendBackWhat}
+                <span
+                  title={W.sendBackTip}
+                  aria-label={W.sendBackTip}
+                  className="flex size-4 items-center justify-center rounded-full text-[10px] font-semibold text-ink-3 bg-track"
+                >
+                  ?
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <label
+                  className="flex h-9 min-w-px flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                  style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+                >
+                  <input
+                    {...notALogin}
+                    autoFocus
+                    data-testid="work-review-back-text"
+                    value={fix}
+                    onChange={(e) => setFix(e.target.value)}
+                    aria-label={W.sendBackWhat}
+                    placeholder={W.sendBackExample}
+                    maxLength={300}
+                    className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                  />
+                </label>
+                <Button type="submit" data-testid="work-review-back-confirm" disabled={busy || !fix.trim()}>
+                  {W.sendBackGo}
+                </Button>
+              </span>
+            </form>
+          )}
+          <span className="text-sm text-ink-3">{W.reviewHint}</span>
+        </>
+      )}
+      {trouble && <span className="text-sm text-danger">{trouble}</span>}
+    </div>
+  )
+}
+
 /** The stages an issue is set to here; Building and Built are GitHub's. */
 const SET_HERE = ['to_spec', 'to_build'] as const
 

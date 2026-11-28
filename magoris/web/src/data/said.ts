@@ -89,6 +89,11 @@ function which(e: Event): string {
        somebody: said as what it is (#185). */
     if (m.internal_blocker === 'raised') return 'raisedBlocker'
     if (m.internal_blocker === 'cleared') return 'clearedBlocker'
+    /* The reviews, said as what they are rather than as the move (#186). */
+    if (m.approved === true) return 'approved'
+    if (m.sent_back === true) return 'sentBack'
+    if (m.client_answer === 'changes') return 'clientChanges'
+    if (said1(m.merged)) return 'merged'
     if (m.moved_to) return 'moved'
     /* Put under another task, or out from under one. */
     if (m.nested_under !== undefined || m.nested_from !== undefined) return 'moved'
@@ -180,13 +185,20 @@ export function alsoSaid(e: Event): string | null {
   if (said(m.blocker_raised) || said(m.blocker_solved) || said(m.blocker_dropped)) {
     parts.push(DETAIL.issueNamed(said(m.blocker_raised) ?? said(m.blocker_solved) ?? said(m.blocker_dropped)!))
     if (said(m.blocker_dropped) && said(m.reason)) parts.push(DETAIL.because(said(m.reason)!))
+    if (said(m.blocker_solved) && said(m.outcome)) parts.push(DETAIL.clientSaid(said(m.outcome)!))
   }
+  /* The reviews and the merge (#186). */
+  if (m.approved === true && m.client_review === false) parts.push(DETAIL.skippedClientReview)
+  if (m.client_answer === 'changes') parts.push(DETAIL.forClientChanges)
+  if (said(m.fix)) parts.push(DETAIL.toFix(said(m.fix)!))
+  if (said(m.merged)) parts.push(DETAIL.mergedTo(said(m.merged)!))
   if (said(m.moved_to)) {
     parts.push(said(m.moved_from) ? DETAIL.movedFromTo(said(m.moved_to)!, said(m.moved_from)!) : DETAIL.movedTo(said(m.moved_to)!))
   }
   if (typeof m.nested_under === 'number') parts.push(DETAIL.under(handleIn(e.project_id, m.nested_under)))
   else if (typeof m.nested_from === 'number') parts.push(DETAIL.outOf(handleIn(e.project_id, m.nested_from)))
   if (said(m.given_to)) parts.push(DETAIL.givenTo(said(m.given_to)!))
+  if (said(m.merge_due)) parts.push(DETAIL.mergeTo(said(m.merge_due)!))
   if (said(m.taken_off)) parts.push(DETAIL.takenOff(said(m.taken_off)!))
   /* The verb already said what happened to the date; this is the date. */
   if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))

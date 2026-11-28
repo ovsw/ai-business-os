@@ -101,6 +101,41 @@ export const WORK_MODEL = say({
   to_build: ['To Build', 'À construire'],
   building: ['Building', 'En construction'],
   built: ['Built', 'Construit'],
+
+  /* Internal Review, and the merge an approval waits for (#186). */
+  toClientReview: ['Approve for Client Review', 'Approuver pour la revue client'],
+  skipClientReview: ['Approve, skip Client Review', 'Approuver sans revue client'],
+  sendBack: ['Send back', 'Renvoyer'],
+  sendBackWhat: ['What needs fixing', 'Ce qu’il faut corriger'],
+  sendBackTip: [
+    'It becomes a new issue of this task, and the task goes back to Work Started.',
+    'Cela devient un nouveau ticket de cette tâche, et la tâche revient à « Travail commencé ».',
+  ],
+  sendBackExample: ['e.g. The prices overflow on a phone', 'ex. Les prix débordent sur un téléphone'],
+  sendBackGo: ['Send it back', 'La renvoyer'],
+  reviewHint: [
+    'Your review. Client Review needs a client review blocker on the task, added below.',
+    'Votre revue. La revue client demande un blocage de revue client sur la tâche, à ajouter plus bas.',
+  ],
+  mergeDue: [
+    (to: string): string =>
+      to === 'production'
+        ? 'Approved. Done once its pull request is merged to Production.'
+        : 'Approved. Its pull request merges to main next.',
+    (to: string): string =>
+      to === 'production'
+        ? 'Approuvée. Terminée une fois sa pull request fusionnée en production.'
+        : 'Approuvée. Sa pull request est ensuite fusionnée dans main.',
+  ],
+  notReviewed: ['Couldn’t save the review. Try again.', 'Impossible d’enregistrer la revue. Réessayez.'],
+
+  /* A project's site, launched or not (#186). */
+  launched: ['The site is launched', 'Le site est lancé'],
+  notLaunched: ['Couldn’t save whether the site is launched. Try again.', 'Impossible d’enregistrer si le site est lancé. Réessayez.'],
+  launchedTip: [
+    'Launched, a task’s pull request stays open through Client Review, and the PM agent merges it to Production once it is approved. Not launched, it merges to main as soon as you approve it.',
+    'Lancé, la pull request d’une tâche reste ouverte pendant la revue client, et l’agent PM la fusionne en production une fois approuvée. Non lancé, elle est fusionnée dans main dès votre approbation.',
+  ],
 })
 
 /** An issue's stage as a person reads it. */

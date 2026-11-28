@@ -75,7 +75,7 @@ projects.get('/projects', async (c) => {
     ctx.workspaceId,
     (tx) =>
       tx<{ id: string; name: string; created_at: string; icon_key: string | null; cursor_at: string }[]>`
-      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.archived_at, p.sample, p.work_model, p.sent_limit,
+      select p.id, p.slug, p.key, p.name, p.description, p.tools, p.archived_at, p.sample, p.work_model, p.sent_limit, p.launched,
              p.created_at, p.icon_key, p.mark_icon, p.mark_tint, sp.sort_key,
              to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from project p
@@ -680,7 +680,7 @@ projects.get('/projects/:id', async (c) => {
   const id = c.req.param('id')
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [p] = await tx`
-      select id, slug, key, name, description, tools, archived_at, sample, work_model, sent_limit, created_at,
+      select id, slug, key, name, description, tools, archived_at, sample, work_model, sent_limit, launched, created_at,
              /* Its instructions for agents, read as the asker reads any
                 document of the project. */
              (select json_build_object('id', f.id, 'number', f.number, 'name', f.name) from file f

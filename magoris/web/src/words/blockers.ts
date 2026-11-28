@@ -91,6 +91,28 @@ export const BLOCKERS = say({
   limitExample: ['e.g. 3', 'ex. 3'],
   save: ['Save', 'Enregistrer'],
   inSent: [(n: number, of: number) => `${n} of ${of} in Sent`, (n: number, of: number) => `${n} sur ${of} envoyées`],
+
+  /* A task's client review (#186). */
+  clientReview: ['Client review', 'Revue client'],
+  clientReviewTip: [
+    'The ask to the client to look at the finished task. A task needs one to go to Client Review. It holds no work, and its answer is approved or changes wanted.',
+    'La demande au client de regarder la tâche terminée. Une tâche en a besoin pour passer en revue client. Elle ne bloque aucun travail, et sa réponse est « approuvé » ou « modifications demandées ».',
+  ],
+  reviewNeededExample: ['e.g. Client review for the home page', 'ex. Revue client de la page d’accueil'],
+  reviewHolds: ['The task’s client review', 'La revue client de la tâche'],
+  clientApproved: ['Client approved', 'Le client approuve'],
+  clientChanges: ['Changes wanted', 'Modifications demandées'],
+  changesWhat: ['What the client wants changed', 'Ce que le client veut changer'],
+  changesTip: [
+    'It becomes a new issue of this task, and the task goes back to Work Started.',
+    'Cela devient un nouveau ticket de cette tâche, et la tâche revient à « Travail commencé ».',
+  ],
+  changesExample: ['e.g. Make the logo bigger', 'ex. Agrandir le logo'],
+  changesGo: ['Reopen the task', 'Rouvrir la tâche'],
+  answered: [
+    (outcome: string): string => (outcome === 'approved' ? 'The client approved' : 'The client wanted changes'),
+    (outcome: string): string => (outcome === 'approved' ? 'Le client a approuvé' : 'Le client a demandé des modifications'),
+  ],
 })
 
 /** A blocker's stage as a person reads it. */

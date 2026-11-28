@@ -1,5 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
@@ -14,7 +15,10 @@ import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
  * HTTP app, and read back the way the screen reads it.
  */
 
+const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} })
+
 after(async () => {
+  await owner.end()
   await closeRealtime()
   await closeDb()
 })
@@ -136,7 +140,8 @@ test('the worklist groups what is on the owner: internal blockers, Internal Revi
   await move(me.token, gallery, { list_id: at.planning, size: 'medium' })
   await issueOn(me.token, gallery, { title: 'Lightbox', stage: 'to_build', assignee_id: me.ctx.actorId })
   await move(me.token, gallery, { list_id: at.planned })
-  await move(me.token, gallery, { list_id: at.client_review })
+  /* Put in Client Review as it stands: getting there through the reviews (#186) would build its issue. */
+  await owner`update task set list_id = ${at.client_review!} where id = ${gallery}`
   const plainProject = ((await json<{ id: string }>(call('POST', '/projects', me.token, { name: 'As before' }))) as { id: string }).id
   await make(me.token, plainProject, { title: 'Ordinary task', assignee_id: me.ctx.actorId })
 

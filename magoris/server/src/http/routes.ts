@@ -52,6 +52,7 @@ import { workModel } from './workModel.js'
 import { issues } from './issues.js'
 import { blockers } from './blockers.js'
 import { internalBlockers } from './internalBlockers.js'
+import { reviews } from './reviews.js'
 import { worklist } from './worklist.js'
 import { blocks } from './blocks.js'
 import { files } from './files.js'
@@ -1184,6 +1185,7 @@ app.route('/api', workModel)
 app.route('/api', issues)
 app.route('/api', blockers)
 app.route('/api', internalBlockers)
+app.route('/api', reviews)
 app.route('/api', worklist)
 app.route('/api', blocks)
 app.route('/api', files)

@@ -1112,6 +1112,10 @@ export const BlockerOnTask = z.object({
   last_asked_on: z.string().nullable(),
   /** Why it was dropped. */
   dropped_reason: z.string().nullable(),
+  /** Whether it is its task's client review, which holds no work. */
+  client_review: z.boolean().optional(),
+  /** The client's answer, once a client review is solved: `approved` or `changes`. */
+  outcome: z.enum(['approved', 'changes']).nullable().optional(),
   closed_at: z.string().nullable(),
   created_at: z.string(),
   /** The tasks it holds: each wholly, or the issues it names within it. */

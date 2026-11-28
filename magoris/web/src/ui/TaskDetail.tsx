@@ -68,7 +68,7 @@ import {
   waitedFor,
 } from './taskDetail/model.js'
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
-import { byStages, CancelTask, EndedReason, IssuesOnTask, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
+import { byStages, CancelTask, EndedReason, IssuesOnTask, ReviewTask, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
 import { WORK_MODEL } from '../words/workModel.js'
 import { BlockersOnTask } from './blockers.jsx'
 import { InternalBlockersOnTask } from './internalBlockers.jsx'
@@ -1313,6 +1313,18 @@ export function TaskDetail({
               )}
               {byStages(lists) && (
                 <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />
+              )}
+              {/* Internal Review: the owner's verdict, and the merge an
+              approval waits for (#186) — `ui/workModel.tsx`. */}
+              {byStages(lists) && !(task.ancestors ?? []).length && (
+                <ReviewTask
+                  key={`review-${task.id}-${task.list_id}`}
+                  taskId={taskId}
+                  stage={stageNow}
+                  mergeDue={task.merge_due ?? null}
+                  canWrite={canWrite}
+                  onChanged={() => void load()}
+                />
               )}
               {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && !byStages(lists) && (
                 <Triage

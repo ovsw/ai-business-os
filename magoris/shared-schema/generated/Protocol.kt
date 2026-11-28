@@ -1269,6 +1269,9 @@ data class BlockerOnTask (
     @SerialName("chased_on")
     val chasedOn: List<String>,
 
+    @SerialName("client_review")
+    val clientReview: Boolean? = null,
+
     @SerialName("closed_at")
     val closedAt: String? = null,
 
@@ -1286,6 +1289,7 @@ data class BlockerOnTask (
     val lastAskedOn: String? = null,
 
     val needed: String,
+    val outcome: Outcome? = null,
 
     @SerialName("project_id")
     val projectID: String,
@@ -1308,6 +1312,12 @@ data class Hold (
     val title: String,
     val whole: Boolean
 )
+
+@Serializable
+enum class Outcome(val value: String) {
+    @SerialName("approved") Approved("approved"),
+    @SerialName("changes") Changes("changes");
+}
 
 @Serializable
 enum class Reach(val value: String) {
@@ -3623,6 +3633,7 @@ data class ProjectClass (
     val description: String? = null,
     val id: String,
     val key: String,
+    val launched: Boolean? = null,
     val name: String,
     val sample: Boolean,
 
@@ -3693,6 +3704,7 @@ data class ProjectInList (
 
     val id: String,
     val key: String,
+    val launched: Boolean? = null,
 
     @SerialName("mark_icon")
     val markIcon: String? = null,
@@ -4387,6 +4399,12 @@ data class Task (
     @SerialName("list_id")
     val listID: String? = null,
 
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
     val number: Long,
 
     @SerialName("parent_id")
@@ -4421,6 +4439,12 @@ data class Task (
     @SerialName("workspace_id")
     val workspaceID: String
 )
+
+@Serializable
+enum class MergeDue(val value: String) {
+    @SerialName("main") Main("main"),
+    @SerialName("production") Production("production");
+}
 
 @Serializable
 enum class Priority(val value: String) {
@@ -4642,6 +4666,12 @@ data class TaskInDetail (
     @SerialName("list_id")
     val listID: String? = null,
 
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
     @SerialName("my_reminder")
     val myReminder: TaskReminder? = null,
 
@@ -4737,6 +4767,12 @@ data class TaskInList (
 
     @SerialName("list_id")
     val listID: String? = null,
+
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
 
     val number: Long,
 

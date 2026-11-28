@@ -13,6 +13,10 @@ import { Icon } from './glyphs.jsx'
  * raise one; on the board, the tasks waiting on the client gathered at the
  * foot of their column; in the project's settings, everything it waits on
  * and how many asks may be out before sending one more warns.
+ *
+ * A task's client review is one too (#186): raised with "Client review"
+ * ticked, it holds no work, and is closed by the client's answer —
+ * approved, or changes wanted with what to change — rather than solved.
  */
 
 /** The stages a blocker can be moved to by hand, for its reach. */
@@ -107,7 +111,10 @@ function BlockerRow({
 }) {
   const [dropping, setDropping] = useState(false)
   const [why, setWhy] = useState('')
+  const [changing, setChanging] = useState(false)
+  const [change, setChange] = useState('')
   const open = !b.closed_at
+  const review = b.client_review === true
   const here = taskId ? b.holds.find((h) => h.task_id === taskId) : null
   const others = taskId ? b.holds.filter((h) => h.task_id !== taskId).length : 0
   const titles = (ids: string[]) =>
@@ -115,11 +122,13 @@ function BlockerRow({
       .map((id) => issues.find((i) => i.id === id)?.title)
       .filter(Boolean)
       .join(', ')
-  const holding = here
-    ? here.whole
-      ? W.holdsWhole
-      : W.holdsIssues(titles(here.issue_ids))
-    : b.holds.map((h) => `#${h.number} ${h.title}`).join(', ')
+  const holding = review
+    ? W.reviewHolds
+    : here
+      ? here.whole
+        ? W.holdsWhole
+        : W.holdsIssues(titles(here.issue_ids))
+      : b.holds.map((h) => `#${h.number} ${h.title}`).join(', ')
   const asking = [
     b.asked_on ? W.askedOn(said(b.asked_on)) : null,
     b.chased_on.length ? W.chasedOn(said(b.chased_on.at(-1)!), b.chased_on.length) : null,
@@ -138,15 +147,22 @@ function BlockerRow({
             onChange={(e) => void send(`/blockers/${b.id}`, 'PATCH', { stage: e.target.value })}
             className="h-7 shrink-0 rounded-full px-2 text-sm font-medium bg-track text-ink"
           >
-            {STAGES_FOR[b.reach].map((s) => (
-              <option key={s} value={s}>
-                {BLOCKER_STAGE_SAID[s]}
-              </option>
-            ))}
+            {STAGES_FOR[b.reach]
+              .filter((s) => !(review && s === 'solved'))
+              .map((s) => (
+                <option key={s} value={s}>
+                  {BLOCKER_STAGE_SAID[s]}
+                </option>
+              ))}
           </select>
         ) : (
           <span data-testid="blocker-stage" className="shrink-0 rounded-full px-2 py-0.5 text-sm font-medium text-ink-3 bg-track">
             {BLOCKER_STAGE_SAID[b.stage] ?? b.stage}
+          </span>
+        )}
+        {review && (
+          <span data-testid="blocker-client-review" className="shrink-0 rounded-full px-2 py-0.5 text-sm font-medium text-ink-2 bg-track">
+            {W.clientReview}
           </span>
         )}
         <span className="min-w-px flex-1 text-base text-ink" style={{ textDecoration: open ? undefined : 'line-through' }}>
@@ -163,7 +179,22 @@ function BlockerRow({
         </span>
         {asking && <span>{asking}</span>}
         {b.dropped_reason && <span>{W.droppedBecause(b.dropped_reason)}</span>}
+        {b.outcome && <span data-testid="blocker-outcome">{W.answered(b.outcome)}</span>}
         <span className="min-w-px flex-1" />
+        {canWrite && open && review && (
+          <Button
+            data-testid="blocker-client-approved"
+            disabled={busy}
+            onClick={() => void send(`/blockers/${b.id}`, 'PATCH', { outcome: 'approved' })}
+          >
+            {W.clientApproved}
+          </Button>
+        )}
+        {canWrite && open && review && !changing && (
+          <Button data-testid="blocker-client-changes" disabled={busy} onClick={() => setChanging(true)}>
+            {W.clientChanges}
+          </Button>
+        )}
         {canWrite && open && (b.stage === 'sent' || b.stage === 'scheduled') && (
           <Button data-testid="blocker-chase" disabled={busy} onClick={() => void send(`/blockers/${b.id}/chases`, 'POST', {})}>
             {W.chase}
@@ -175,6 +206,34 @@ function BlockerRow({
           </Button>
         )}
       </div>
+      {canWrite && open && review && changing && (
+        <form
+          className="flex flex-col gap-1"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (change.trim()) void send(`/blockers/${b.id}`, 'PATCH', { outcome: 'changes', fix: change.trim() })
+          }}
+        >
+          <Labelled label={W.changesWhat} tip={W.changesTip}>
+            <span className="flex items-center gap-2">
+              <input
+                {...notALogin}
+                autoFocus
+                data-testid="blocker-changes-text"
+                value={change}
+                maxLength={300}
+                placeholder={W.changesExample}
+                onChange={(e) => setChange(e.target.value)}
+                className={`${fieldLook} flex-1`}
+                style={fieldRing}
+              />
+              <Button type="submit" data-testid="blocker-changes-confirm" disabled={busy || !change.trim()}>
+                {W.changesGo}
+              </Button>
+            </span>
+          </Labelled>
+        </form>
+      )}
       {canWrite && open && dropping && (
         <form
           className="flex items-center gap-2"
@@ -262,6 +321,7 @@ export function BlockersOnTask({
   const [from, setFrom] = useState('')
   const [reach, setReach] = useState<'call' | 'async'>('async')
   const [held, setHeld] = useState<string[]>([])
+  const [review, setReview] = useState(false)
   /* Adding it to one raised for another task: the project's open blockers
      that do not hold it yet, read when the form opens. */
   const [joining, setJoining] = useState(false)
@@ -398,17 +458,18 @@ export function BlockersOnTask({
                 className="flex flex-col gap-3 px-4 py-3"
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (!needed.trim() || !from.trim()) return
+                  if ((!review && !needed.trim()) || !from.trim()) return
                   void send(`/tasks/${taskId}/blockers`, 'POST', {
-                    needed: needed.trim(),
+                    ...(needed.trim() ? { needed: needed.trim() } : {}),
                     from: from.trim(),
                     reach,
-                    ...(held.length ? { issue_ids: held } : {}),
+                    ...(review ? { client_review: true } : held.length ? { issue_ids: held } : {}),
                   }).then((ok) => {
                     if (!ok) return
                     setNeeded('')
                     setFrom('')
                     setHeld([])
+                    setReview(false)
                     setAdding(false)
                   })
                 }}
@@ -421,7 +482,7 @@ export function BlockersOnTask({
                       data-testid="blocker-needed"
                       value={needed}
                       maxLength={500}
-                      placeholder={W.neededExample}
+                      placeholder={review ? W.reviewNeededExample : W.neededExample}
                       onChange={(e) => setNeeded(e.target.value)}
                       className={`${fieldLook} w-64`}
                       style={fieldRing}
@@ -451,10 +512,25 @@ export function BlockersOnTask({
                       <option value="call">{W.call}</option>
                     </select>
                   </Labelled>
+                  <Labelled label={W.clientReview} tip={W.clientReviewTip}>
+                    <span className="flex h-9 items-center">
+                      <input
+                        type="checkbox"
+                        data-testid="blocker-client-review-pick"
+                        checked={review}
+                        onChange={(e) => setReview(e.target.checked)}
+                      />
+                    </span>
+                  </Labelled>
                 </div>
-                {holdsPick}
+                {!review && holdsPick}
                 <span>
-                  <Button type="submit" tone="primary" data-testid="blocker-raise-go" disabled={busy || !needed.trim() || !from.trim()}>
+                  <Button
+                    type="submit"
+                    tone="primary"
+                    data-testid="blocker-raise-go"
+                    disabled={busy || (!review && !needed.trim()) || !from.trim()}
+                  >
                     {W.raiseGo}
                   </Button>
                 </span>

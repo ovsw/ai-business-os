@@ -106,6 +106,13 @@ export const Project = z.object({
    * before sending one more warns. Three unless said.
    */
   sent_limit: z.number().int().optional(),
+  /**
+   * In a project working by stages, whether its site is launched. Not
+   * launched, a task's pull request merges to main once its owner approves
+   * it; launched, it stays open until the client approves, and the PM agent
+   * merges it to Production.
+   */
+  launched: z.boolean().optional(),
 })
 
 /**
@@ -278,6 +285,10 @@ export const Task = z.object({
   rejected_reason: z.string().nullable().optional(),
   /** Why it was canceled. */
   canceled_reason: z.string().nullable().optional(),
+  /** Approved and waiting for its pull request to merge: to `main` or to `production`. */
+  merge_due: z.enum(['main', 'production']).nullable().optional(),
+  /** When its own pull request was merged, until it is sent back. */
+  merged_at: Timestamp.nullable().optional(),
 })
 
 /**

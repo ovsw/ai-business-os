@@ -4,8 +4,9 @@ import { v7 as uuidv7 } from 'uuid'
 import { BlockerReach, BlockerStage, type TaskStage } from '@tracker/shared-schema'
 import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
-import { blockersOf, heldNow, ordered, sayOnTasks, wakeFreed, type BlockerRow } from '../blockers.js'
+import { blockersOf, clientReviewOf, heldNow, ordered, sayOnTasks, wakeFreed, type BlockerRow } from '../blockers.js'
 import { taskStageFromIssues } from '../issues.js'
+import { clientApproved, reopen, reviewed } from '../reviews.js'
 import { forbidden, isInProject, mayEdit, missing } from './objects.js'
 
 /*
@@ -25,6 +26,12 @@ import { forbidden, isInProject, mayEdit, missing } from './objects.js'
  * holds; chasing does not. Closing the last blocker that holds work wakes
  * the agent on it, and the task's stage is worked out again. What holding
  * stops is in `blockers.ts`.
+ *
+ * A blocker raised as a task's client review (#186) holds that one task and
+ * no work: it is the ask to the client to look at it. Its task cannot enter
+ * Client Review without it, and the client's answer is recorded on it —
+ * `outcome` approved or changes wanted — which solves it and moves the task
+ * on (`reviews.ts`).
  */
 
 type Vars = { ctx: AuthContext }
@@ -42,6 +49,16 @@ const BLOCKER_WORDS = {
   reasonWithoutDrop: 'A reason goes with dropping a blocker.',
   notAsked: 'A blocker is chased once it has been sent or scheduled.',
   otherProject: 'A blocker holds tasks of its own project.',
+  reviewWhole: 'A client review is of the whole task, so it names no issues.',
+  reviewOnce: 'This task already has a client review blocker.',
+  reviewOneTask: 'A client review is of one task, so it holds no other.',
+  notReview: 'Only a client review blocker records the client’s answer.',
+  notInClientReview: 'Its task is not in Client Review, so there is no answer to record yet.',
+  reviewNeedsAnswer: 'Record the client’s answer, approved or changes wanted, to solve a client review.',
+  reviewInProgress: 'Its task is in Client Review. Record the client’s answer instead of dropping it.',
+  notOnMain: 'Its pull request isn’t merged to main yet, so the client can’t have seen it there. Record their approval once it is.',
+  saysFix: 'Say what the client wants changed.',
+  fixWithoutChanges: 'A fix goes with the client wanting changes.',
 } as const
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -94,13 +111,16 @@ const answer = (done: unknown, ok: (d: never) => Response, c: { json: (b: unknow
 }
 
 const NewBlocker = z.object({
-  needed: z.string().trim().min(1).max(500),
+  /* Said for a client review unless given: "Client review for" the task. */
+  needed: z.string().trim().min(1).max(500).optional(),
   from: z.string().trim().min(1).max(200),
   reach: BlockerReach,
   /* Raised To Spec unless it is ready to go out already. */
   stage: z.enum(['to_spec', 'ready_to_send']).optional(),
   /* The issues of the task it holds; none holds the whole task. */
   issue_ids: z.array(z.string().uuid()).max(50).optional(),
+  /* The task's client review (#186). */
+  client_review: z.boolean().optional(),
 })
 
 blockers.post('/tasks/:id/blockers', async (c) => {
@@ -109,19 +129,30 @@ blockers.post('/tasks/:id/blockers', async (c) => {
   const body = NewBlocker.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const d = body.data
+  const review = d.client_review === true
+  if (!review && !d.needed) return c.json({ error: { code: 'invalid' } }, 400)
   const issueIds = [...new Set(d.issue_ids ?? [])]
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const t = await holdable(tx, ctx, taskId, issueIds)
     if (typeof t === 'string') return t
+    if (review && issueIds.length) return BLOCKER_WORDS.reviewWhole
+    /* One client review a task, asked of the task held above. */
+    if (review && (await clientReviewOf(tx, taskId))) return BLOCKER_WORDS.reviewOnce
+    const [title] = review && !d.needed ? await tx<{ title: string }[]>`select title from task where id = ${taskId}` : []
+    const needed = d.needed ?? `Client review for ${title?.title ?? ''}`.slice(0, 500).trim()
     /* The owner's, as every ask to a client goes through them for now. */
     const [p] = await tx<{ owner_id: string | null }[]>`select owner_id from project where id = ${t.project_id}`
     const id = uuidv7()
     await tx`
-      insert into external_blocker (id, workspace_id, project_id, author_id, needed, from_whom, reach, stage, assignee_id)
-      values (${id}, ${ctx.workspaceId}, ${t.project_id}, ${ctx.actorId}, ${d.needed}, ${d.from}, ${d.reach},
-              ${d.stage ?? 'to_spec'}, ${p?.owner_id ?? null})`
+      insert into external_blocker (id, workspace_id, project_id, author_id, needed, from_whom, reach, stage, assignee_id, client_review)
+      values (${id}, ${ctx.workspaceId}, ${t.project_id}, ${ctx.actorId}, ${needed}, ${d.from}, ${d.reach},
+              ${d.stage ?? 'to_spec'}, ${p?.owner_id ?? null}, ${review})`
     await hold(tx, ctx, id, t.project_id, taskId, issueIds)
-    await sayOnTasks(tx, ctx, t.project_id, [taskId], { blocker_raised: d.needed, blocker_from: d.from })
+    await sayOnTasks(tx, ctx, t.project_id, [taskId], {
+      blocker_raised: needed,
+      blocker_from: d.from,
+      ...(review ? { client_review: true } : {}),
+    })
     const [b] = await blockersOf(tx, { blocker: id })
     return { blocker: b! }
   })
@@ -141,11 +172,13 @@ blockers.post('/blockers/:id/holds', async (c) => {
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const issueIds = [...new Set(body.data.issue_ids ?? [])]
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [b] = await tx<{ project_id: string; needed: string; from_whom: string; closed: boolean }[]>`
-      select project_id, needed, from_whom, closed_at is not null as closed from external_blocker where id = ${id} for update`
+    const [b] = await tx<{ project_id: string; needed: string; from_whom: string; closed: boolean; client_review: boolean }[]>`
+      select project_id, needed, from_whom, closed_at is not null as closed, client_review
+      from external_blocker where id = ${id} for update`
     if (!b) return 'missing' as const
     const t = await holdable(tx, ctx, body.data.task_id, issueIds)
     if (typeof t === 'string') return t
+    if (b.client_review) return BLOCKER_WORDS.reviewOneTask
     if (t.project_id !== b.project_id) return BLOCKER_WORDS.otherProject
     if (b.closed) return BLOCKER_WORDS.closed
     const [had] = await tx`select 1 from external_blocker_hold where blocker_id = ${id} and task_id = ${body.data.task_id} limit 1`
@@ -167,6 +200,10 @@ const BlockerPatch = z
     asked_on: Day.nullable().optional(),
     /* Why, sent with a move to Dropped and with nothing else. */
     reason: z.string().trim().min(1).max(2000).optional(),
+    /* The client's answer on a client review (#186), which solves it — with
+       the fix, the new issue's title, when they want changes. Sent alone. */
+    outcome: z.enum(['approved', 'changes']).optional(),
+    fix: z.string().trim().min(1).max(300).optional(),
   })
   .refine((p) => Object.keys(p).length > 0)
 
@@ -180,6 +217,7 @@ type Here = {
   asked_on: Date | null
   closed: boolean
   sent_limit: number
+  client_review: boolean
 }
 
 /**
@@ -194,17 +232,41 @@ blockers.patch('/blockers/:id', async (c) => {
   const body = BlockerPatch.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
   const d = body.data
+  if (d.outcome !== undefined && Object.keys(d).some((k) => k !== 'outcome' && k !== 'fix'))
+    return c.json({ error: { code: 'invalid' } }, 400)
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     const [b] = await tx<Here[]>`
       select b.project_id, b.author_id, b.needed, b.from_whom, b.reach, b.stage, b.asked_on,
-             b.closed_at is not null as closed, p.sent_limit
+             b.closed_at is not null as closed, p.sent_limit, b.client_review
       from external_blocker b join project p on p.id = b.project_id
       where b.id = ${id}
       for update of b`
     if (!b) return 'missing' as const
     if (!mayEdit(ctx, b.author_id, b.project_id) || !allowIn(ctx, 'task.create', b.project_id)) return 'forbidden' as const
     if (b.closed) return BLOCKER_WORDS.closed
+    if (d.fix !== undefined && d.outcome !== 'changes') return BLOCKER_WORDS.fixWithoutChanges
+    /* A client review's own task, held for the transaction, and where it stands. */
+    const reviewing = async () => {
+      const [h] = await tx<{ task_id: string }[]>`select task_id from external_blocker_hold where blocker_id = ${id} limit 1`
+      return h ? reviewed(tx, h.task_id) : null
+    }
+    if (d.outcome !== undefined) {
+      if (!b.client_review) return BLOCKER_WORDS.notReview
+      const t = await reviewing()
+      if (!t || t.stage !== 'client_review') return BLOCKER_WORDS.notInClientReview
+      if (d.outcome === 'changes' && !d.fix) return BLOCKER_WORDS.saysFix
+      /* Not launched, the client looks at main: approved only once the merge there is through. */
+      if (d.outcome === 'approved' && !t.launched && t.merge_due === 'main' && t.merged_at === null) return BLOCKER_WORDS.notOnMain
+      await tx`update external_blocker set stage = 'solved', outcome = ${d.outcome}, closed_at = now() where id = ${id}`
+      await sayOnTasks(tx, ctx, b.project_id, [t.id], { blocker_solved: b.needed, client_review: true, outcome: d.outcome })
+      if (d.outcome === 'approved') await clientApproved(tx, ctx, t)
+      else await reopen(tx, ctx, t, d.fix!, { client_answer: 'changes' })
+      const [row] = await blockersOf(tx, { blocker: id })
+      return { blocker: row! }
+    }
     const stage = d.stage ?? b.stage
+    if (b.client_review && stage === 'solved') return BLOCKER_WORDS.reviewNeedsAnswer
+    if (b.client_review && stage === 'dropped' && (await reviewing())?.stage === 'client_review') return BLOCKER_WORDS.reviewInProgress
     const reach = d.reach ?? b.reach
     if ((reach === 'call' && stage === 'sent') || (reach === 'async' && stage === 'scheduled')) return BLOCKER_WORDS.callOrAsync
     if (stage === 'dropped' && !d.reason) return BLOCKER_WORDS.dropReason
