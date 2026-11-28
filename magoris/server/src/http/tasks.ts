@@ -20,7 +20,7 @@ import { typedMentions } from '../naming.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
 import { pageSize } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
-import { heard, relationsOf, tellUnblocked, waiting, waitingOnNow, type Related, type Waiting } from './blocks.js'
+import { byStages, heard, relationsOf, tellUnblocked, waiting, waitingOnNow, type Related, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { liveStatuses } from '../doing.js'
@@ -667,6 +667,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
           where t.id = any(${waitsOn}::uuid[]) and t.deleted_at is null and p.deleted_at is null`
         : []
       if (blockers.length !== waitsOn.length) return 'missing' as const
+      /* "Blocked by" is not used where the waiting task works by stages (#179). */
+      if (waitsOn.length && (await byStages(tx, projectId))) return 'blocked_by_stages' as const
+      if (waiter && (await byStages(tx, waiter.project_id))) return 'blocked_by_stages' as const
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
@@ -848,6 +851,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   if (made === 'assignee') return c.json(notOnIt, 400)
   if (made === 'one_assignee') return c.json(oneOnIt, 400)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
+  if (made === 'blocked_by_stages') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.blockedByNotUsed } }, 409)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}), ...(row ? { task: row } : {}) }, 201) : c.json(missing, 404)
 })

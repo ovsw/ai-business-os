@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BlockerOnTask, IssueOnTask } from '@tracker/shared-schema'
 import { BLOCKERS as W, BLOCKER_STAGE_SAID } from '../words/blockers.js'
-import { dayMonth } from '../data/words.js'
+import { ACTS, dayMonth } from '../data/words.js'
 import { api } from '../data/api.js'
 import { Button, Hairline, Panel, SectionHead, notALogin } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
@@ -28,7 +28,7 @@ const said = (iso: string) => {
 }
 
 /** A field's name, with what it is for a hover away. */
-function Labelled({ label, tip, children }: { label: string; tip: string; children: React.ReactNode }) {
+export function Labelled({ label, tip, children }: { label: string; tip: string; children: React.ReactNode }) {
   return (
     <label className="flex min-w-px flex-col gap-1">
       <span className="flex items-center gap-1 text-sm text-ink-2">
@@ -238,6 +238,7 @@ function useSend(onChanged: () => void) {
  */
 export function BlockersOnTask({
   taskId,
+  projectId,
   blockers,
   issues,
   waits,
@@ -245,6 +246,8 @@ export function BlockersOnTask({
   onChanged,
 }: {
   taskId: string
+  /** Its project, whose other open blockers this task can be added to. */
+  projectId: string
   blockers: BlockerOnTask[]
   issues: IssueOnTask[]
   /** Whether it is waiting on the client, as the server worked out. */
@@ -259,8 +262,54 @@ export function BlockersOnTask({
   const [from, setFrom] = useState('')
   const [reach, setReach] = useState<'call' | 'async'>('async')
   const [held, setHeld] = useState<string[]>([])
+  /* Adding it to one raised for another task: the project's open blockers
+     that do not hold it yet, read when the form opens. */
+  const [joining, setJoining] = useState(false)
+  const [others, setOthers] = useState<BlockerOnTask[] | null>(null)
+  const [joinFailed, setJoinFailed] = useState(false)
+  const [picked, setPicked] = useState('')
   const open = blockers.filter((b) => !b.closed_at)
   const shut = blockers.filter((b) => b.closed_at)
+
+  const openJoin = () => {
+    setAdding(false)
+    setHeld([])
+    setJoining(true)
+    setOthers(null)
+    setJoinFailed(false)
+    setPicked('')
+    api<{ blockers: BlockerOnTask[] }>(`/projects/${projectId}/blockers`)
+      .then((r) => setOthers(r.blockers.filter((b) => !b.closed_at && !b.holds.some((h) => h.task_id === taskId))))
+      .catch(() => setJoinFailed(true))
+  }
+
+  /* Which issues it holds, the same for a new blocker and one joined. */
+  const holdsPick = issues.length > 0 && (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="flex items-center gap-1 text-sm text-ink-2">
+        {W.holds}
+        <span
+          title={W.holdsTip}
+          aria-label={W.holdsTip}
+          className="flex size-4 items-center justify-center rounded-full text-[10px] font-semibold text-ink-3 bg-track"
+        >
+          ?
+        </span>
+      </legend>
+      {issues.map((i) => (
+        <label key={i.id} className="flex items-center gap-2 text-base text-ink">
+          <input
+            type="checkbox"
+            data-testid="blocker-holds-issue"
+            checked={held.includes(i.id)}
+            onChange={(e) => setHeld((h) => (e.target.checked ? [...h, i.id] : h.filter((x) => x !== i.id)))}
+          />
+          {i.title}
+        </label>
+      ))}
+      {held.length === 0 && <span className="text-sm text-ink-3">{W.wholeTask}</span>}
+    </fieldset>
+  )
 
   return (
     <section data-testid="task-blockers" className="flex flex-col gap-2">
@@ -278,11 +327,68 @@ export function BlockersOnTask({
         {canWrite && (
           <>
             {blockers.length > 0 && <Hairline inset={16} />}
-            {!adding ? (
-              <div className="px-4 py-2">
+            {joining ? (
+              <form
+                data-testid="blocker-join"
+                className="flex flex-col gap-3 px-4 py-3"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!picked) return
+                  void send(`/blockers/${picked}/holds`, 'POST', {
+                    task_id: taskId,
+                    ...(held.length ? { issue_ids: held } : {}),
+                  }).then((ok) => {
+                    if (!ok) return
+                    setHeld([])
+                    setJoining(false)
+                  })
+                }}
+              >
+                {others && others.length === 0 ? (
+                  <span className="text-sm text-ink-3">{W.joinNone}</span>
+                ) : (
+                  <Labelled label={W.joinWhich} tip={W.joinTip}>
+                    <select
+                      autoFocus
+                      data-testid="blocker-join-pick"
+                      value={picked}
+                      disabled={!others}
+                      onChange={(e) => setPicked(e.target.value)}
+                      className={`${fieldLook} w-96 max-w-full`}
+                      style={fieldRing}
+                    >
+                      <option value="" disabled>
+                        {W.joinPick}
+                      </option>
+                      {(others ?? []).map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.needed} · {b.from}
+                        </option>
+                      ))}
+                    </select>
+                  </Labelled>
+                )}
+                {joinFailed && <span className="text-sm text-danger">{W.notRead}</span>}
+                {others && others.length > 0 && holdsPick}
+                <span className="flex items-center gap-2">
+                  {others && others.length > 0 && (
+                    <Button type="submit" tone="primary" data-testid="blocker-join-go" disabled={busy || !picked}>
+                      {W.joinGo}
+                    </Button>
+                  )}
+                  <Button type="button" onClick={() => setJoining(false)}>
+                    {ACTS.close}
+                  </Button>
+                </span>
+              </form>
+            ) : !adding ? (
+              <div className="flex flex-wrap gap-2 px-4 py-2">
                 <Button data-testid="blocker-raise-open" onClick={() => setAdding(true)}>
                   <Icon name="plus" size={14} />
                   {W.raise}
+                </Button>
+                <Button data-testid="blocker-join-open" onClick={openJoin}>
+                  {W.join}
                 </Button>
               </div>
             ) : (
@@ -345,32 +451,7 @@ export function BlockersOnTask({
                     </select>
                   </Labelled>
                 </div>
-                {issues.length > 0 && (
-                  <fieldset className="flex flex-col gap-1">
-                    <legend className="flex items-center gap-1 text-sm text-ink-2">
-                      {W.holds}
-                      <span
-                        title={W.holdsTip}
-                        aria-label={W.holdsTip}
-                        className="flex size-4 items-center justify-center rounded-full text-[10px] font-semibold text-ink-3 bg-track"
-                      >
-                        ?
-                      </span>
-                    </legend>
-                    {issues.map((i) => (
-                      <label key={i.id} className="flex items-center gap-2 text-base text-ink">
-                        <input
-                          type="checkbox"
-                          data-testid="blocker-holds-issue"
-                          checked={held.includes(i.id)}
-                          onChange={(e) => setHeld((h) => (e.target.checked ? [...h, i.id] : h.filter((x) => x !== i.id)))}
-                        />
-                        {i.title}
-                      </label>
-                    ))}
-                    {held.length === 0 && <span className="text-sm text-ink-3">{W.wholeTask}</span>}
-                  </fieldset>
-                )}
+                {holdsPick}
                 <span>
                   <Button type="submit" tone="primary" data-testid="blocker-raise-go" disabled={busy || !needed.trim() || !from.trim()}>
                     {W.raiseGo}

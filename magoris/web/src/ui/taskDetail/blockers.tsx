@@ -43,6 +43,7 @@ export function Blockers({
   adding: held,
   onAdding,
   bare = false,
+  noNew = false,
   self,
 }: {
   taskId: string
@@ -63,11 +64,15 @@ export function Blockers({
   onAdding?: (to: boolean) => void
   /** No button of its own while there is nothing yet: the screen draws it. */
   bare?: boolean
+  /** Nothing added, only shown and taken away: a project that works by
+      stages, where what holds a task is an external blocker (#179). */
+  noNew?: boolean
   /** The waiting task's project and handle, for a blocker made new in the task window. */
   self: { projectId: string; handle: string }
 }) {
   const [own, setOwn] = useState(false)
-  const adding = held ?? own
+  const mayAdd = canWrite && !noNew
+  const adding = mayAdd && (held ?? own)
   const setAdding = (to: boolean) => {
     setOwn(to)
     onAdding?.(to)
@@ -323,7 +328,7 @@ export function Blockers({
     </form>
   )
 
-  if (blockedBy.length === 0 && blocks.length === 0 && !canWrite) return null
+  if (blockedBy.length === 0 && blocks.length === 0 && !mayAdd) return null
   /* The window first and always in the same place, so the first blocker
      drawn does not move it — moved, it would open again on its first title. */
   /* Nothing to show and its button drawn elsewhere: no empty section to
@@ -338,9 +343,7 @@ export function Blockers({
           <>
             <div className="flex items-center justify-between">
               <SectionHead>{W.blockedBy}</SectionHead>
-              {canWrite && (
-                <Round icon="plusThin" label={W.addBlocker} testId="add-blocker" on={adding} onPress={() => setAdding(!adding)} />
-              )}
+              {mayAdd && <Round icon="plusThin" label={W.addBlocker} testId="add-blocker" on={adding} onPress={() => setAdding(!adding)} />}
             </div>
             <Panel>
               {blockedBy.map((b, i) => (
@@ -353,7 +356,7 @@ export function Blockers({
           </>
         )}
         {finder}
-        {blockedBy.length === 0 && canWrite && !adding && !bare && (
+        {blockedBy.length === 0 && mayAdd && !adding && !bare && (
           <button
             type="button"
             data-testid="add-blocker"
