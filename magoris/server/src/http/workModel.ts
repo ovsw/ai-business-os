@@ -124,26 +124,38 @@ const SETTING_WORDS = {
 } as const
 
 /**
- * A switched project's own settings, by whoever runs its tools (#184): how
- * many asks it may have in Sent before sending one more warns.
+ * A switched project's own settings, by whoever runs its tools: how many
+ * asks it may have in Sent before sending one more warns (#184), and
+ * whether its site is launched, which decides when a task's pull request is
+ * merged (#186). Either or both.
  */
 workModel.patch('/projects/:projectId/work-model', async (c) => {
   const ctx = c.get('ctx')
   const projectId = c.req.param('projectId')
   if (ctx.viaGithub || ctx.viaImport || !allowIn(ctx, 'project.tools', projectId)) return c.json(forbidden, 403)
-  const body = z.object({ sent_limit: z.number().int().min(1).max(99) }).safeParse(await c.req.json().catch(() => ({})))
+  const body = z
+    .object({ sent_limit: z.number().int().min(1).max(99).optional(), launched: z.boolean().optional() })
+    .refine((p) => p.sent_limit !== undefined || p.launched !== undefined)
+    .safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const d = body.data
   const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (!(await isInProject(tx, projectId))) return 'missing' as const
-    const [p] = await tx<{ work_model: boolean; sent_limit: number }[]>`
-      select work_model, sent_limit from project where id = ${projectId} for update`
+    const [p] = await tx<{ work_model: boolean; sent_limit: number; launched: boolean }[]>`
+      select work_model, sent_limit, launched from project where id = ${projectId} for update`
     if (!p) return 'missing' as const
     if (!p.work_model) return 'plain' as const
-    if (p.sent_limit !== body.data.sent_limit) {
-      await tx`update project set sent_limit = ${body.data.sent_limit}, updated_at = now() where id = ${projectId}`
-      await record(tx, ctx, 'project.update', { projectId, meta: { sent_limit: body.data.sent_limit } })
+    const sentLimit = d.sent_limit ?? p.sent_limit
+    const launched = d.launched ?? p.launched
+    const meta = {
+      ...(sentLimit !== p.sent_limit ? { sent_limit: sentLimit } : {}),
+      ...(launched !== p.launched ? { launched } : {}),
     }
-    return { sent_limit: body.data.sent_limit }
+    if (Object.keys(meta).length) {
+      await tx`update project set sent_limit = ${sentLimit}, launched = ${launched}, updated_at = now() where id = ${projectId}`
+      await record(tx, ctx, 'project.update', { projectId, meta })
+    }
+    return { sent_limit: sentLimit, launched }
   })
   if (done === 'missing') return c.json(missing, 404)
   if (done === 'plain') return c.json({ error: { code: 'conflict', message: SETTING_WORDS.notSwitched } }, 409)

@@ -525,6 +525,37 @@ export const ERRORS_FR: Record<string, string> = {
   'Say what is missing.': 'Dites ce qui manque.',
   'Say what planning missed, to clear it.': 'Dites ce que la planification a manqué, pour le lever.',
   'This internal blocker has already been cleared.': 'Ce blocage interne a déjà été levé.',
+  /* `stages.ts`, `http/reviews.ts` and `http/blockers.ts`: the two reviews (#186). */
+  'A task leaves Internal Review when its owner approves it or sends it back.':
+    'Une tâche quitte la revue interne quand son propriétaire l’approuve ou la renvoie.',
+  'A task leaves Client Review with the client’s answer, recorded on its client review blocker.':
+    'Une tâche quitte la revue client avec la réponse du client, notée sur son blocage de revue client.',
+  'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.':
+    'Une tâche est terminée une fois approuvée. Seule une tâche minuscule faite par son propriétaire peut sauter la revue interne.',
+  'A task goes to Client Review when its owner approves it in Internal Review.':
+    'Une tâche passe en revue client quand son propriétaire l’approuve en revue interne.',
+  'A task needs a client review blocker to go to Client Review. Add one first.':
+    'Une tâche a besoin d’un blocage de revue client pour passer en revue client. Ajoutez-en un d’abord.',
+  'Only a task in a project that works by stages is reviewed.': 'Seule une tâche d’un projet qui travaille par étapes est revue.',
+  'Only a task in Internal Review can be approved or sent back.': 'Seule une tâche en revue interne peut être approuvée ou renvoyée.',
+  'Only the project’s owner approves or sends back a task in Internal Review.':
+    'Seul le propriétaire du projet approuve ou renvoie une tâche en revue interne.',
+  'Add a client review blocker to the task to send it to Client Review.':
+    'Ajoutez un blocage de revue client à la tâche pour l’envoyer en revue client.',
+  'Say what needs fixing, to send it back.': 'Dites ce qu’il faut corriger, pour la renvoyer.',
+  'A client review is of the whole task, so it names no issues.':
+    'Une revue client porte sur toute la tâche, elle ne nomme donc aucun ticket.',
+  'This task already has a client review blocker.': 'Cette tâche a déjà un blocage de revue client.',
+  'A client review is of one task, so it holds no other.': 'Une revue client porte sur une seule tâche, elle n’en bloque donc pas d’autre.',
+  'Only a client review blocker records the client’s answer.': 'Seul un blocage de revue client note la réponse du client.',
+  'Its task is not in Client Review, so there is no answer to record yet.':
+    'Sa tâche n’est pas en revue client, il n’y a donc pas encore de réponse à noter.',
+  'Record the client’s answer, approved or changes wanted, to solve a client review.':
+    'Notez la réponse du client, approuvé ou modifications demandées, pour résoudre une revue client.',
+  'Its task is in Client Review. Record the client’s answer instead of dropping it.':
+    'Sa tâche est en revue client. Notez la réponse du client plutôt que de l’abandonner.',
+  'Say what the client wants changed.': 'Dites ce que le client veut changer.',
+  'A fix goes with the client wanting changes.': 'Une correction accompagne des modifications demandées par le client.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */

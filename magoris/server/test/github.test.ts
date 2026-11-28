@@ -2321,6 +2321,164 @@ test('a switched project: an issue an external blocker holds does not start buil
   assert.equal((await w.read(task)).task.list_id, w.at.internal_review)
 })
 
+/*
+ * #186: the reviews and merging, as GitHub meets them. Whether the site is
+ * launched decides when the task's own pull request — from its branch,
+ * named for its handle — merges; GitHub saying it merged is what makes an
+ * approved task Done. The reviews themselves are in
+ * `work-model-reviews.test.ts`.
+ */
+
+/** A linked, switched project with its PM agent, and a way to bring a task to Internal Review through GitHub. */
+async function reviewing(name: string) {
+  const w = await byStages(name)
+  const made = await w.call('POST', '/agents', {
+    name: 'PM',
+    project_ids: [w.project],
+    reach: 'webhook',
+    url: 'https://93.184.215.14/hook',
+  })
+  assert.equal(made.status, 201, await made.clone().text())
+  const agent = (await made.json()) as { agent_id: string; token: string }
+  let n = 600
+  const pull = (over: Record<string, unknown>) => ({
+    number: ++n,
+    title: 'Work',
+    body: '',
+    html_url: `https://github.com/${w.repo.full_name}/pull/${n}`,
+    state: 'closed',
+    draft: false,
+    merged: true,
+    merged_at: new Date().toISOString(),
+    user: { login: 'yuri' },
+    author_association: 'MEMBER',
+    ...over,
+  })
+  /** Planned with one issue, whose pull request merged into the task's branch: Built, and the task in Internal Review. */
+  const built = async (title: string) => {
+    const { id, handle } = await w.planned(title)
+    await w.issue(id, `${title}: build`, { stage: 'to_build' })
+    await drain()
+    const [issue] = (await w.read(id)).issues
+    assert.equal((await w.call('PATCH', `/tasks/${id}`, { list_id: w.at.planned })).status, 200)
+    await w.github('pull_request', {
+      action: 'closed',
+      pull_request: pull({
+        body: `Closes #${issue!.number}`,
+        head: { ref: `${issue!.number}-work`, sha: `i${n}`, repo: { id: w.repo.id } },
+        base: { ref: handle.toLowerCase() },
+      }),
+    })
+    await githubWork(20, '0')
+    assert.equal((await w.read(id)).task.list_id, w.at.internal_review)
+    return { id, handle }
+  }
+  /** The task's own pull request merged into main. */
+  const merged = async (handle: string) => {
+    await w.github('pull_request', {
+      action: 'closed',
+      pull_request: pull({
+        title: handle,
+        head: { ref: handle.toLowerCase(), sha: `t${n}`, repo: { id: w.repo.id } },
+        base: { ref: 'main' },
+      }),
+    })
+    await githubWork(20, '0')
+  }
+  type Task = { list_id: string; assignee_ids: string[]; merge_due: string | null; completed_at: string | null }
+  const task = async (id: string) => (await w.read(id)).task as unknown as Task
+  /** What the agent was told it was given, by task. */
+  const told = async (id: string) => {
+    const r = await app.request('/api/inbox?limit=100', { headers: { authorization: `Bearer ${agent.token}` } })
+    const notes = ((await r.json()) as { notifications: { object_id: string; reason: string; what: string | null }[] }).notifications
+    return notes.filter((x) => x.object_id === id && x.reason === 'assigned').map((x) => x.what)
+  }
+  const review = (id: string, body: Record<string, unknown>) => w.call('POST', `/tasks/${id}/review`, body)
+  const clientReview = async (id: string) => {
+    const r = await w.call('POST', `/tasks/${id}/blockers`, { client_review: true, from: 'Client', reach: 'async' })
+    assert.equal(r.status, 201, await r.clone().text())
+    return ((await r.json()) as { blocker: { id: string } }).blocker.id
+  }
+  return { ...w, agent: agent.agent_id, built, merged, task, told, review, clientReview }
+}
+
+test('a switched site not launched: approval merges the task’s pull request to main, and a skipped Client Review is Done once it has', async () => {
+  const w = await reviewing('Unlaunched')
+
+  // Client Review skipped: the PM agent is given the merge to main, and the task waits in Internal Review.
+  const skip = await w.built('Footer')
+  assert.equal((await w.review(skip.id, { verdict: 'approved', client_review: false })).status, 200)
+  let t = await w.task(skip.id)
+  assert.equal(t.list_id, w.at.internal_review)
+  assert.equal(t.merge_due, 'main')
+  assert.deepEqual(t.assignee_ids, [w.agent])
+  assert.deepEqual(await w.told(skip.id), ['Approved. Merge its pull request to main.'])
+  await w.merged(skip.handle)
+  t = await w.task(skip.id)
+  assert.equal(t.list_id, w.at.done)
+  assert.ok(t.completed_at)
+  assert.equal(t.merge_due, null)
+
+  // To Client Review: merged to main first, which is what the client looks at; their yes makes it Done.
+  const shown = await w.built('Header')
+  const asked = await w.clientReview(shown.id)
+  assert.equal((await w.review(shown.id, { verdict: 'approved', client_review: true })).status, 200)
+  t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.client_review)
+  assert.equal(t.merge_due, 'main')
+  await w.merged(shown.handle)
+  t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.client_review, 'still with the client')
+  assert.equal(t.merge_due, null)
+  assert.equal((await w.call('PATCH', `/blockers/${asked}`, { outcome: 'approved' })).status, 200)
+  assert.equal((await w.task(shown.id)).list_id, w.at.done)
+
+  // Merged before it was approved: nothing left to wait for.
+  const early = await w.built('Sitemap')
+  await w.merged(early.handle)
+  assert.equal((await w.task(early.id)).list_id, w.at.internal_review)
+  assert.equal((await w.review(early.id, { verdict: 'approved', client_review: false })).status, 200)
+  assert.equal((await w.task(early.id)).list_id, w.at.done)
+})
+
+test('a switched site that is launched: the pull request stays open through Client Review, and the PM agent merges it to Production', async () => {
+  const w = await reviewing('Launched')
+  const set = await w.call('PATCH', `/projects/${w.project}/work-model`, { launched: true })
+  assert.equal(set.status, 200, await set.clone().text())
+  assert.equal(((await set.json()) as { launched: boolean }).launched, true)
+  const project = (await (await w.call('GET', `/projects/${w.project}`)).json()) as { project?: { launched: boolean }; launched?: boolean }
+  assert.equal(project.project?.launched ?? project.launched, true)
+
+  // Client Review skipped: the PM agent is woken to merge to Production straight after the approval.
+  const skip = await w.built('Banner')
+  assert.equal((await w.review(skip.id, { verdict: 'approved', client_review: false })).status, 200)
+  let t = await w.task(skip.id)
+  assert.equal(t.merge_due, 'production')
+  assert.deepEqual(await w.told(skip.id), ['Approved. Merge its pull request to Production.'])
+  await w.merged(skip.handle)
+  assert.equal((await w.task(skip.id)).list_id, w.at.done)
+
+  // Client Review: nothing merged on approval, the client reviews the pull request's preview.
+  const shown = await w.built('Pricing')
+  const asked = await w.clientReview(shown.id)
+  assert.equal((await w.review(shown.id, { verdict: 'approved', client_review: true })).status, 200)
+  t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.client_review)
+  assert.equal(t.merge_due, null)
+  assert.deepEqual(await w.told(shown.id), [])
+  // The client approves: the PM agent merges it to Production, and then it is Done.
+  assert.equal((await w.call('PATCH', `/blockers/${asked}`, { outcome: 'approved' })).status, 200)
+  t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.client_review)
+  assert.equal(t.merge_due, 'production')
+  assert.deepEqual(t.assignee_ids, [w.agent])
+  assert.deepEqual(await w.told(shown.id), ['Approved. Merge its pull request to Production.'])
+  await w.merged(shown.handle)
+  t = await w.task(shown.id)
+  assert.equal(t.list_id, w.at.done)
+  assert.ok(t.completed_at)
+})
+
 test('a project that has not been switched keeps an issue as a task, as before', async () => {
   const w = await synced('Unswitched')
   const repo = repoNamed('unswitched')

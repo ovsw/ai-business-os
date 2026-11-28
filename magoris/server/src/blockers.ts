@@ -17,6 +17,10 @@ import { say, type Language } from './words.js'
  * by the stage Magoris works out from its issues. The refusal names the
  * blocker. "Waiting on client" is worked out by `task_waits_on_client`
  * (migration 318e), never stored.
+ *
+ * A task's client review is an external blocker too (#186), but it holds
+ * no work: the task is built already, and the blocker is the ask to the
+ * client to look at it. So none of the holding here counts it.
  */
 
 /** The stages a blocker is open in; Solved and Dropped close it. */
@@ -37,7 +41,7 @@ export async function issueHolder(tx: Tx, issueId: string): Promise<Holder | nul
     from task_issue i
     join external_blocker_hold h on h.task_id = i.task_id and (h.issue_id = i.id or h.issue_id is null)
     join external_blocker b on b.id = h.blocker_id
-    where i.id = ${issueId} and b.closed_at is null
+    where i.id = ${issueId} and b.closed_at is null and not b.client_review
     order by b.created_at, b.id
     limit 1`
   return b ?? null
@@ -48,7 +52,18 @@ export async function taskHolder(tx: Tx, taskId: string): Promise<Holder | null>
   const [b] = await tx<Holder[]>`
     select b.id, b.needed, b.from_whom
     from external_blocker_hold h join external_blocker b on b.id = h.blocker_id
-    where h.task_id = ${taskId} and b.closed_at is null
+    where h.task_id = ${taskId} and b.closed_at is null and not b.client_review
+    order by b.created_at, b.id
+    limit 1`
+  return b ?? null
+}
+
+/** The task's open client review blocker (#186), or null. */
+export async function clientReviewOf(tx: Tx, taskId: string): Promise<{ id: string } | null> {
+  const [b] = await tx<{ id: string }[]>`
+    select b.id
+    from external_blocker_hold h join external_blocker b on b.id = h.blocker_id
+    where h.task_id = ${taskId} and b.client_review and b.closed_at is null
     order by b.created_at, b.id
     limit 1`
   return b ?? null
@@ -69,6 +84,9 @@ export type BlockerRow = {
   /** The last day it was asked or chased, for how overdue it is. */
   last_asked_on: string | null
   dropped_reason: string | null
+  /** Whether it is its task's client review (#186), and the client's answer once solved. */
+  client_review: boolean
+  outcome: 'approved' | 'changes' | null
   closed_at: string | null
   created_at: string
   holds: HoldRow[]
@@ -104,6 +122,8 @@ export async function blockersOf(
       asked_on: Date | null
       chased_on: Date[]
       dropped_reason: string | null
+      client_review: boolean
+      outcome: 'approved' | 'changes' | null
       closed_at: Date | null
       created_at: Date
       holds: HoldRow[] | null
@@ -111,7 +131,7 @@ export async function blockersOf(
     }[]
   >`
     select b.id, b.project_id, b.needed, b.from_whom, b.reach, b.stage, b.assignee_id, b.asked_on,
-           b.chased_on, b.dropped_reason, b.closed_at, b.created_at,
+           b.chased_on, b.dropped_reason, b.client_review, b.outcome, b.closed_at, b.created_at,
            (select json_agg(json_build_object(
                      'task_id', x.task_id, 'number', x.number, 'title', x.title, 'whole', x.whole, 'issue_ids', x.issue_ids)
                    order by x.first, x.task_id)
@@ -152,6 +172,8 @@ export async function blockersOf(
       chased_on: chased,
       last_asked_on: last.at(-1) ?? null,
       dropped_reason: r.dropped_reason,
+      client_review: r.client_review,
+      outcome: r.outcome,
       closed_at: r.closed_at ? r.closed_at.toISOString() : null,
       created_at: r.created_at.toISOString(),
       holds: r.holds ?? [],
@@ -199,7 +221,8 @@ export async function heldNow(tx: Tx, taskIds: string[]): Promise<Set<string>> {
     where i.task_id = any(${taskIds}::uuid[]) and i.stage <> 'built'
       and exists (
         select 1 from external_blocker_hold h join external_blocker b on b.id = h.blocker_id
-        where h.task_id = i.task_id and (h.issue_id = i.id or h.issue_id is null) and b.closed_at is null)
+        where h.task_id = i.task_id and (h.issue_id = i.id or h.issue_id is null) and b.closed_at is null
+          and not b.client_review)
     union all
     select t.id || ':' as key
     from task t
@@ -207,7 +230,7 @@ export async function heldNow(tx: Tx, taskIds: string[]): Promise<Set<string>> {
       and not exists (select 1 from task_issue i where i.task_id = t.id and i.stage <> 'built')
       and exists (
         select 1 from external_blocker_hold h join external_blocker b on b.id = h.blocker_id
-        where h.task_id = t.id and b.closed_at is null)`
+        where h.task_id = t.id and b.closed_at is null and not b.client_review)`
   return new Set(rows.map((r) => r.key))
 }
 

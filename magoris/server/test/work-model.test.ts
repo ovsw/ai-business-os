@@ -190,7 +190,9 @@ test('a task is canceled with a reason from any stage after Triage, and only the
   )
   await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.planning, size: 'tiny' })
   assert.match(await refusal(await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.rejected, reason: 'No' })), /Cancel the task/)
-  for (const stage of ['planned', 'work_started', 'internal_review', 'client_review']) {
+  // Client Review is entered only through the owner's approval (#186), and
+  // canceling from there is in `work-model-reviews.test.ts`.
+  for (const stage of ['planned', 'work_started', 'internal_review']) {
     assert.equal((await call('PATCH', `/tasks/${t}`, me.token, { list_id: at[stage] })).status, 200)
   }
   assert.match(await refusal(await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.canceled })), /why/)

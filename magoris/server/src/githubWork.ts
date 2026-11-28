@@ -151,6 +151,7 @@ async function pull(r: Linked, p: Record<string, any>, byStages = false): Promis
 
   if (byStages) {
     await issuesOfPull(r, p, state)
+    if (state === 'merged') await taskPullMerged(r, p)
     return
   }
   /* What moves, and only when the pull request itself changed state — an
@@ -225,7 +226,8 @@ async function push(r: Linked, p: Record<string, any>, byStages = false): Promis
  * issues it names — `#34` in its words, or its branch `34-fix-login` —
  * are Building while it is open, and Built once it is merged into the
  * task's own branch, named for the task's handle. A pull request merged
- * anywhere else, the task's own into main among them, finishes nothing.
+ * anywhere else finishes no issue; the task's own into main is said to
+ * the task (`taskPullMerged`).
  */
 async function issuesOfPull(r: Linked, p: Record<string, any>, state: 'open' | 'closed' | 'merged'): Promise<void> {
   const pr = p.pull_request
@@ -238,6 +240,33 @@ async function issuesOfPull(r: Linked, p: Record<string, any>, state: 'open' | '
   await moveIssues(r, named, (task) =>
     state === 'open' ? 'building' : state === 'merged' && isTaskBranch(base, r.project_key, task) ? 'built' : null,
   )
+}
+
+/**
+ * The task's own pull request — from its branch, named for its handle —
+ * merged into the default branch (#186): said to `POST
+ * /api/tasks/:id/merged`, as the person who linked the repository with a
+ * token that says GitHub caused it. A task approved and waiting for that
+ * merge is Done once it is through; one not approved yet only keeps that it
+ * was merged.
+ */
+async function taskPullMerged(r: Linked, p: Record<string, any>): Promise<void> {
+  const pr = p.pull_request
+  if (p.action !== 'closed') return
+  const head = String(pr.head?.ref ?? '')
+  const base = String(pr.base?.ref ?? '')
+  if (!base || base !== String(p.repository?.default_branch ?? 'main')) return
+  const number = handlesIn(head.slice(0, 300), r.project_key).named.find((n) => isTaskBranch(head, r.project_key, n))
+  if (number === undefined) return
+  const [task] = await numbered(r, [number])
+  if (!task) return
+  const token = await issueAccessToken({ sub: r.linked_by, workspace_id: r.workspace_id, via: 'github' })
+  const res = await app.request(`/api/tasks/${task}/merged`, {
+    method: 'POST',
+    headers: { ...fromInside(), authorization: `Bearer ${token}` },
+  })
+  if (res.status >= 500) throw new Later(`merging ${task} → ${res.status}`)
+  if (!res.ok) console.log(`github: ${task} not marked merged, ${res.status}`)
 }
 
 /**
