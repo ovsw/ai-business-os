@@ -1,5 +1,11 @@
 import type { Repeat } from '@tracker/shared-schema'
-import { type BlockerOnTask, type IssueOnTask, type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
+import {
+  type BlockerOnTask,
+  type InternalBlockerOnTask,
+  type IssueOnTask,
+  type PullOnTask,
+  type PersonInWorkspace,
+} from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
 import { primeUrls } from '../../data/files.js'
@@ -301,6 +307,8 @@ export type Read = {
   /** The external blockers that hold it, and whether it waits on the client (#184). */
   blockers?: BlockerOnTask[]
   waits_on_client?: boolean
+  /** Its internal blockers still on, pinned to the top of its thread (#185). */
+  internal_blockers?: InternalBlockerOnTask[]
   /** Asked for on the project's feedback page. */
   feedback?: { email: string | null } | null
 }

@@ -302,10 +302,14 @@ export async function addComment(
   /** A question with choices, on a task, asked of these people or of the
       task's. */
   question: { choices: Choice[]; to: string[] | null } | null = null,
+  /** A transaction already open, for a comment written with something else
+      that must stand or fall with it — an internal blocker's (#185). */
+  within: Tx | null = null,
 ): Promise<{ id: string; quote?: string; asked?: string[] } | null | 'anchor_gone' | 'anchor_empty' | 'nobody_to_ask'> {
   if (!allow(ctx, 'content.create', { inProject: true })) return null
   const id = uuidv7()
-  return withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const inTx = <T>(f: (tx: Tx) => Promise<T>): Promise<T> => (within ? f(within) : withActor(ctx.actorId, ctx.workspaceId, f))
+  return inTx(async (tx) => {
     if (!(await isInProject(tx, projectId))) return null
     /* An anchor starts a thread: a reply is on its thread's words already. */
     if (anchor && answering) return null

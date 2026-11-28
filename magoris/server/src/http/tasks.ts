@@ -5,6 +5,7 @@ import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared
 import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
 import { issuesOf, taskStageFromIssues } from '../issues.js'
 import { blockersOf, dropWithTask } from '../blockers.js'
+import { blockersOn } from './internalBlockers.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -1155,6 +1156,8 @@ tasks.get('/tasks/:id', async (c) => {
     /* What it waits on and what waits on it.
        After the task is known to be there, and as the reader. */
     const related = await relationsOf(tx, id)
+    /* Its internal blockers still on, each with its pinned comment (#185). */
+    const internal_blockers = await blockersOn(tx, { task: id })
     /* Not its words drawn out for search: the body is here already, and
        `said` is the index's, not the contract's. */
     const { said: _said, ...t } = whole as Record<string, unknown>
@@ -1192,6 +1195,7 @@ tasks.get('/tasks/:id', async (c) => {
       issues,
       blockers: held,
       waits_on_client: waits[0]?.waits === true,
+      internal_blockers,
     }
   })
   if (!row) return c.json(missing, 404)

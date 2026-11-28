@@ -984,7 +984,32 @@ export const TaskRead = z.object({
   blockers: z.array(z.lazy(() => BlockerOnTask)).optional(),
   /** Whether it is waiting on the client: an open blocker holds it and nothing left in it can move. */
   waits_on_client: z.boolean().optional(),
+  /** Its internal blockers still on, oldest first, in a project switched to the work model; empty elsewhere. */
+  internal_blockers: z.array(z.lazy(() => InternalBlockerOnTask)).optional(),
 })
+
+/**
+ * An internal blocker on a task or one of its issues, in a project switched
+ * to the work model: an agent stuck because it needs something from a
+ * person. Its comment is pinned to the top of the task while it is on.
+ */
+export const InternalBlockerOnTask = z.object({
+  id: Uuid,
+  task_id: Uuid,
+  /** The issue it is on, or null when it is on the task itself. */
+  issue_id: Uuid.nullable(),
+  issue_title: z.string().nullable(),
+  /** The agent that raised it, and is handed it back once it is cleared. */
+  raised_by: Uuid,
+  raised_by_name: z.string().nullable(),
+  raised_at: z.string(),
+  hand_back_to: Uuid,
+  /** What is missing; null if that comment was taken away. */
+  comment: z.object({ id: Uuid, body: RichText }).nullable(),
+  cleared_by: Uuid.nullable(),
+  cleared_at: z.string().nullable(),
+})
+export type InternalBlockerOnTask = z.infer<typeof InternalBlockerOnTask>
 
 /**
  * An issue of a task, in a project switched to the work model: one piece of

@@ -508,6 +508,23 @@ export const ERRORS_FR: Record<string, string> = {
   'A blocker is chased once it has been sent or scheduled.': 'Un blocage se relance une fois envoyé ou planifié.',
   'A blocker holds tasks of its own project.': 'Un blocage bloque des tâches de son propre projet.',
   'Only a project that works by stages has this setting.': 'Seul un projet qui travaille par étapes a ce réglage.',
+  /* `http/internalBlockers.ts`: internal blockers (#185). */
+  'Only a task in a project that works by stages can have an internal blocker.':
+    'Seule une tâche d’un projet qui travaille par étapes peut avoir un blocage interne.',
+  'A subtask has no internal blocker of its own. Raise it on its task.':
+    'Une sous-tâche n’a pas de blocage interne à elle. Signalez-le sur sa tâche.',
+  'This task has ended, so nothing on it can be blocked.': 'Cette tâche est terminée, plus rien n’y peut être bloqué.',
+  'An internal blocker is raised by an agent that needs something from a person.':
+    'Un blocage interne est signalé par un agent qui a besoin de quelque chose d’une personne.',
+  'An internal blocker is cleared by a person, once what was missing is there.':
+    'Un blocage interne est levé par une personne, une fois que ce qui manquait est là.',
+  'This already has an internal blocker on it. Add to its comment instead.':
+    'Un blocage interne y est déjà signalé. Complétez plutôt son commentaire.',
+  'This project’s owner can’t be given work on it, so there is nobody to raise it to.':
+    'Le propriétaire de ce projet ne peut pas y recevoir de travail, il n’y a donc personne à qui le signaler.',
+  'Say what is missing.': 'Dites ce qui manque.',
+  'Say what planning missed, to clear it.': 'Dites ce que la planification a manqué, pour le lever.',
+  'This internal blocker has already been cleared.': 'Ce blocage interne a déjà été levé.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
