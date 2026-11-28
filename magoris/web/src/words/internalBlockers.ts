@@ -26,6 +26,9 @@ export const INTERNAL_BLOCKERS = say({
   clearGo: ['Clear and hand back', 'Lever et rendre'],
   clearNo: ['Not yet', 'Pas encore'],
   notCleared: ['Couldn’t clear it. Try again.', 'Impossible de le lever. Réessayez.'],
+  /* Cleared, but the task could not be read again after it. */
+  clearedNotReread: ['Cleared, but the task couldn’t be reloaded.', 'Levé, mais la tâche n’a pas pu être rechargée.'],
+  reread: ['Reload', 'Recharger'],
 
   /* A project's count, in its settings. */
   countHead: ['Internal blockers', 'Blocages internes'],

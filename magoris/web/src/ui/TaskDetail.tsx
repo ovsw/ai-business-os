@@ -1747,7 +1747,17 @@ export function TaskDetail({
             {/* Its internal blockers, pinned to the top of the thread while
             they are on — `ui/internalBlockers.tsx`. */}
             {blockers.length > 0 && (
-              <InternalBlockersOnTask key={taskId} blockers={blockers} canWrite={canWrite} onChanged={() => void load()} />
+              <InternalBlockersOnTask
+                key={taskId}
+                blockers={blockers}
+                canWrite={canWrite}
+                onChanged={() => {
+                  /* A read that set off before the clear answers with the
+                     blocker still on; only the one after it counts. */
+                  editedAt.set(taskId, Date.now())
+                  return load()
+                }}
+              />
             )}
 
             <Discussion

@@ -35,7 +35,7 @@ export function InternalBlockersOnTask({
   blockers: InternalBlockerOnTask[]
   canWrite: boolean
   /** After one is cleared, for the screen to read the task again. */
-  onChanged: () => void
+  onChanged: () => Promise<void>
 }) {
   return (
     <section data-testid="internal-blockers" className="flex flex-col gap-2">
@@ -47,11 +47,32 @@ export function InternalBlockersOnTask({
   )
 }
 
-function Pinned({ blocker: b, canWrite, onChanged }: { blocker: InternalBlockerOnTask; canWrite: boolean; onChanged: () => void }) {
+function Pinned({
+  blocker: b,
+  canWrite,
+  onChanged,
+}: {
+  blocker: InternalBlockerOnTask
+  canWrite: boolean
+  onChanged: () => Promise<void>
+}) {
   const [clearing, setClearing] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<string | null>(null)
+  /* Cleared on the server; only the task's reread is left. */
+  const [cleared, setCleared] = useState(false)
+
+  /* The task read again after the clear: a failure here is not the clear's,
+     and trying again only reads, it never clears a second time. */
+  async function reread() {
+    setTrouble(null)
+    try {
+      await onChanged()
+    } catch {
+      setTrouble(W.clearedNotReread)
+    }
+  }
 
   async function clear() {
     const said = text.trim()
@@ -60,11 +81,15 @@ function Pinned({ blocker: b, canWrite, onChanged }: { blocker: InternalBlockerO
     setTrouble(null)
     try {
       await api(`/internal-blockers/${b.id}/clear`, { method: 'POST', body: JSON.stringify({ body: asBody(said) }) })
-      onChanged()
     } catch (e) {
       setTrouble(e instanceof Error && e.message ? e.message : W.notCleared)
       setBusy(false)
+      return
     }
+    setBusy(false)
+    setClearing(false)
+    setCleared(true)
+    await reread()
   }
 
   return (
@@ -76,7 +101,7 @@ function Pinned({ blocker: b, canWrite, onChanged }: { blocker: InternalBlockerO
         </div>
         {b.issue_title && <span className="text-sm text-ink-3">{W.onIssue(b.issue_title)}</span>}
         {b.comment ? <Doc body={b.comment.body} /> : <span className="text-sm text-ink-3">{W.commentGone}</span>}
-        {canWrite && !clearing && (
+        {canWrite && !clearing && !cleared && (
           <span>
             <Button data-testid="internal-blocker-clear" onClick={() => setClearing(true)}>
               <Icon name="check" size={14} />
@@ -122,6 +147,13 @@ function Pinned({ blocker: b, canWrite, onChanged }: { blocker: InternalBlockerO
           </form>
         )}
         {trouble && <span className="text-sm text-danger">{trouble}</span>}
+        {cleared && trouble && (
+          <span>
+            <Button data-testid="internal-blocker-reread" onClick={() => void reread()}>
+              {W.reread}
+            </Button>
+          </span>
+        )}
       </div>
     </Panel>
   )
@@ -135,6 +167,9 @@ export function InternalBlockerCount({ projectId }: { projectId: string }) {
   const [trouble, setTrouble] = useState(false)
   useEffect(() => {
     let live = true
+    /* Another project's count is not this one's, nor its failure. */
+    setCount(null)
+    setTrouble(false)
     api<Count>(`/projects/${projectId}/internal-blockers`)
       .then((c) => live && setCount(c))
       .catch(() => live && setTrouble(true))
