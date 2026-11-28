@@ -1,0 +1,228 @@
+import { Hono } from 'hono'
+import { z } from 'zod'
+import { v7 as uuidv7 } from 'uuid'
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
+import { TaskSize, WORK_MODEL_LISTS, type TaskStage } from '@tracker/shared-schema'
+import { withActor, type Tx } from '../db.js'
+import { allowIn, type AuthContext } from '../auth/context.js'
+import { record } from './activity.js'
+import { forbidden, isInProject, mayEdit, missing, subscribe } from './objects.js'
+
+/*
+ * The work model's own endpoints (ovsw/ai-business-os#179, #181), Magoris's
+ * and apart from Tuff's code: switching a project to it, and turning one
+ * request into several tasks in Planning. Moving a task between stages is
+ * still `PATCH /api/tasks/:id`, which asks `stages.ts`.
+ */
+
+type Vars = { ctx: AuthContext }
+export const workModel = new Hono<{ Variables: Vars }>()
+
+type ListRow = { id: string; name: string; finishes: boolean; intake: boolean; stage: TaskStage | null; held: boolean }
+
+/**
+ * Switched on, inside a transaction already open. Each stage takes the
+ * list it already has — the Triage for Triage, a list of the same name for
+ * the rest, so the Done and Canceled a project starts with stay itself —
+ * or a new one. The lists left over that never held a task go; the ones
+ * that hold tasks stay, after the stages, for their tasks to be moved by
+ * hand. Then the stages are put in order, first.
+ */
+async function switchOn(tx: Tx, ctx: AuthContext, projectId: string): Promise<void> {
+  const lists = await tx<ListRow[]>`
+    select l.id, l.name, l.finishes, l.intake, l.stage,
+           exists (select 1 from task t where t.list_id = l.id) as held
+    from task_list l
+    where l.project_id = ${projectId} and l.deleted_at is null
+    order by l.sort_key, l.id`
+  const claimed = new Set<string>()
+  const order: string[] = []
+  for (const s of WORK_MODEL_LISTS) {
+    const have =
+      lists.find((l) => l.stage === s.stage) ??
+      (s.stage === 'triage' ? lists.find((l) => l.intake && !l.stage) : undefined) ??
+      lists.find((l) => !l.stage && !l.intake && !claimed.has(l.id) && l.name.trim().toLowerCase() === s.name.toLowerCase())
+    if (have) {
+      claimed.add(have.id)
+      order.push(have.id)
+      if (have.stage) continue
+      await tx`
+        update task_list set stage = ${s.stage}, name = ${s.name}, icon = ${s.icon}, finishes = ${s.finishes},
+                             intake = ${s.stage === 'triage'}, updated_at = now()
+        where id = ${have.id}`
+      /* The tasks already in it follow, as `PATCH /lists/:id` has them do. */
+      if (have.finishes !== s.finishes) {
+        await tx`
+          update task set completed_at = ${s.finishes ? tx`now()` : null}
+          where list_id = ${have.id} and deleted_at is null
+            and completed_at is ${s.finishes ? tx`null` : tx`not null`}`
+      }
+      continue
+    }
+    const id = uuidv7()
+    await tx`
+      insert into task_list (id, workspace_id, project_id, author_id, name, sort_key, icon, color, finishes, narrow, intake, stage)
+      values (${id}, ${ctx.workspaceId}, ${projectId}, ${ctx.actorId}, ${s.name}, ${generateKeyBetween(null, null)},
+              ${s.icon}, ${s.color}, ${s.finishes}, ${s.narrow}, ${s.stage === 'triage'}, ${s.stage})`
+    order.push(id)
+    claimed.add(id)
+  }
+  for (const l of lists) {
+    if (claimed.has(l.id)) continue
+    if (!l.held) {
+      await tx`update task_list set deleted_at = now(), updated_at = now() where id = ${l.id}`
+      await record(tx, ctx, 'list.delete', { projectId, meta: { list_id: l.id, moved: 0, into: null } })
+      continue
+    }
+    order.push(l.id)
+  }
+  const keys = generateNKeysBetween(null, null, order.length)
+  for (let i = 0; i < order.length; i++) {
+    await tx`update task_list set sort_key = ${keys[i]!} where id = ${order[i]!}`
+  }
+  await tx`update project set work_model = true, updated_at = now() where id = ${projectId}`
+  await record(tx, ctx, 'project.update', { projectId, meta: { work_model: true } })
+}
+
+/**
+ * A project switched to the work model, by whoever runs its tools, by hand
+ * — as Triage is switched. Once: a switched project stays switched, and
+ * asking again changes nothing. Answers its lists' ids by stage.
+ */
+workModel.post('/projects/:projectId/work-model', async (c) => {
+  const ctx = c.get('ctx')
+  const projectId = c.req.param('projectId')
+  if (ctx.viaMcp || ctx.viaGithub || ctx.viaImport || !allowIn(ctx, 'project.tools', projectId)) return c.json(forbidden, 403)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    if (!(await isInProject(tx, projectId))) return 'missing' as const
+    /* Held, so two presses at once switch it once. */
+    const [p] = await tx<{ work_model: boolean }[]>`select work_model from project where id = ${projectId} for update`
+    if (!p) return 'missing' as const
+    const [busy] = await tx<{ on: boolean }[]>`select project_importing(${projectId}) as on`
+    if (busy?.on) return 'importing' as const
+    if (!p.work_model) await switchOn(tx, ctx, projectId)
+    const stages = await tx<{ id: string; stage: TaskStage }[]>`
+      select id, stage from task_list where project_id = ${projectId} and stage is not null and deleted_at is null`
+    return Object.fromEntries(stages.map((s) => [s.stage, s.id]))
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'importing') {
+    return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
+  }
+  return c.json({ work_model: true, lists: done })
+})
+
+/** Words as a body. */
+const said = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+
+const Split = z.object({
+  /* Its own size: needed when it is still a request in Triage, which this
+     accepts into Planning. */
+  size: TaskSize.optional(),
+  /* The tasks made beside it, each with its size. */
+  tasks: z
+    .array(z.object({ title: z.string().trim().min(1).max(300), size: TaskSize }))
+    .min(1)
+    .max(20),
+})
+
+const SPLIT_WORDS = {
+  notSwitched: 'Only a task in a project that works by stages can be split.',
+  notHere: 'Only a request in Triage or a task in Planning can be split.',
+  subtask: 'A subtask can’t be split.',
+  needsSize: 'Give it a size — large, medium, small or tiny — to accept it.',
+} as const
+
+/**
+ * One request turned into several tasks in Planning. The request itself
+ * is one of them: accepted into Planning with its size when it is still in
+ * Triage, or left where it is in Planning. The others are made beside it,
+ * at the top of Planning in the order given, each with its size and a line
+ * saying what it was split from.
+ */
+workModel.post('/tasks/:id/split', async (c) => {
+  const ctx = c.get('ctx')
+  const id = c.req.param('id')
+  const body = Split.safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const done = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [t] = await tx<
+      {
+        author_id: string
+        project_id: string
+        list_id: string | null
+        parent_id: string | null
+        number: number
+        size: string | null
+        key: string
+        work_model: boolean
+        stage: TaskStage | null
+        list_name: string | null
+      }[]
+    >`
+      select t.author_id, t.project_id, t.list_id, t.parent_id, t.number, t.size, p.key::text as key, p.work_model,
+             l.stage, l.name as list_name
+      from task t join project p on p.id = t.project_id left join task_list l on l.id = t.list_id
+      where t.id = ${id} and t.deleted_at is null
+      for update of t`
+    if (!t) return 'missing' as const
+    if (!mayEdit(ctx, t.author_id, t.project_id) || !allowIn(ctx, 'task.create', t.project_id)) return 'forbidden' as const
+    if (!t.work_model) return SPLIT_WORDS.notSwitched
+    if (t.parent_id) return SPLIT_WORDS.subtask
+    if (t.stage !== 'triage' && t.stage !== 'planning') return SPLIT_WORDS.notHere
+    /* The size given now, or the one the request already carries. */
+    const size = body.data.size ?? t.size
+    if (t.stage === 'triage' && !size) return SPLIT_WORDS.needsSize
+    const [planning] = await tx<{ id: string; name: string }[]>`
+      select id, name from task_list where project_id = ${t.project_id} and stage = 'planning' and deleted_at is null`
+    if (!planning) return 'missing' as const
+    const [top] = await tx<{ sort_key: string }[]>`
+      select sort_key from task
+      where project_id = ${t.project_id} and deleted_at is null and parent_id is null and list_id = ${planning.id}
+      order by sort_key asc limit 1`
+    /* The request first, then its parts in the order given, all above what
+       Planning already holds. */
+    const keys = generateNKeysBetween(null, top?.sort_key ?? null, body.data.tasks.length + 1)
+    if (t.stage === 'triage') {
+      await tx`
+        update task set list_id = ${planning.id}, size = ${size!}, sort_key = ${keys[0]!},
+                        decided_at = now(), updated_at = now()
+        where id = ${id}`
+      await tx`update task set list_id = ${planning.id} where parent_id = ${id} and deleted_at is null`
+      await record(tx, ctx, 'task.update', {
+        projectId: t.project_id,
+        objectType: 'task',
+        objectId: id,
+        meta: { moved_to: planning.name, moved_from: t.list_name, size },
+      })
+    } else if (body.data.size && body.data.size !== t.size) {
+      await tx`update task set size = ${body.data.size}, updated_at = now() where id = ${id}`
+      await record(tx, ctx, 'task.update', { projectId: t.project_id, objectType: 'task', objectId: id, meta: { size: body.data.size } })
+    }
+    const made: { id: string; number: number }[] = []
+    for (const [i, part] of body.data.tasks.entries()) {
+      const partId = uuidv7()
+      /* Made, it arrives in Triage as everything does (migration 318b);
+         accepted into Planning in the same transaction, with its size. */
+      await tx`
+        insert into task (id, workspace_id, project_id, author_id, title, body, assignee_ids, sort_key)
+        values (${partId}, ${ctx.workspaceId}, ${t.project_id}, ${ctx.actorId}, ${part.title},
+                ${tx.json(said(`Split from ${t.key}-${t.number}.`) as never)}, ${[]}::uuid[], ${keys[i + 1]!})`
+      await tx`update task set list_id = ${planning.id}, size = ${part.size} where id = ${partId}`
+      await subscribe(tx, ctx, 'task', partId)
+      await record(tx, ctx, 'task.create', {
+        projectId: t.project_id,
+        objectType: 'task',
+        objectId: partId,
+        meta: { split_from: id, size: part.size },
+      })
+      const [n] = await tx<{ number: number }[]>`select number from task where id = ${partId}`
+      made.push({ id: partId, number: n!.number })
+    }
+    return { tasks: made }
+  })
+  if (done === 'missing') return c.json(missing, 404)
+  if (done === 'forbidden') return c.json(forbidden, 403)
+  if (typeof done === 'string') return c.json({ error: { code: 'conflict', message: done } }, 409)
+  return c.json({ id, tasks: done.tasks }, 201)
+})

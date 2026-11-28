@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { RichText, Uuid } from './primitives.js'
 import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
-import { Project, Task, Message, Comment, Post } from './entities.js'
+import { Project, Task, TaskSize, TaskStage, Message, Comment, Post } from './entities.js'
 import { Repeat } from './repeat.js'
 
 /**
@@ -679,6 +679,8 @@ export const ListInProject = z.object({
   narrow: z.boolean().optional(),
   /** Whether it is the project's triage. */
   intake: z.boolean().optional(),
+  /** The task stage it stands for, in a project switched to the work model; null otherwise. */
+  stage: TaskStage.nullable().optional(),
   /** The agent that takes its new tasks, or null. */
   agent_id: Uuid.nullable().optional(),
   /** That agent is off the project or disconnected, so the list gives nothing. */
@@ -736,6 +738,8 @@ export const TaskInProject = z.object({
   blocking: z.boolean().optional(),
   /** How it repeats, or null. */
   repeat: Repeat.nullable().optional(),
+  /** How big it is — large, medium, small or tiny — or null. */
+  size: TaskSize.nullable().optional(),
 })
 /** Where one list stands in a read by list — `?by=list`,
  *  */

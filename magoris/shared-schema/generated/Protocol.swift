@@ -3469,6 +3469,7 @@ public enum API {
         public let name: String
         public let narrow: Bool?
         public let sortKey: String?
+        public let stage: Stage?
         public let tasks: Count?
 
         public enum CodingKeys: String, CodingKey {
@@ -3476,10 +3477,10 @@ public enum API {
             case agentID = "agent_id"
             case color, finishes, icon, id, intake, name, narrow
             case sortKey = "sort_key"
-            case tasks
+            case stage, tasks
         }
 
-        public init(agentGone: Bool?, agentID: String?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, tasks: Count?) {
+        public init(agentGone: Bool?, agentID: String?, color: String?, finishes: Bool?, icon: String?, id: String, intake: Bool?, name: String, narrow: Bool?, sortKey: String?, stage: Stage?, tasks: Count?) {
             self.agentGone = agentGone
             self.agentID = agentID
             self.color = color
@@ -3490,8 +3491,21 @@ public enum API {
             self.name = name
             self.narrow = narrow
             self.sortKey = sortKey
+            self.stage = stage
             self.tasks = tasks
         }
+    }
+
+    public enum Stage: String, Codable, Sendable {
+        case canceled = "canceled"
+        case clientReview = "client_review"
+        case done = "done"
+        case internalReview = "internal_review"
+        case planned = "planned"
+        case planning = "planning"
+        case rejected = "rejected"
+        case triage = "triage"
+        case workStarted = "work_started"
     }
 
     // MARK: - ListPage
@@ -4758,6 +4772,7 @@ public enum API {
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String
+        public let workModel: Bool?
         public let workspaceID: String
 
         public enum CodingKeys: String, CodingKey {
@@ -4766,10 +4781,11 @@ public enum API {
             case deletedAt = "deleted_at"
             case description, id, key, name, sample, slug, tools
             case updatedAt = "updated_at"
+            case workModel = "work_model"
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String, workspaceID: String) {
+        public init(archivedAt: String?, createdAt: String, deletedAt: String?, description: String?, id: String, key: String, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String, workModel: Bool?, workspaceID: String) {
             self.archivedAt = archivedAt
             self.createdAt = createdAt
             self.deletedAt = deletedAt
@@ -4781,6 +4797,7 @@ public enum API {
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt
+            self.workModel = workModel
             self.workspaceID = workspaceID
         }
     }
@@ -4848,6 +4865,7 @@ public enum API {
         public let slug: String
         public let tools: [Tool]
         public let updatedAt: String?
+        public let workModel: Bool?
         public let workspaceID: String?
 
         public enum CodingKeys: String, CodingKey {
@@ -4863,10 +4881,11 @@ public enum API {
             case markTint = "mark_tint"
             case name, sample, slug, tools
             case updatedAt = "updated_at"
+            case workModel = "work_model"
             case workspaceID = "workspace_id"
         }
 
-        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String?, workspaceID: String?) {
+        public init(archivedAt: String?, can: [String]?, createdAt: String?, deletedAt: String?, description: String?, forAgents: ForAgents?, iconURL: String?, id: String, key: String, markIcon: String?, markTint: Int?, name: String, sample: Bool, slug: String, tools: [Tool], updatedAt: String?, workModel: Bool?, workspaceID: String?) {
             self.archivedAt = archivedAt
             self.can = can
             self.createdAt = createdAt
@@ -4883,6 +4902,7 @@ public enum API {
             self.slug = slug
             self.tools = tools
             self.updatedAt = updatedAt
+            self.workModel = workModel
             self.workspaceID = workspaceID
         }
     }
@@ -5690,6 +5710,7 @@ public enum API {
         public let picture: TaskPicture?
         public let priority: String?
         public let taskInProjectRepeat: Repeat?
+        public let size: Size?
         public let sortKey, startsAt: String?
         public let title: String
         public let updatedAt: String?
@@ -5712,6 +5733,7 @@ public enum API {
             case parentID = "parent_id"
             case picture, priority
             case taskInProjectRepeat = "repeat"
+            case size
             case sortKey = "sort_key"
             case startsAt = "starts_at"
             case title
@@ -5719,7 +5741,7 @@ public enum API {
             case waitingOn = "waiting_on"
         }
 
-        public init(assigneeID: String?, assigneeIDS: [String]?, authorID: String?, blocking: Bool?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, number: Int, parentID: String?, picture: TaskPicture?, priority: String?, taskInProjectRepeat: Repeat?, sortKey: String?, startsAt: String?, title: String, updatedAt: String?, waitingOn: [String]?) {
+        public init(assigneeID: String?, assigneeIDS: [String]?, authorID: String?, blocking: Bool?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, number: Int, parentID: String?, picture: TaskPicture?, priority: String?, taskInProjectRepeat: Repeat?, size: Size?, sortKey: String?, startsAt: String?, title: String, updatedAt: String?, waitingOn: [String]?) {
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
             self.authorID = authorID
@@ -5738,6 +5760,7 @@ public enum API {
             self.picture = picture
             self.priority = priority
             self.taskInProjectRepeat = taskInProjectRepeat
+            self.size = size
             self.sortKey = sortKey
             self.startsAt = startsAt
             self.title = title
@@ -5766,6 +5789,13 @@ public enum API {
             self.thumbURL = thumbURL
             self.width = width
         }
+    }
+
+    public enum Size: String, Codable, Sendable {
+        case large = "large"
+        case medium = "medium"
+        case small = "small"
+        case tiny = "tiny"
     }
 
     // MARK: - StepMade
@@ -5825,6 +5855,7 @@ public enum API {
         public let assigneeIDS: [String]
         public let authorID: String
         public let body: [String: JSONAny]?
+        public let canceledReason: String?
         public let completedAt: String?
         public let createdAt, decidedAt: String
         public let deletedAt: String?
@@ -5836,8 +5867,10 @@ public enum API {
         public let parentID: String?
         public let priority: Priority?
         public let projectID: String
+        public let rejectedReason: String?
         public let taskRepeat: Repeat?
         public let repeatNextID: String?
+        public let size: Size?
         public let sortKey: String
         public let startsAt: String?
         public let title: String
@@ -5849,6 +5882,7 @@ public enum API {
             case assigneeIDS = "assignee_ids"
             case authorID = "author_id"
             case body
+            case canceledReason = "canceled_reason"
             case completedAt = "completed_at"
             case createdAt = "created_at"
             case decidedAt = "decided_at"
@@ -5861,8 +5895,10 @@ public enum API {
             case parentID = "parent_id"
             case priority
             case projectID = "project_id"
+            case rejectedReason = "rejected_reason"
             case taskRepeat = "repeat"
             case repeatNextID = "repeat_next_id"
+            case size
             case sortKey = "sort_key"
             case startsAt = "starts_at"
             case title
@@ -5870,11 +5906,12 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(assigneeID: String?, assigneeIDS: [String], authorID: String, body: [String: JSONAny]?, completedAt: String?, createdAt: String, decidedAt: String, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, listID: String?, number: Int, parentID: String?, priority: Priority?, projectID: String, taskRepeat: Repeat?, repeatNextID: String?, sortKey: String, startsAt: String?, title: String, updatedAt: String, workspaceID: String) {
+        public init(assigneeID: String?, assigneeIDS: [String], authorID: String, body: [String: JSONAny]?, canceledReason: String?, completedAt: String?, createdAt: String, decidedAt: String, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, listID: String?, number: Int, parentID: String?, priority: Priority?, projectID: String, rejectedReason: String?, taskRepeat: Repeat?, repeatNextID: String?, size: Size?, sortKey: String, startsAt: String?, title: String, updatedAt: String, workspaceID: String) {
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
             self.authorID = authorID
             self.body = body
+            self.canceledReason = canceledReason
             self.completedAt = completedAt
             self.createdAt = createdAt
             self.decidedAt = decidedAt
@@ -5887,8 +5924,10 @@ public enum API {
             self.parentID = parentID
             self.priority = priority
             self.projectID = projectID
+            self.rejectedReason = rejectedReason
             self.taskRepeat = taskRepeat
             self.repeatNextID = repeatNextID
+            self.size = size
             self.sortKey = sortKey
             self.startsAt = startsAt
             self.title = title
@@ -6151,6 +6190,7 @@ public enum API {
         public let authorName: String?
         public let blockedBy, blocks: [TaskRelated]?
         public let body: [String: JSONAny]?
+        public let canceledReason: String?
         public let completedAt: String?
         public let createdAt: String?
         public let cycleID: String?
@@ -6166,8 +6206,10 @@ public enum API {
         public let parentID: String?
         public let priority: String?
         public let projectID: String
+        public let rejectedReason: String?
         public let taskInDetailRepeat: Repeat?
         public let repeatNextID: String?
+        public let size: Size?
         public let sortKey: String
         public let startsAt: String?
         public let subscribed: Bool?
@@ -6183,6 +6225,7 @@ public enum API {
             case authorName = "author_name"
             case blockedBy = "blocked_by"
             case blocks, body
+            case canceledReason = "canceled_reason"
             case completedAt = "completed_at"
             case createdAt = "created_at"
             case cycleID = "cycle_id"
@@ -6197,8 +6240,10 @@ public enum API {
             case parentID = "parent_id"
             case priority
             case projectID = "project_id"
+            case rejectedReason = "rejected_reason"
             case taskInDetailRepeat = "repeat"
             case repeatNextID = "repeat_next_id"
+            case size
             case sortKey = "sort_key"
             case startsAt = "starts_at"
             case subscribed, title
@@ -6206,7 +6251,7 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, taskInDetailRepeat: Repeat?, repeatNextID: String?, sortKey: String, startsAt: String?, subscribed: Bool?, title: String, updatedAt: String?, workspaceID: String?) {
+        public init(ancestors: [Ancestor]?, assigneeID: String?, assigneeIDS: [String], authorID: String, authorName: String?, blockedBy: [TaskRelated]?, blocks: [TaskRelated]?, body: [String: JSONAny]?, canceledReason: String?, completedAt: String?, createdAt: String?, cycleID: String?, decidedAt: String?, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, labels: [LabelOnTask]?, listID: String?, myReminder: TaskReminder?, number: Int, parentID: String?, priority: String?, projectID: String, rejectedReason: String?, taskInDetailRepeat: Repeat?, repeatNextID: String?, size: Size?, sortKey: String, startsAt: String?, subscribed: Bool?, title: String, updatedAt: String?, workspaceID: String?) {
             self.ancestors = ancestors
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
@@ -6215,6 +6260,7 @@ public enum API {
             self.blockedBy = blockedBy
             self.blocks = blocks
             self.body = body
+            self.canceledReason = canceledReason
             self.completedAt = completedAt
             self.createdAt = createdAt
             self.cycleID = cycleID
@@ -6230,8 +6276,10 @@ public enum API {
             self.parentID = parentID
             self.priority = priority
             self.projectID = projectID
+            self.rejectedReason = rejectedReason
             self.taskInDetailRepeat = taskInDetailRepeat
             self.repeatNextID = repeatNextID
+            self.size = size
             self.sortKey = sortKey
             self.startsAt = startsAt
             self.subscribed = subscribed
@@ -6271,6 +6319,7 @@ public enum API {
         public let authorID: String
         public let authorName: String?
         public let body: [String: JSONAny]?
+        public let canceledReason: String?
         public let completedAt: String?
         public let createdAt: String?
         public let decidedAt: String
@@ -6283,8 +6332,10 @@ public enum API {
         public let parentID: String?
         public let priority: Priority?
         public let projectID: String
+        public let rejectedReason: String?
         public let taskInListRepeat: Repeat?
         public let repeatNextID: String?
+        public let size: Size?
         public let sortKey: String
         public let startsAt: String?
         public let title: String
@@ -6298,6 +6349,7 @@ public enum API {
             case authorID = "author_id"
             case authorName = "author_name"
             case body
+            case canceledReason = "canceled_reason"
             case completedAt = "completed_at"
             case createdAt = "created_at"
             case decidedAt = "decided_at"
@@ -6310,8 +6362,10 @@ public enum API {
             case parentID = "parent_id"
             case priority
             case projectID = "project_id"
+            case rejectedReason = "rejected_reason"
             case taskInListRepeat = "repeat"
             case repeatNextID = "repeat_next_id"
+            case size
             case sortKey = "sort_key"
             case startsAt = "starts_at"
             case title
@@ -6319,13 +6373,14 @@ public enum API {
             case workspaceID = "workspace_id"
         }
 
-        public init(assigneeID: String?, assigneeIDS: [String], authorAvatarURL: String?, authorID: String, authorName: String?, body: [String: JSONAny]?, completedAt: String?, createdAt: String?, decidedAt: String, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, listID: String?, number: Int, parentID: String?, priority: Priority?, projectID: String, taskInListRepeat: Repeat?, repeatNextID: String?, sortKey: String, startsAt: String?, title: String, updatedAt: String?, workspaceID: String?) {
+        public init(assigneeID: String?, assigneeIDS: [String], authorAvatarURL: String?, authorID: String, authorName: String?, body: [String: JSONAny]?, canceledReason: String?, completedAt: String?, createdAt: String?, decidedAt: String, deletedAt: String?, dueOn: String?, endsAt: String?, id: String, listID: String?, number: Int, parentID: String?, priority: Priority?, projectID: String, rejectedReason: String?, taskInListRepeat: Repeat?, repeatNextID: String?, size: Size?, sortKey: String, startsAt: String?, title: String, updatedAt: String?, workspaceID: String?) {
             self.assigneeID = assigneeID
             self.assigneeIDS = assigneeIDS
             self.authorAvatarURL = authorAvatarURL
             self.authorID = authorID
             self.authorName = authorName
             self.body = body
+            self.canceledReason = canceledReason
             self.completedAt = completedAt
             self.createdAt = createdAt
             self.decidedAt = decidedAt
@@ -6338,8 +6393,10 @@ public enum API {
             self.parentID = parentID
             self.priority = priority
             self.projectID = projectID
+            self.rejectedReason = rejectedReason
             self.taskInListRepeat = taskInListRepeat
             self.repeatNextID = repeatNextID
+            self.size = size
             self.sortKey = sortKey
             self.startsAt = startsAt
             self.title = title
@@ -6364,6 +6421,7 @@ public enum API {
         public let progress: Double?
         public let projectID: String
         public let sortKey: String
+        public let stage: Stage?
         public let updatedAt: String
         public let workspaceID: String
 
@@ -6376,11 +6434,12 @@ public enum API {
             case finishes, icon, id, intake, name, narrow, progress
             case projectID = "project_id"
             case sortKey = "sort_key"
+            case stage
             case updatedAt = "updated_at"
             case workspaceID = "workspace_id"
         }
 
-        public init(agentID: String?, authorID: String, color: Color?, createdAt: String, deletedAt: String?, finishes: Bool, icon: Icon, id: String, intake: Bool?, name: String, narrow: Bool, progress: Double?, projectID: String, sortKey: String, updatedAt: String, workspaceID: String) {
+        public init(agentID: String?, authorID: String, color: Color?, createdAt: String, deletedAt: String?, finishes: Bool, icon: Icon, id: String, intake: Bool?, name: String, narrow: Bool, progress: Double?, projectID: String, sortKey: String, stage: Stage?, updatedAt: String, workspaceID: String) {
             self.agentID = agentID
             self.authorID = authorID
             self.color = color
@@ -6395,6 +6454,7 @@ public enum API {
             self.progress = progress
             self.projectID = projectID
             self.sortKey = sortKey
+            self.stage = stage
             self.updatedAt = updatedAt
             self.workspaceID = workspaceID
         }

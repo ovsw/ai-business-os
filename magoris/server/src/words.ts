@@ -453,6 +453,29 @@ export const ERRORS_FR: Record<string, string> = {
   'That server is on a private network. Magoris sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.':
     'Ce serveur se trouve sur un réseau privé. Magoris n’envoie qu’à des serveurs de messagerie publics, sauf si SMTP_ALLOW_PRIVATE=1 est défini sur le serveur.',
   'Not allowed.': 'Action non autorisée.',
+  /* `stages.ts` and `http/workModel.ts`: the work model's rules; the first
+     is migration 318b's own. */
+  'a stage list cannot be removed or changed': 'Une liste d’étape ne peut être ni supprimée ni modifiée.',
+  'A request leaves Triage only by being accepted into Planning or rejected.':
+    'Une demande ne quitte le triage qu’en étant acceptée en planification ou rejetée.',
+  'Give it a size — large, medium, small or tiny — to move it to Planning.':
+    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour la passer en planification.',
+  'Only a request in Triage can be rejected. Cancel the task instead.':
+    'Seule une demande au triage peut être rejetée. Annulez plutôt la tâche.',
+  'A request in Triage is rejected, not canceled.': 'Une demande au triage se rejette, elle ne s’annule pas.',
+  'This task has already ended.': 'Cette tâche est déjà terminée.',
+  'Say why it is rejected.': 'Dites pourquoi elle est rejetée.',
+  'Say why it is canceled.': 'Dites pourquoi elle est annulée.',
+  'A reason goes with rejecting or canceling a task.': 'Une raison accompagne le rejet ou l’annulation d’une tâche.',
+  'This list is a stage of the work model, so it can’t be deleted or stop or start finishing tasks.':
+    'Cette liste est une étape du modèle de travail. Elle ne peut pas être supprimée, ni cesser ou commencer de terminer les tâches.',
+  'This project works by stages, so its Triage stays.': 'Ce projet travaille par étapes, son triage reste donc en place.',
+  'Only a task in a project that works by stages can be split.': 'Seule une tâche d’un projet qui travaille par étapes peut être découpée.',
+  'Only a request in Triage or a task in Planning can be split.':
+    'Seule une demande au triage ou une tâche en planification peut être découpée.',
+  'A subtask can’t be split.': 'Une sous-tâche ne peut pas être découpée.',
+  'Give it a size — large, medium, small or tiny — to accept it.':
+    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour l’accepter.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */

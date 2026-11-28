@@ -2,6 +2,7 @@ import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { HEADS } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { WhoPick, whoOf, PriorityPick, LabelChip, RepeatMark, AgentDoing } from '../kit.jsx'
+import { SIZE_SAID } from '../../words/workModel.js'
 import { useWorkingOn } from '../../data/working.js'
 import type { PersonInWorkspace } from '@tracker/shared-schema'
 import { Icon } from '../glyphs.jsx'
@@ -160,6 +161,16 @@ export function cardRenderer({
               node: (
                 <span key="pri" data-no-drag className="flex shrink-0 items-center">
                   <PriorityPick value={t.priority} said={t.title} disabled={!canWrite} size={14} onPick={(to) => setPriority(t, to)} />
+                </span>
+              ),
+            })
+          }
+          /* Its size, in a project working by stages — `ui/workModel.tsx`. */
+          if (t.size) {
+            chips.push({
+              node: (
+                <span key="size" data-size={t.size} className="whitespace-nowrap">
+                  {SIZE_SAID[t.size]}
                 </span>
               ),
             })

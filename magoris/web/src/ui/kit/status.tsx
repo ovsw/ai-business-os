@@ -171,6 +171,8 @@ export type Placed = {
   /** The agent that takes its new tasks. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** The work model's stage it stands for, or nothing — `ui/workModel.tsx`. */
+  stage?: string | null
 }
 
 export function Status({

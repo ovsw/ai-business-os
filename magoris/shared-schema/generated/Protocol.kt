@@ -2542,8 +2542,22 @@ data class ListInProject (
     @SerialName("sort_key")
     val sortKey: String? = null,
 
+    val stage: Stage? = null,
     val tasks: Count? = null
 )
+
+@Serializable
+enum class Stage(val value: String) {
+    @SerialName("canceled") Canceled("canceled"),
+    @SerialName("client_review") ClientReview("client_review"),
+    @SerialName("done") Done("done"),
+    @SerialName("internal_review") InternalReview("internal_review"),
+    @SerialName("planned") Planned("planned"),
+    @SerialName("planning") Planning("planning"),
+    @SerialName("rejected") Rejected("rejected"),
+    @SerialName("triage") Triage("triage"),
+    @SerialName("work_started") WorkStarted("work_started");
+}
 
 @Serializable
 data class ListPage (
@@ -3468,6 +3482,9 @@ data class ProjectClass (
     @SerialName("updated_at")
     val updatedAt: String,
 
+    @SerialName("work_model")
+    val workModel: Boolean? = null,
+
     @SerialName("workspace_id")
     val workspaceID: String
 )
@@ -3537,6 +3554,9 @@ data class ProjectInList (
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("work_model")
+    val workModel: Boolean? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null
@@ -4090,6 +4110,7 @@ data class TaskInProject (
     val picture: TaskPicture? = null,
     val priority: String? = null,
     val repeat: Repeat? = null,
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String? = null,
@@ -4118,6 +4139,14 @@ data class TaskPicture (
 
     val width: Long? = null
 )
+
+@Serializable
+enum class Size(val value: String) {
+    @SerialName("large") Large("large"),
+    @SerialName("medium") Medium("medium"),
+    @SerialName("small") Small("small"),
+    @SerialName("tiny") Tiny("tiny");
+}
 
 @Serializable
 data class StepMade (
@@ -4172,6 +4201,9 @@ data class Task (
 
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4205,10 +4237,15 @@ data class Task (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4415,6 +4452,9 @@ data class TaskInDetail (
     val blocks: List<TaskRelated>? = null,
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4455,10 +4495,15 @@ data class TaskInDetail (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4507,6 +4552,9 @@ data class TaskInList (
 
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4540,10 +4588,15 @@ data class TaskInList (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4589,6 +4642,8 @@ data class TaskList (
 
     @SerialName("sort_key")
     val sortKey: String,
+
+    val stage: Stage? = null,
 
     @SerialName("updated_at")
     val updatedAt: String,

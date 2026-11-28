@@ -70,6 +70,11 @@ export type Full = {
   parent_id?: string | null
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** How big it is, in a project switched to the work model — `ui/workModel.tsx`. */
+  size?: string | null
+  /** Why it was rejected in Triage, or canceled. */
+  rejected_reason?: string | null
+  canceled_reason?: string | null
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.
