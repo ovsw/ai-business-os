@@ -50,6 +50,7 @@ import { posts } from './posts.js'
 import { tasks } from './tasks.js'
 import { workModel } from './workModel.js'
 import { issues } from './issues.js'
+import { internalBlockers } from './internalBlockers.js'
 import { blocks } from './blocks.js'
 import { files } from './files.js'
 import { versions } from './versions.js'
@@ -1179,6 +1180,7 @@ app.route('/api', posts)
 app.route('/api', tasks)
 app.route('/api', workModel)
 app.route('/api', issues)
+app.route('/api', internalBlockers)
 app.route('/api', blocks)
 app.route('/api', files)
 app.route('/api', versions)

@@ -116,6 +116,8 @@ const RESPONSES: Record<string, z.ZodType> = {
   PullOnTask: S.PullOnTask,
   // A task's issues, in a project switched to the work model (#183).
   IssueOnTask: S.IssueOnTask,
+  // A task's internal blockers, in a project switched to the work model (#185).
+  InternalBlockerOnTask: S.InternalBlockerOnTask,
   Step: S.Step,
   TaskInDetail: S.TaskInDetail,
   TaskRead: S.TaskRead,

@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { WORK_MODEL as W } from '../../words/workModel.js'
 import { api } from '../../data/api.js'
 import { ahead } from '../../data/ahead.js'
-import { SectionHead, Panel, Button } from '../kit.jsx'
+import { SectionHead, Panel, Button, Hairline } from '../kit.jsx'
+import { InternalBlockerCount } from '../internalBlockers.jsx'
 
 /**
  * A project switched to the work model, from its settings
@@ -78,6 +79,13 @@ export function WorkModelSwitch({
           </div>
         )}
         {trouble && <p className="px-4 pb-3 text-sm text-danger">{trouble}</p>}
+        {/* Once switched, how often its agents got stuck (#185). */}
+        {isSwitched && (
+          <>
+            <Hairline inset={16} />
+            <InternalBlockerCount projectId={projectId} />
+          </>
+        )}
       </Panel>
     </section>
   )
