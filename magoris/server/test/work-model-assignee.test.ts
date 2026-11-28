@@ -202,3 +202,23 @@ test('switching a project keeps the first assignee of a task given to several', 
   assert.equal((await call('POST', `/projects/${p}/work-model`, me.token)).status, 200)
   assert.deepEqual(await whoOn(me.token, t), [ana.actorId])
 })
+
+test('switching a project gives a task already in Triage to the owner, and leaves a task elsewhere and a subtask as they were', async () => {
+  const me = await makeOwner()
+  const p = await project(me.token, 'Triage first')
+  assert.equal((await call('PUT', `/projects/${p}/triage`, me.token, { on: true })).status, 200)
+  const ana = await addPerson(me.ctx, me.workspaceId, 'member', [p])
+  const pm = await agent(me.token, p, 'PM')
+  const lists = (await json<{ lists: { id: string; name: string; intake: boolean }[] }>(call('GET', `/projects/${p}/lists`, me.token))).lists
+  const triage = lists.find((l) => l.intake)!
+  const todo = lists.find((l) => l.name === 'Todo')!
+  const asked = await make(me.token, p, { title: 'Asked before', list_id: triage.id, assignee_ids: [pm.agent_id] })
+  const step = await json<{ id: string }>(call('POST', `/tasks/${asked}/steps`, me.token, { title: 'A step', assignee_ids: [ana.actorId] }))
+  const doing = await make(me.token, p, { title: 'Being done', list_id: todo.id, assignee_ids: [ana.actorId] })
+  assert.deepEqual(await whoOn(me.token, asked), [pm.agent_id])
+
+  assert.equal((await call('POST', `/projects/${p}/work-model`, me.token)).status, 200)
+  assert.deepEqual(await whoOn(me.token, asked), [me.ctx.actorId])
+  assert.deepEqual(await whoOn(me.token, step.id), [ana.actorId])
+  assert.deepEqual(await whoOn(me.token, doing), [ana.actorId])
+})

@@ -88,6 +88,22 @@ async function switchOn(tx: Tx, ctx: AuthContext, projectId: string): Promise<vo
   await tx`
     update task set assignee_ids = assignee_ids[1:1]
     where project_id = ${projectId} and cardinality(assignee_ids) > 1`
+  /* A task already in Triage, Planning or Internal Review is the owner's
+     too, as one entering it is — while the owner can be given work here,
+     as the trigger asks (migration 318c). Subtasks go where their task goes. */
+  await tx`
+    update task t set assignee_ids = array[${ctx.actorId}::uuid]
+    from task_list l
+    where l.id = t.list_id and t.project_id = ${projectId} and t.parent_id is null and t.deleted_at is null
+      and l.stage in ('triage', 'planning', 'internal_review')
+      and t.assignee_ids is distinct from array[${ctx.actorId}::uuid]
+      and exists (
+        select 1 from membership m
+        where m.workspace_id = t.workspace_id and m.actor_id = ${ctx.actorId}
+          and m.deleted_at is null and m.joined_at is not null
+          and (m.role = 'owner' or exists (
+            select 1 from project_member pm
+            where pm.project_id = t.project_id and pm.actor_id = ${ctx.actorId} and pm.deleted_at is null)))`
   await record(tx, ctx, 'project.update', { projectId, meta: { work_model: true } })
 }
 
