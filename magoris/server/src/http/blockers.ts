@@ -224,6 +224,9 @@ blockers.patch('/blockers/:id', async (c) => {
     const held = closing
       ? (await tx<{ task_id: string }[]>`select distinct task_id from external_blocker_hold where blocker_id = ${id}`).map((r) => r.task_id)
       : []
+    /* The tasks it held, locked before what holds them is read: another
+       blocker on them closing at the same time waits, and reads this one closed. */
+    if (held.length) await tx`select id from task where id = any(${held}::uuid[]) order by id for update`
     const before = closing ? await heldNow(tx, held) : new Set<string>()
     await tx`
       update external_blocker set

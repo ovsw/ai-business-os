@@ -57,9 +57,11 @@ export const BLOCKERS = say({
     (n: number) => `et ${n} autre${n === 1 ? '' : 's'} tâche${n === 1 ? '' : 's'}`,
   ],
   sentPast: [
-    (n: number) => `Sent. The client already had ${n} asks waiting, so go easy.`,
-    (n: number) => `Envoyé. Le client avait déjà ${n} demandes en attente, allez-y doucement.`,
+    (n: number) => `Sent. The client already had ${n} ask${n === 1 ? '' : 's'} waiting, so go easy.`,
+    (n: number) => `Envoyé. Le client avait déjà ${n} demande${n === 1 ? '' : 's'} en attente, allez-y doucement.`,
   ],
+  notRead: ['Couldn’t load the blockers.', 'Impossible de charger les blocages.'],
+  retry: ['Try again', 'Réessayer'],
   notSaved: ['Couldn’t save the blocker. Try again.', 'Impossible d’enregistrer le blocage. Réessayez.'],
 
   /* The project's list. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BlockerOnTask, IssueOnTask } from '@tracker/shared-schema'
 import { BLOCKERS as W, BLOCKER_STAGE_SAID } from '../words/blockers.js'
 import { dayMonth } from '../data/words.js'
@@ -175,7 +175,7 @@ function BlockerRow({
           </Button>
         )}
       </div>
-      {dropping && (
+      {canWrite && open && dropping && (
         <form
           className="flex items-center gap-2"
           onSubmit={(e) => {
@@ -402,14 +402,21 @@ type Listed = { blockers: BlockerOnTask[]; sent_limit: number; in_sent: number }
 export function ProjectBlockers({ projectId, may }: { projectId: string; may: boolean }) {
   const [by, setBy] = useState<'stage' | 'overdue'>('stage')
   const [got, setGot] = useState<Listed | null>(null)
+  const [failed, setFailed] = useState(false)
   const [limit, setLimit] = useState('')
+  /* The latest read only: an older answer landing late would draw the other order. */
+  const asked = useRef(0)
   const load = useCallback(async () => {
+    const mine = ++asked.current
     try {
       const r = await api<Listed>(`/projects/${projectId}/blockers${by === 'overdue' ? '?sort=overdue' : ''}`)
+      if (mine !== asked.current) return
       setGot(r)
+      setFailed(false)
       setLimit((had) => had || String(r.sent_limit))
     } catch {
-      setGot((had) => had)
+      /* The list already drawn stays; the failure is said, with a way to read again. */
+      if (mine === asked.current) setFailed(true)
     }
   }, [projectId, by])
   useEffect(() => {
@@ -453,6 +460,14 @@ export function ProjectBlockers({ projectId, may }: { projectId: string; may: bo
           </div>
         ))}
       </Panel>
+      {failed && (
+        <div className="flex items-center gap-2 px-1">
+          <span className="text-sm text-danger">{W.notRead}</span>
+          <Button data-testid="blockers-retry" onClick={() => void load()}>
+            {W.retry}
+          </Button>
+        </div>
+      )}
       {may && (
         <form
           className="flex items-end gap-2"

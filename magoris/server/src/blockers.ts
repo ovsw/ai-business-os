@@ -187,8 +187,9 @@ export function ordered(rows: BlockerRow[], by: 'stage' | 'overdue'): BlockerRow
 
 /**
  * What of these tasks is held now, as `task:issue` keys for the issues not
- * yet Built, and `task:` for a task with no issues at all that is held
- * wholly. Read before and after a blocker closes, to know what it freed.
+ * yet Built, and `task:` for a held task with nothing left to build — no
+ * issues, or all of them Built — which the hold keeps from Internal Review.
+ * Read before and after a blocker closes, to know what it freed.
  */
 export async function heldNow(tx: Tx, taskIds: string[]): Promise<Set<string>> {
   if (!taskIds.length) return new Set()
@@ -203,10 +204,10 @@ export async function heldNow(tx: Tx, taskIds: string[]): Promise<Set<string>> {
     select t.id || ':' as key
     from task t
     where t.id = any(${taskIds}::uuid[])
-      and not exists (select 1 from task_issue i where i.task_id = t.id)
+      and not exists (select 1 from task_issue i where i.task_id = t.id and i.stage <> 'built')
       and exists (
         select 1 from external_blocker_hold h join external_blocker b on b.id = h.blocker_id
-        where h.task_id = t.id and h.issue_id is null and b.closed_at is null)`
+        where h.task_id = t.id and b.closed_at is null)`
   return new Set(rows.map((r) => r.key))
 }
 
@@ -277,16 +278,19 @@ export async function sayOnTasks(
  * hold other tasks too let go of this one and go on holding the rest.
  */
 export async function dropWithTask(tx: Tx, ctx: AuthContext, projectId: string, taskId: string): Promise<void> {
-  const open = await tx<{ id: string; needed: string; others: boolean }[]>`
-    select b.id, b.needed,
-           exists (select 1 from external_blocker_hold o where o.blocker_id = b.id and o.task_id <> ${taskId}) as others
+  const open = await tx<{ id: string; needed: string }[]>`
+    select b.id, b.needed
     from external_blocker b
     where b.closed_at is null
       and exists (select 1 from external_blocker_hold h where h.blocker_id = b.id and h.task_id = ${taskId})
     order by b.created_at, b.id
     for update of b`
   for (const b of open) {
-    if (b.others) {
+    /* Asked once the blocker is locked, by a statement of its own: one that
+       waited on the lock sees a hold another cancellation let go of since. */
+    const [others] = await tx`
+      select 1 from external_blocker_hold where blocker_id = ${b.id} and task_id <> ${taskId} limit 1`
+    if (others) {
       await tx`delete from external_blocker_hold where blocker_id = ${b.id} and task_id = ${taskId}`
       continue
     }

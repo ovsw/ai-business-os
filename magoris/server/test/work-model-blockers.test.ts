@@ -411,6 +411,21 @@ test('solving or dropping the last blocker that holds work wakes the agent on it
   const after2 = await woken()
   assert.equal(after2.length, given + 2)
   assert.equal(after2.at(-1)?.object_id, s.id)
+
+  // A whole-task blocker keeping a task whose issues are all Built from
+  // Internal Review: closing it wakes the task's agent too.
+  const g = await planned(me.token, p, at, 'Gallery page', ['Grid'])
+  assert.equal((await call('PATCH', `/tasks/${g.id}`, me.token, { assignee_ids: [pm.agent_id] })).status, 200)
+  const shots = await raise(me.token, g.id, { needed: 'Gallery shots' })
+  // Built as GitHub would have said it before the hold; only GitHub moves an issue that far.
+  await owner`update task_issue set stage = 'built' where id = ${g.issues.Grid!.id}`
+  assert.equal((await read(me.token, g.id)).task.list_id, at.planned)
+  const held = (await woken()).length
+  await move(me.token, shots.id, { stage: 'solved' })
+  const after3 = await woken()
+  assert.equal(after3.length, held + 1)
+  assert.equal(after3.at(-1)?.object_id, g.id)
+  assert.equal((await read(me.token, g.id)).task.list_id, at.internal_review)
 })
 
 test('canceling a task drops the blockers that hold nothing else, with the reason “task canceled”', async () => {
