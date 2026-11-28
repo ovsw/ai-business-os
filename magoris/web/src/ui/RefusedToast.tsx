@@ -21,7 +21,16 @@ export function refusalSaid(e: unknown): string | null {
 /** A refusal on the screen, new each time so the same words said twice are shown twice. */
 export type Refusal = { said: string; at: number }
 
-export function RefusedToast({ refusal, onGone }: { refusal: Refusal | null; onGone: () => void }) {
+export function RefusedToast({
+  refusal,
+  onGone,
+  lift = false,
+}: {
+  refusal: Refusal | null
+  onGone: () => void
+  /** Above the delete toast, while that one offers Undo at the foot. */
+  lift?: boolean
+}) {
   const gone = useRef(onGone)
   gone.current = onGone
   /* Long enough to read a sentence or two; pressed away sooner. */
@@ -36,7 +45,7 @@ export function RefusedToast({ refusal, onGone }: { refusal: Refusal | null; onG
       data-testid="refused-toast"
       className="fixed left-1/2 z-50 -translate-x-1/2"
       /* Above a phone's tabs, which are at the foot too. */
-      style={{ bottom: 'calc(24px + var(--foot))' }}
+      style={{ bottom: lift ? 'calc(88px + var(--foot))' : 'calc(24px + var(--foot))' }}
       role="alert"
     >
       <Glass radius={16} className="flex items-center gap-4 py-2 pr-2 pl-4">

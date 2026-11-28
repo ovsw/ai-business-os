@@ -78,6 +78,7 @@ import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
 import { RefusedToast, refusalSaid, type Refusal } from './RefusedToast.jsx'
+import { useUndoOffer } from '../data/undo.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -211,8 +212,11 @@ export function TaskDetail({
     () => recall<Read>(`task:${taskId}`)?.internal_blockers ?? [],
   )
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
-  /* Why the server refused the last change made here, while it is said. */
-  const [refusal, setRefusal] = useState<Refusal | null>(null)
+  /* Why the server refused the last change made here, while it is said —
+     and on which task, so it is not said on the next one opened. */
+  const [refusal, setRefusal] = useState<(Refusal & { of: string }) | null>(null)
+  /* A delete's Undo at the foot, which the refusal sits above. */
+  const offered = useUndoOffer()
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
   const tabSays = task ? `${projectKey}-${task.number} ${task.title}`.trim() : null
@@ -785,7 +789,7 @@ export function TaskDetail({
     } catch (e) {
       /* And why, when the server said: a move the stages forbid names what stops it. */
       const said = refusalSaid(e)
-      if (said) setRefusal({ said, at: Date.now() })
+      if (said) setRefusal({ said, at: Date.now(), of: taskId })
       /*
        * Refused: put back what this change moved, here as the list behind
        * has already done, unless something newer has moved it since. Not
@@ -1815,7 +1819,7 @@ export function TaskDetail({
           )}
         </div>
       </div>
-      <RefusedToast refusal={refusal} onGone={() => setRefusal(null)} />
+      <RefusedToast refusal={refusal?.of === taskId ? refusal : null} onGone={() => setRefusal(null)} lift={Boolean(offered)} />
       {copying && (
         <CopyTaskDialog
           taskId={taskId}

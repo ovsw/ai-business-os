@@ -373,7 +373,7 @@ export function Tasks({
         </div>
       )}
       {/* Why a move was refused, where the board's toast is said. */}
-      <RefusedToast refusal={refusal} onGone={() => setRefusal(null)} />
+      <RefusedToast refusal={refusal} onGone={() => setRefusal(null)} lift={Boolean(undo || elsewhere)} />
       {/*
         Both create buttons sit on the project's own bar, beside the tabs,
         rather than on a second bar of their own — two bars of chrome above a

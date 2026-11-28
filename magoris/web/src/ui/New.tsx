@@ -846,11 +846,13 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
   }, [top, setD])
 
   /* One assignee in a project working by stages (#182): people picked
-     before its lists were read keep the first. */
+     before its lists were read keep the first. And no "Blocked by" there
+     (#179): one picked before then is not sent, its field being gone. */
   const single = byStages(lists)
   useEffect(() => {
     if (!single) return
     setD((was) => (was.assignees.length > 1 ? { ...was, assignees: was.assignees.slice(0, 1) } : was))
+    setD((was) => (was.blockedBy.length ? { ...was, blockedBy: [] } : was))
   }, [single, setD])
 
   /* Where it will land when nobody says: the first list, which is where the

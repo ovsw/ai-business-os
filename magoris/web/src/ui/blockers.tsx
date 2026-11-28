@@ -376,7 +376,8 @@ export function BlockersOnTask({
                       {W.joinGo}
                     </Button>
                   )}
-                  <Button type="button" onClick={() => setJoining(false)}>
+                  {/* Not while the hold is on its way: its answer closes this form. */}
+                  <Button type="button" disabled={busy} onClick={() => setJoining(false)}>
                     {ACTS.close}
                   </Button>
                 </span>
