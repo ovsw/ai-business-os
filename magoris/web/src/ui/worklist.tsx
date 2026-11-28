@@ -95,7 +95,12 @@ export function Worklist({
     const mine = ++asked.current
     void api<{ projects: ProjectInList[] }>('/projects')
       .then((r) => {
-        if (mine === asked.current) setSwitched(r.projects.filter((p) => p.work_model).map((p) => ({ id: p.id, name: p.name })))
+        if (mine !== asked.current) return
+        const now = r.projects.filter((p) => p.work_model).map((p) => ({ id: p.id, name: p.name }))
+        setSwitched(now)
+        /* A project picked that has gone — archived, or left — is no filter
+           anybody can see: dropped, so the picker and the list agree. */
+        if (project && !now.some((p) => p.id === project)) setProject('')
       })
       .catch(() => {})
     try {
