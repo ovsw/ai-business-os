@@ -2504,6 +2504,105 @@ test('a switched site that is launched: the pull request stays open through Clie
   assert.ok(t.completed_at)
 })
 
+/** A person's GitHub, linked, as the people GitHub names are found here. */
+const onGithub = async (actor: string) => {
+  const gh = { id: Math.floor(Math.random() * 1e9), login: `gh-${H.stamp()}` }
+  await H.asTableOwner()`insert into github_person (actor_id, github_id, login) values (${actor}, ${gh.id}, ${gh.login})`
+  return gh
+}
+
+test('a switched project: an issue closed on GitHub naming somebody not on the project is Built all the same, and an edit to a merged pull request builds nothing', async () => {
+  const w = await byStages('Outsider')
+  const { id: task, handle } = await w.planned('Search')
+  await w.issue(task, 'Index', { stage: 'to_build' })
+  await w.issue(task, 'Filters', { stage: 'to_build' })
+  await drain()
+  const numbers = Object.fromEntries((await w.read(task)).issues.map((i) => [i.title, i.number!]))
+  assert.equal((await w.call('PATCH', `/tasks/${task}`, { list_id: w.at.planned })).status, 200)
+  const issues = async () => Object.fromEntries((await w.read(task)).issues.map((i) => [i.title, [i.stage, i.assignee_id]]))
+  // In the workspace, with their GitHub linked, but not on this project.
+  const outsider = await H.addPerson(w.ctx, w.workspaceId, 'member', [])
+  const theirs = await onGithub(outsider.actorId)
+
+  await w.github('issues', {
+    action: 'closed',
+    sender: { type: 'User', login: 'octo' },
+    issue: { ...openIssue(numbers.Index!, 'Index'), state: 'closed', state_reason: 'completed', assignees: [theirs] },
+  })
+  await githubWork(20, '0')
+  assert.deepEqual(await issues(), { Index: ['built', null], Filters: ['to_build', null] })
+
+  // Merged into the task's branch naming nothing more, then its words edited
+  // to name Filters too: Filters did not merge, so it stays To Build.
+  const merged = (action: string, body: string) =>
+    w.github('pull_request', {
+      action,
+      pull_request: {
+        number: 60,
+        title: 'Work',
+        body,
+        html_url: `https://github.com/${w.repo.full_name}/pull/60`,
+        state: 'closed',
+        draft: false,
+        merged: true,
+        merged_at: new Date().toISOString(),
+        user: { login: 'yuri' },
+        head: { ref: 'search-work', sha: 's60', repo: { id: w.repo.id } },
+        base: { ref: handle.toLowerCase() },
+        author_association: 'MEMBER',
+      },
+    })
+  await merged('closed', `Closes #${numbers.Index}`)
+  await merged('edited', `Closes #${numbers.Index} and #${numbers.Filters}`)
+  await githubWork(20, '0')
+  assert.deepEqual(await issues(), { Index: ['built', null], Filters: ['to_build', null] })
+})
+
+test('a switched project: an issue brought across with its GitHub assignee is taken off there when taken off here', async () => {
+  const w = await synced('Brought across')
+  assert.equal((await w.call('POST', `/projects/${w.project}/work-model`)).status, 200)
+  const member = await H.addPerson(w.ctx, w.workspaceId, 'member', [w.project])
+  const theirs = await onGithub(member.actorId)
+  const repo = repoNamed('brought')
+  openOn.set(repo.full_name, [{ ...openIssue(500, 'Dark mode'), assignees: [theirs] }])
+  await w.link(w.project, repo.id)
+  const request = (await w.tasks()).find((t) => t.title === 'Dark mode')!
+  const read = (await (await w.call('GET', `/tasks/${request.id}`)).json()) as { issues: { id: string; assignee_id: string | null }[] }
+  const [issue] = read.issues
+  assert.equal(issue?.assignee_id, member.actorId)
+
+  sent.length = 0
+  assert.equal((await w.call('PATCH', `/issues/${issue.id}`, { assignee_id: null })).status, 200)
+  await drain()
+  const out = sent.filter((s) => s.method === 'PATCH' && s.path === `/repos/${repo.full_name}/issues/500`)
+  assert.deepEqual(
+    out.map((s) => s.body?.assignees),
+    [[]],
+  )
+})
+
+test('a switched project: a repository linked again leaves an issue with the task it had before the switch, and makes no request of it', async () => {
+  const w = await synced('Paired before')
+  const repo = repoNamed('paired')
+  openOn.set(repo.full_name, [])
+  await w.link(w.project, repo.id)
+  assert.equal((await w.call('POST', `/projects/${w.project}/tasks`, { title: 'Old pairing', list_id: w.backlog })).status, 201)
+  await drain()
+  const [old] = await w.tasks()
+  assert.ok(old?.issue)
+  assert.equal((await w.call('POST', `/projects/${w.project}/work-model`)).status, 200)
+
+  assert.equal((await w.call('DELETE', `/projects/${w.project}/github`)).status, 204)
+  openOn.set(repo.full_name, [openIssue(old.issue, 'Old pairing')])
+  await w.link(w.project, repo.id)
+  await event(w, repo, { action: 'edited', issue: openIssue(old.issue, 'Old pairing, edited') })
+  await githubWork(20, '0')
+  assert.deepEqual(
+    (await w.tasks()).map((t) => t.title),
+    ['Old pairing'],
+  )
+})
+
 test('a project that has not been switched keeps an issue as a task, as before', async () => {
   const w = await synced('Unswitched')
   const repo = repoNamed('unswitched')

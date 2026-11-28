@@ -1941,6 +1941,31 @@ async function issueByNumber(t: Target, project: string, number: number): Promis
   })
 }
 
+/**
+ * Whether a task paired with this issue before the project was switched
+ * still has it: under the current link, or — its task live — under an
+ * earlier link of the same repository here, as `earlier` finds it, since
+ * linking again leaves that row where it was. Such an issue stays with
+ * that task and is not made a request.
+ */
+async function pairedBefore(t: Target, project: string, number: number): Promise<boolean> {
+  if (await pairOf(t, project, number)) return true
+  const [p] = await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx`
+      select 1 from github_issue g
+      join github_link was on was.id = g.link_id
+      join github_link cur on cur.id = ${t.link_id}
+      join task k on k.id = g.task_id
+      where g.number = ${number} and g.link_id <> ${t.link_id} and g.project_id = ${project}
+        and was.project_id = ${project} and cur.project_id = ${project} and was.repo_id = cur.repo_id
+        and k.project_id = ${project} and k.deleted_at is null
+      limit 1`,
+  )
+  return Boolean(p)
+}
+
 /** A GitHub issue's event, in a switched project. */
 export async function fromIssueOfTask(project: string, p: Record<string, any>): Promise<void> {
   const t = await target(project)
@@ -1957,7 +1982,7 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
   if (!here) {
     /* Only an open issue arrives; one paired with a task before the
        project was switched stays with that task. */
-    if (issue.state !== 'open' || (await pairOf(t, project, issue.number))) return
+    if (issue.state !== 'open' || (await pairedBefore(t, project, issue.number))) return
     await issueArrives(t, project, issue)
     return
   }
@@ -1976,7 +2001,15 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
     const who = (issue.assignees ?? []).flatMap((a) => folks.filter((f) => f.github_id === String(a.id)).map((f) => f.actor_id))[0]
     if (who && who !== here.assignee_id) patch.assignee_id = who
   }
-  if (Object.keys(patch).length) await rest(t.linked_by, t.workspace_id, 'PATCH', `/issues/${here.id}`, patch)
+  if (Object.keys(patch).length) {
+    const r = await rest(t.linked_by, t.workspace_id, 'PATCH', `/issues/${here.id}`, patch)
+    /* Somebody here but not on this project is refused, and the rest of
+       what GitHub said is still applied without them. */
+    if (r.status === 409 && patch.assignee_id) {
+      const { assignee_id: _refused, ...others } = patch
+      if (Object.keys(others).length) await rest(t.linked_by, t.workspace_id, 'PATCH', `/issues/${here.id}`, others)
+    }
+  }
   await withActor(
     t.linked_by,
     t.workspace_id,
@@ -1997,7 +2030,7 @@ async function issueArrives(t: Target, project: string, issue: Issue): Promise<v
   const folks = issue.assignees?.length ? await people(t.workspace_id) : []
   const who = (issue.assignees ?? []).flatMap((a) => folks.filter((f) => f.github_id === String(a.id)).map((f) => f.actor_id))[0]
   const make = (task: string, assignee?: string) =>
-    rest(t.linked_by, t.workspace_id, 'POST', `/tasks/${task}/issues`, {
+    rest<{ issue: { id: string } }>(t.linked_by, t.workspace_id, 'POST', `/tasks/${task}/issues`, {
       title,
       number: issue.number,
       ...(issue.id ? { github_id: issue.id } : {}),
@@ -2006,7 +2039,19 @@ async function issueArrives(t: Target, project: string, issue: Issue): Promise<v
   /* Somebody here but not on this project is refused; the issue still comes, unassigned. */
   const under = async (task: string) => {
     const r = await make(task, who)
-    return r.status === 409 && who ? make(task) : r
+    if (r.status === 409 && who) return make(task)
+    /* Given from GitHub's assignees: they are what GitHub last said, so
+       taking the issue off here later takes it off there (`issueOut`), and
+       GitHub saying them again changes nothing. */
+    if (r.status === 201 && who) {
+      const logins = (issue.assignees ?? []).map((a) => a.login).sort()
+      await withActor(
+        t.linked_by,
+        t.workspace_id,
+        (tx) => tx`update task_issue set seen = seen || ${tx.json({ assignees: logins } as never)} where id = ${r.body.issue.id}`,
+      )
+    }
+    return r
   }
   const { named } = handlesIn(`${issue.title}\n${issue.body ?? ''}`, t.project_key)
   if (named.length) {
@@ -2057,7 +2102,7 @@ async function importIssuesOfTasks(t: Target, project: string): Promise<string |
   for (const issue of all) {
     if (issue.pull_request) continue
     try {
-      if ((await issueByNumber(t, project, issue.number)) || (await pairOf(t, project, issue.number))) continue
+      if ((await issueByNumber(t, project, issue.number)) || (await pairedBefore(t, project, issue.number))) continue
       await issueArrives(t, project, issue)
     } catch (e) {
       if (e instanceof Later) throw e

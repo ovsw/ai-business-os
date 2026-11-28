@@ -237,8 +237,11 @@ async function issuesOfPull(r: Linked, p: Record<string, any>, state: 'open' | '
     10,
   )
   const base = String(pr.base?.ref ?? '')
+  /* Built only by the event that says it merged: an edit or a review on a
+     pull request merged before names what it names now, not what merged. */
+  const merging = state === 'merged' && p.action === 'closed'
   await moveIssues(r, named, (task) =>
-    state === 'open' ? 'building' : state === 'merged' && isTaskBranch(base, r.project_key, task) ? 'built' : null,
+    state === 'open' ? 'building' : merging && isTaskBranch(base, r.project_key, task) ? 'built' : null,
   )
 }
 
