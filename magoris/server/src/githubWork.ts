@@ -4,7 +4,9 @@ import { issueAccessToken } from './auth/tokens.js'
 import { app } from './http/routes.js'
 import { fromInside } from './http/limits.js'
 import { forwardTo, handlesIn } from './github.js'
-import { fromComment, fromIssue, fromSubIssue, Later as IssuesLater, linkerCan } from './githubIssues.js'
+import { fromComment, fromIssue, fromIssueOfTask, fromSubIssue, Later as IssuesLater, linkerCan, worksByStages } from './githubIssues.js'
+import { ISSUE_RANK, isTaskBranch, issueOfBranch, issueRefsIn } from './issues.js'
+import type { IssueStage } from '@tracker/shared-schema'
 
 /**
  * What GitHub said, applied.
@@ -70,6 +72,17 @@ async function apply(e: Event): Promise<void> {
   const as = route as Required<{ [K in keyof Route]: NonNullable<Route[K]> }>
   if (!(await linkerCan(as.link_id, as.linked_by, as.workspace_id, as.project_id))) return
 
+  /* A project switched to the work model: issues are records of their own,
+     what GitHub says moves them and never a task, and dependencies
+     between issues stay on GitHub (#183). */
+  if (await worksByStages(as, as.project_id)) {
+    if (e.event === 'issues') await fromIssueOfTask(as.project_id, p)
+    else if (e.event === 'issue_comment') await fromComment(as.project_id, p)
+    else if (e.event === 'pull_request' || e.event === 'pull_request_review') await pull(as, p, true)
+    else if (e.event === 'check_suite') await checks(as, p)
+    else if (e.event === 'push') await push(as, p, true)
+    return
+  }
   if (e.event === 'issues') await fromIssue(as.project_id, p)
   else if (e.event === 'issue_comment') await fromComment(as.project_id, p)
   else if (e.event === 'sub_issues') await fromSubIssue(as.project_id, p)
@@ -80,7 +93,7 @@ async function apply(e: Event): Promise<void> {
 
 /* ------------------------------------------------------- pull requests */
 
-async function pull(r: Linked, p: Record<string, any>): Promise<void> {
+async function pull(r: Linked, p: Record<string, any>, byStages = false): Promise<void> {
   const pr = p.pull_request
   if (!pr?.number) return
   const state: 'open' | 'closed' | 'merged' = pr.merged || pr.merged_at ? 'merged' : pr.state === 'closed' ? 'closed' : 'open'
@@ -136,6 +149,11 @@ async function pull(r: Linked, p: Record<string, any>): Promise<void> {
     return found.map((t) => ({ ...t, closes: closes.includes(t.number) }))
   })
 
+  if (byStages) {
+    await issuesOfPull(r, p, state)
+    if (state === 'merged') await taskPullMerged(r, p)
+    return
+  }
   /* What moves, and only when the pull request itself changed state — an
      edit to its words is not news about the work. */
   const moving = ['opened', 'reopened', 'ready_for_review', 'converted_to_draft', 'closed']
@@ -180,10 +198,17 @@ async function checks(r: Linked, p: Record<string, any>): Promise<void> {
  * default branch that says it closes one finishes it — the way GitHub
  * closes an issue from a commit.
  */
-async function push(r: Linked, p: Record<string, any>): Promise<void> {
+async function push(r: Linked, p: Record<string, any>, byStages = false): Promise<void> {
   const ref = String(p.ref ?? '')
   if (!ref.startsWith('refs/heads/') || p.deleted) return
   const branch = ref.slice('refs/heads/'.length)
+  /* A switched project: a new branch that names an issue starts building
+     it, and nothing on the default branch finishes anything (#183). */
+  if (byStages) {
+    const n = p.created ? issueOfBranch(branch) : null
+    if (n !== null) await moveIssues(r, [n], () => 'building')
+    return
+  }
   if (p.created) {
     const { named } = handlesIn(branch, r.project_key)
     await move(r, await numbered(r, named), ['started', 'doing'])
@@ -191,6 +216,91 @@ async function push(r: Linked, p: Record<string, any>): Promise<void> {
   if (branch === p.repository?.default_branch) {
     const closing = ((p.commits ?? []) as { message?: string }[]).flatMap((c) => handlesIn(c.message ?? '', r.project_key).closes)
     await move(r, await numbered(r, [...new Set(closing)]), ['done'])
+  }
+}
+
+/* ------------------------------------------- a switched project's issues */
+
+/**
+ * A pull request, in a project switched to the work model (#183): the
+ * issues it names — `#34` in its words, or its branch `34-fix-login` —
+ * are Building while it is open, and Built once it is merged into the
+ * task's own branch, named for the task's handle. A pull request merged
+ * anywhere else finishes no issue; the task's own into main is said to
+ * the task (`taskPullMerged`).
+ */
+async function issuesOfPull(r: Linked, p: Record<string, any>, state: 'open' | 'closed' | 'merged'): Promise<void> {
+  const pr = p.pull_request
+  const fromBranch = issueOfBranch(String(pr.head?.ref ?? ''))
+  const named = [...new Set([...issueRefsIn(`${pr.title ?? ''}\n${pr.body ?? ''}`), ...(fromBranch === null ? [] : [fromBranch])])].slice(
+    0,
+    10,
+  )
+  const base = String(pr.base?.ref ?? '')
+  /* Built only by the event that says it merged: an edit or a review on a
+     pull request merged before names what it names now, not what merged. */
+  const merging = state === 'merged' && p.action === 'closed'
+  await moveIssues(r, named, (task) =>
+    state === 'open' ? 'building' : merging && isTaskBranch(base, r.project_key, task) ? 'built' : null,
+  )
+}
+
+/**
+ * The task's own pull request — from its branch, named for its handle —
+ * merged into the default branch (#186): said to `POST
+ * /api/tasks/:id/merged`, as the person who linked the repository with a
+ * token that says GitHub caused it. A task approved and waiting for that
+ * merge is Done once it is through; one not approved yet only keeps that it
+ * was merged.
+ */
+async function taskPullMerged(r: Linked, p: Record<string, any>): Promise<void> {
+  const pr = p.pull_request
+  if (p.action !== 'closed') return
+  const head = String(pr.head?.ref ?? '')
+  const base = String(pr.base?.ref ?? '')
+  if (!base || base !== String(p.repository?.default_branch ?? 'main')) return
+  const number = handlesIn(head.slice(0, 300), r.project_key).named.find((n) => isTaskBranch(head, r.project_key, n))
+  if (number === undefined) return
+  const [task] = await numbered(r, [number])
+  if (!task) return
+  const token = await issueAccessToken({ sub: r.linked_by, workspace_id: r.workspace_id, via: 'github' })
+  const res = await app.request(`/api/tasks/${task}/merged`, {
+    method: 'POST',
+    headers: { ...fromInside(), authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    /* When it was merged: a late event for a pull request the task's fix replaced changes nothing. */
+    body: JSON.stringify(typeof pr.merged_at === 'string' ? { merged_at: pr.merged_at } : {}),
+  })
+  if (res.status >= 500) throw new Later(`merging ${task} → ${res.status}`)
+  if (!res.ok) console.log(`github: ${task} not marked merged, ${res.status}`)
+}
+
+/**
+ * These GitHub issues of the project, moved forwards to what `to` says for
+ * each — given its task's number — through `PATCH /api/issues/:id` as the
+ * person who linked the repository, with a token that says GitHub caused
+ * it. Refused, and the move is not made.
+ */
+async function moveIssues(r: Linked, numbers: number[], to: (taskNumber: number) => IssueStage | null): Promise<void> {
+  if (!numbers.length) return
+  const found = await asLinker(
+    r,
+    (tx) => tx<{ id: string; stage: IssueStage; task_number: number }[]>`
+      select i.id, i.stage, k.number as task_number
+      from task_issue i join task k on k.id = i.task_id
+      where i.project_id = ${r.project_id} and i.link_id = ${r.link_id} and i.number = any(${numbers}::int[])
+        and k.deleted_at is null`,
+  )
+  const token = await issueAccessToken({ sub: r.linked_by, workspace_id: r.workspace_id, via: 'github' })
+  for (const i of found) {
+    const stage = to(i.task_number)
+    if (!stage || ISSUE_RANK[stage] <= ISSUE_RANK[i.stage]) continue
+    const res = await app.request(`/api/issues/${i.id}`, {
+      method: 'PATCH',
+      headers: { ...fromInside(), 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ stage }),
+    })
+    if (res.status >= 500) throw new Later(`moving issue ${i.id} → ${res.status}`)
+    if (!res.ok) console.log(`github: issue ${i.id} not moved, ${res.status}`)
   }
 }
 

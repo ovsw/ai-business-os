@@ -70,7 +70,12 @@ export async function record(
       insert into github_out (id, workspace_id, project_id, kind, object_id, actor_id)
       select ${uuidv7()}, ${ctx.workspaceId}, ${about.projectId}, ${kind}, ${about.objectId}, ${ctx.actorId}
       from github_link
-      where project_id = ${about.projectId} and issues and deleted_at is null`
+      where project_id = ${about.projectId} and issues and deleted_at is null
+        /* Not a task of a project switched to the work model: its issues are
+           records of their own, sent by their own endpoints (#183). Its
+           deletion still is, so an issue paired with it before the switch
+           is closed as it was before: a gone job closes only such a pairing. */
+        and (${kind === 'gone'}::boolean or not exists (select 1 from project p where p.id = ${about.projectId} and p.work_model))`
   }
 
   /*

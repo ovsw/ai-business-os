@@ -7,7 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import type { Task as Row } from './tasks/model.jsx'
-import type { PullOnTask } from '@tracker/shared-schema'
+import type { BlockerOnTask, InternalBlockerOnTask, IssueOnTask, PullOnTask } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
@@ -68,11 +68,28 @@ import {
   waitedFor,
 } from './taskDetail/model.js'
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
+import {
+  byStages,
+  CancelTask,
+  ENDED,
+  EndedReason,
+  handLists,
+  IssuesOnTask,
+  ReviewTask,
+  SizePick,
+  WorkTriage,
+  type StageMove,
+} from './workModel.jsx'
+import { WORK_MODEL } from '../words/workModel.js'
+import { BlockersOnTask } from './blockers.jsx'
+import { InternalBlockersOnTask } from './internalBlockers.jsx'
 import { Round, RoundFace, Fact, Aside } from './taskDetail/aside.jsx'
 import { HistoryPanel } from './taskDetail/history.jsx'
 import { Time } from './taskDetail/time.jsx'
 import { NewSubtask } from './taskDetail/newSubtask.jsx'
 import { Blockers } from './taskDetail/blockers.jsx'
+import { RefusedToast, refusalSaid, type Refusal } from './RefusedToast.jsx'
+import { useUndoOffer } from '../data/undo.js'
 export { seen, near, taskReady } from './taskDetail/model.js'
 export { RoundFace, Round, Fact } from './taskDetail/aside.jsx'
 
@@ -199,7 +216,18 @@ export function TaskDetail({
   const [steps, setSteps] = useState<Step[]>(() => recall<Read>(`task:${taskId}`)?.steps ?? [])
   const [pulls, setPulls] = useState<PullOnTask[]>(() => recall<Read>(`task:${taskId}`)?.github?.pulls ?? [])
   const [issue, setIssue] = useState(() => recall<Read>(`task:${taskId}`)?.github?.issue ?? null)
+  const [issues, setIssues] = useState<IssueOnTask[]>(() => recall<Read>(`task:${taskId}`)?.issues ?? [])
+  const [blockers, setBlockers] = useState<BlockerOnTask[]>(() => recall<Read>(`task:${taskId}`)?.blockers ?? [])
+  const [waits, setWaits] = useState(() => recall<Read>(`task:${taskId}`)?.waits_on_client === true)
+  const [internalBlockers, setInternalBlockers] = useState<InternalBlockerOnTask[]>(
+    () => recall<Read>(`task:${taskId}`)?.internal_blockers ?? [],
+  )
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
+  /* Why the server refused the last change made here, while it is said —
+     and on which task, so it is not said on the next one opened. */
+  const [refusal, setRefusal] = useState<(Refusal & { of: string }) | null>(null)
+  /* A delete's Undo at the foot, which the refusal sits above. */
+  const offered = useUndoOffer()
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
   const tabSays = task ? `${projectKey}-${task.number} ${task.title}`.trim() : null
@@ -518,6 +546,10 @@ export function TaskDetail({
     setSteps(r.steps)
     setPulls(r.github?.pulls ?? [])
     setIssue(r.github?.issue ?? null)
+    setIssues(r.issues ?? [])
+    setBlockers(r.blockers ?? [])
+    setWaits(r.waits_on_client === true)
+    setInternalBlockers(r.internal_blockers ?? [])
     setAsked(r.feedback ?? null)
     setComments(r.comments)
     setSpent(r.time ?? [])
@@ -634,6 +666,10 @@ export function TaskDetail({
     setSteps(had?.steps ?? [])
     setPulls(had?.github?.pulls ?? [])
     setIssue(had?.github?.issue ?? null)
+    setIssues(had?.issues ?? [])
+    setBlockers(had?.blockers ?? [])
+    setWaits(had?.waits_on_client === true)
+    setInternalBlockers(had?.internal_blockers ?? [])
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
     setSpent(had?.time ?? [])
@@ -729,6 +765,21 @@ export function TaskDetail({
           },
         }
 
+  /* The stage it is in, in a project working by stages, and a move between
+     stages with what it carries — a size, a reason — through the same door. */
+  const stageNow = (task && lists.find((l) => l.id === task.list_id)?.stage) || null
+  const stageMoveTo: StageMove = (sent) => {
+    const into = sent.list_id as string
+    const l = lists.find((x) => x.id === into)
+    const change: Partial<Full> = { list_id: into, completed_at: l?.finishes ? new Date().toISOString() : null }
+    if (typeof sent.size === 'string') change.size = sent.size
+    if (typeof sent.reason === 'string') {
+      if (l?.stage === 'rejected') change.rejected_reason = sent.reason
+      if (l?.stage === 'canceled') change.canceled_reason = sent.reason
+    }
+    return patch(change, sent)
+  }
+
   async function patch(change: Partial<Full>, sent: Record<string, unknown>) {
     editedAt.set(taskId, Date.now())
     /* What it was, for putting back. */
@@ -746,7 +797,10 @@ export function TaskDetail({
           body: JSON.stringify(sent),
         }),
       )
-    } catch {
+    } catch (e) {
+      /* And why, when the server said: a move the stages forbid names what stops it. */
+      const said = refusalSaid(e)
+      if (said) setRefusal({ said, at: Date.now(), of: taskId })
       /*
        * Refused: put back what this change moved, here as the list behind
        * has already done, unless something newer has moved it since. Not
@@ -765,6 +819,11 @@ export function TaskDetail({
       if (change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
       return
     }
+    /* Moved, it may have been given to somebody: in a project working by
+       stages, a task entering Triage, Planning or Internal Review is the
+       owner's. The server's word on who. */
+    const given = said?.task?.assignee_ids
+    if (change.list_id !== undefined && given) setTask((t) => (t && t.id === taskId ? { ...t, assignee_ids: given } : t))
     /* Finished, it handed its rule to the next one; reopened, it may have
        had it back. The server's word on it. */
     if (said?.next || said?.withdrawn) {
@@ -1253,7 +1312,38 @@ export function TaskDetail({
               a drag uses. */}
               {/* Not on a part: it lives in its parent's list, and is accepted
               with it. */}
-              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && (
+              {/* In a project working by stages, a request is accepted with a
+              size, split or rejected — `ui/workModel.tsx`. */}
+              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && byStages(lists) && (
+                <WorkTriage
+                  key={task.id}
+                  lists={lists}
+                  taskId={taskId}
+                  size={task.size ?? null}
+                  onMove={stageMoveTo}
+                  onSplit={() => void load()}
+                />
+              )}
+              {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
+                <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
+              )}
+              {byStages(lists) && (
+                <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />
+              )}
+              {/* Internal Review: the owner's verdict, and the merge an
+              approval waits for (#186) — `ui/workModel.tsx`. */}
+              {byStages(lists) && !(task.ancestors ?? []).length && (
+                <ReviewTask
+                  key={`review-${task.id}-${task.list_id}`}
+                  taskId={taskId}
+                  stage={stageNow}
+                  tiny={task.size === 'tiny'}
+                  mergeDue={task.merge_due ?? null}
+                  canWrite={canWrite}
+                  onChanged={() => void load()}
+                />
+              )}
+              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && !byStages(lists) && (
                 <Triage
                   lists={lists}
                   projectId={projectId}
@@ -1294,7 +1384,11 @@ export function TaskDetail({
                 <Fact chip={chips} icon="statusDoing" label={MORE.status}>
                   {/* The same ring and the same menu the list row has. */}
                   <Status
-                    lists={lists}
+                    lists={
+                      /* Work Started and Internal Review are Magoris's to set
+                         for a task with issues — `handLists`. */
+                      byStages(lists) && !(task.ancestors ?? []).length ? handLists(lists, issues.length, task.list_id) : lists
+                    }
                     value={task.list_id}
                     said={task.title}
                     disabled={!canWrite}
@@ -1319,6 +1413,7 @@ export function TaskDetail({
                     people={people}
                     value={assigned}
                     said={task.title}
+                    single={byStages(lists)}
                     size={20}
                     disabled={!canWrite}
                     task={task.id}
@@ -1379,6 +1474,12 @@ export function TaskDetail({
                     onPick={(next) => void patch({ labels: next }, { labels: next.map((l) => l.id) })}
                   />
                 </Fact>
+                {/* How big it is, in a project working by stages. */}
+                {byStages(lists) && !(task.ancestors ?? []).length && (
+                  <Fact chip={chips} icon="target" label={WORK_MODEL.size} testId="task-size">
+                    <SizePick value={task.size ?? null} disabled={!canWrite} onPick={(to) => void patch({ size: to }, { size: to })} />
+                  </Fact>
+                )}
                 <Fact chip={chips} icon="flag" label={FACTS.priority}>
                   <PriorityPick
                     value={task.priority}
@@ -1569,7 +1670,9 @@ export function TaskDetail({
                 )}
                 {/* Nothing under the description yet: the two things to add
                     there sit side by side, one row, not one above the other. */}
-                {canWrite && steps.length === 0 && (!adding || ((task.blocked_by ?? []).length === 0 && !blocking)) && (
+                {/* Not "Add a blocker" where the project works by stages:
+                    what holds a task there is an external blocker (#179). */}
+                {canWrite && steps.length === 0 && (!adding || (!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking)) && (
                   <div className="flex flex-wrap gap-2">
                     {!adding && (
                       <button
@@ -1582,7 +1685,7 @@ export function TaskDetail({
                         {MORE.addSubTask}
                       </button>
                     )}
-                    {(task.blocked_by ?? []).length === 0 && !blocking && (
+                    {!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking && (
                       <button
                         type="button"
                         data-testid="add-blocker"
@@ -1632,6 +1735,9 @@ export function TaskDetail({
                 blockedBy={task.blocked_by ?? []}
                 blocks={task.blocks ?? []}
                 canWrite={canWrite}
+                /* Where the project works by stages, a link made before the
+                   switch is shown and can be taken away; none is added. */
+                noNew={byStages(lists)}
                 self={{ projectId, handle: `${projectKey}-${task.number}` }}
                 {...(canWrite && steps.length === 0 && (task.ancestors?.length ?? 0) === 0
                   ? { adding: blocking, onAdding: setBlocking, bare: true }
@@ -1680,8 +1786,53 @@ export function TaskDetail({
               </p>
             )}
 
+            {/* Its issues, in a project working by stages — `ui/workModel.tsx`. */}
+            {task && byStages(lists) && !(task.ancestors ?? []).length && (
+              <IssuesOnTask
+                key={`issues-${taskId}`}
+                taskId={taskId}
+                stage={stageNow}
+                issues={issues}
+                people={people}
+                canWrite={canWrite}
+                onChanged={() => void load()}
+              />
+            )}
+
+            {/* What it waits on from the client, in a project working by
+                stages — `ui/blockers.tsx`. */}
+            {task && byStages(lists) && !(task.ancestors ?? []).length && (
+              <BlockersOnTask
+                key={`blockers-${taskId}`}
+                taskId={taskId}
+                projectId={projectId}
+                blockers={blockers}
+                issues={issues}
+                waits={waits}
+                ended={stageNow !== null && ENDED.has(stageNow)}
+                canWrite={canWrite}
+                onChanged={() => void load()}
+              />
+            )}
+
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} />
+
+            {/* Its internal blockers, pinned to the top of the thread while
+            they are on — `ui/internalBlockers.tsx`. */}
+            {internalBlockers.length > 0 && (
+              <InternalBlockersOnTask
+                key={`internal-blockers-${taskId}`}
+                blockers={internalBlockers}
+                canWrite={canWrite}
+                onChanged={() => {
+                  /* A read that set off before the clear answers with the
+                     blocker still on; only the one after it counts. */
+                  editedAt.set(taskId, Date.now())
+                  return load()
+                }}
+              />
+            )}
 
             <Discussion
               title={HEADS.comments}
@@ -1703,6 +1854,7 @@ export function TaskDetail({
           )}
         </div>
       </div>
+      <RefusedToast refusal={refusal?.of === taskId ? refusal : null} onGone={() => setRefusal(null)} lift={Boolean(offered)} />
       {copying && (
         <CopyTaskDialog
           taskId={taskId}

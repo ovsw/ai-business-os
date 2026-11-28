@@ -31,6 +31,8 @@ import {
   notALogin,
 } from './kit.jsx'
 import { Switch, Said, TriageSwitch } from './projectSettings/rights.jsx'
+import { WorkModelSwitch } from './projectSettings/workModel.jsx'
+import { ProjectBlockers } from './blockers.jsx'
 import { useReorder, Grip, DropLine, LabelRow, ListRow } from './projectSettings/lists.jsx'
 import { ImportTasks } from './projectSettings/importTasks.jsx'
 import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
@@ -61,6 +63,8 @@ export type List = {
       project since. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** The work model's stage it stands for, or nothing. */
+  stage?: string | null
 }
 
 /* The four, named where the tabs are named — `web/src/words/tools.ts`. This
@@ -85,6 +89,8 @@ export function ProjectSettings({
     mark_icon?: string | null | undefined
     mark_tint?: number | null | undefined
     sample?: boolean | undefined
+    /** Whether its site is launched, in a project working by stages (#186). */
+    launched?: boolean | undefined
   }
   can: string[]
   onChanged: () => Promise<void>
@@ -494,8 +500,27 @@ export function ProjectSettings({
         {/* Tasks from Jira, Asana, Linear or a spreadsheet. */}
         {tools.includes('tasks') && <ImportTasks projectId={project.id} may={mayLists} onChanged={onChanged} />}
 
-        {/* What arrives waits to be accepted. */}
-        {tools.includes('tasks') && (
+        {/* Work by stages, from Triage to Done — Magoris's own. */}
+        {tools.includes('tasks') && lists && (
+          <WorkModelSwitch
+            projectId={project.id}
+            may={mayTools}
+            switched={lists.some((l) => l.stage)}
+            launched={project.launched === true}
+            onChanged={() => {
+              setLists((had) => known<{ lists: List[] }>(`/projects/${project.id}/lists`)?.lists ?? had)
+              return onChanged()
+            }}
+          />
+        )}
+
+        {/* Everything a project working by stages waits on from the client,
+            and how many asks may be out before one more warns (#184). */}
+        {tools.includes('tasks') && (lists ?? []).some((l) => l.stage) && <ProjectBlockers projectId={project.id} may={mayTools} />}
+
+        {/* What arrives waits to be accepted. A project working by stages
+            keeps its Triage, so it has no switch. */}
+        {tools.includes('tasks') && !(lists ?? []).some((l) => l.stage) && (
           <TriageSwitch
             key={triageBeat}
             projectId={project.id}

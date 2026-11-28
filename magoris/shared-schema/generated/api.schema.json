@@ -358,6 +358,17 @@
         },
         "sample": {
           "type": "boolean"
+        },
+        "work_model": {
+          "type": "boolean"
+        },
+        "sent_limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "launched": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -762,6 +773,60 @@
               "type": "null"
             }
           ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merge_due": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "main",
+                "production"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "merged_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -956,6 +1021,27 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
             },
             {
               "type": "null"
@@ -2407,6 +2493,17 @@
         "sample": {
           "type": "boolean"
         },
+        "work_model": {
+          "type": "boolean"
+        },
+        "sent_limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "launched": {
+          "type": "boolean"
+        },
         "icon_url": {
           "type": [
             "string",
@@ -2748,6 +2845,60 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merge_due": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "main",
+                "production"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "merged_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
             },
             {
               "type": "null"
@@ -4578,6 +4729,27 @@
         "intake": {
           "type": "boolean"
         },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "agent_id": {
           "anyOf": [
             {
@@ -4822,6 +4994,25 @@
               "type": "null"
             }
           ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waits_on_client": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -4990,6 +5181,198 @@
       },
       "required": [
         "tasks"
+      ]
+    },
+    "WorklistItem": {
+      "title": "WorklistItem",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "task",
+            "issue"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "internal_blocker",
+            "internal_review",
+            "triage_planning",
+            "build"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "task_number": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "task_title": {
+          "type": "string"
+        },
+        "task_stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task_size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issue_stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "to_spec",
+                "to_build",
+                "building",
+                "built"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "project_key": {
+          "type": "string"
+        },
+        "internal_blocker_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "why_me": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "had_to_be_me",
+                "not_set_up_yet"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waits_on_client": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "reason",
+        "task_id",
+        "task_number",
+        "task_title",
+        "task_stage",
+        "task_size",
+        "issue_id",
+        "issue_title",
+        "issue_stage",
+        "issue_number",
+        "project_id",
+        "project_name",
+        "project_key",
+        "internal_blocker_id",
+        "why_me",
+        "waits_on_client"
+      ]
+    },
+    "Worklist": {
+      "title": "Worklist",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorklistItem"
+          }
+        }
+      },
+      "required": [
+        "items"
       ]
     },
     "ConversationInList": {
@@ -5307,6 +5690,352 @@
         "repo_name"
       ]
     },
+    "IssueOnTask": {
+      "title": "IssueOnTask",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "title": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "to_spec",
+            "to_build",
+            "building",
+            "built"
+          ]
+        },
+        "assignee_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "title",
+        "stage",
+        "assignee_id",
+        "number",
+        "url",
+        "created_at"
+      ]
+    },
+    "BlockerOnTask": {
+      "title": "BlockerOnTask",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "needed": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "reach": {
+          "type": "string",
+          "enum": [
+            "call",
+            "async"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "to_spec",
+            "ready_to_send",
+            "scheduled",
+            "sent",
+            "solved",
+            "dropped"
+          ]
+        },
+        "assignee_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asked_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chased_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last_asked_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dropped_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_review": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "approved",
+                "changes"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string"
+              },
+              "whole": {
+                "type": "boolean"
+              },
+              "issue_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "task_id",
+              "number",
+              "title",
+              "whole",
+              "issue_ids"
+            ]
+          }
+        },
+        "work": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "needed",
+        "from",
+        "reach",
+        "stage",
+        "assignee_id",
+        "asked_on",
+        "chased_on",
+        "last_asked_on",
+        "dropped_reason",
+        "closed_at",
+        "created_at",
+        "holds",
+        "work"
+      ]
+    },
+    "InternalBlockerOnTask": {
+      "title": "InternalBlockerOnTask",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "issue_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raised_by": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "raised_by_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "raised_at": {
+          "type": "string"
+        },
+        "hand_back_to": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "body": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "id",
+                "body"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cleared_by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cleared_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "issue_id",
+        "issue_title",
+        "raised_by",
+        "raised_by_name",
+        "raised_at",
+        "hand_back_to",
+        "comment",
+        "cleared_by",
+        "cleared_at"
+      ]
+    },
     "Step": {
       "title": "Step",
       "type": "object",
@@ -5575,6 +6304,60 @@
             }
           ]
         },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "merge_due": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "main",
+                "production"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "merged_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "author_name": {
           "type": "string"
         },
@@ -5797,6 +6580,27 @@
           "required": [
             "pulls"
           ]
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IssueOnTask"
+          }
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockerOnTask"
+          }
+        },
+        "waits_on_client": {
+          "type": "boolean"
+        },
+        "internal_blockers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InternalBlockerOnTask"
+          }
         }
       },
       "required": [

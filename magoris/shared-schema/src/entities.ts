@@ -95,6 +95,24 @@ export const Project = z.object({
    * Kept out of My tasks, and deleted for good rather than to the bin.
    */
   sample: z.boolean(),
+  /**
+   * Whether it works by the work model: one list per task stage, every new
+   * task arriving in Triage, a size to leave it. Switched on by hand, one
+   * project at a time. Optional, so an answer from before it still reads.
+   */
+  work_model: z.boolean().optional(),
+  /**
+   * In a project working by stages, how many asks it may have in Sent
+   * before sending one more warns. Three unless said.
+   */
+  sent_limit: z.number().int().optional(),
+  /**
+   * In a project working by stages, whether its site is launched. Not
+   * launched, a task's pull request merges to main once its owner approves
+   * it; launched, it stays open until the client approves, and the PM agent
+   * merges it to Production.
+   */
+  launched: z.boolean().optional(),
 })
 
 /**
@@ -150,6 +168,53 @@ export const Post = z.object({
  */
 export const Priority = z.enum(['urgent', 'high', 'medium', 'low'])
 export type Priority = z.infer<typeof Priority>
+
+/**
+ * How big a task is, judged roughly when it is accepted out of Triage.
+ * Largest first, the order a person picks from.
+ */
+export const TaskSize = z.enum(['large', 'medium', 'small', 'tiny'])
+export type TaskSize = z.infer<typeof TaskSize>
+
+/**
+ * Where a task stands in a project switched to the work model. Each is one
+ * list of that project, marked with it. Done, Rejected and Canceled finish
+ * a task: Rejected is the "no" given in Triage, Canceled stops a task at
+ * any point after it.
+ */
+export const TaskStage = z.enum([
+  'triage',
+  'planning',
+  'planned',
+  'work_started',
+  'internal_review',
+  'client_review',
+  'done',
+  'rejected',
+  'canceled',
+])
+export type TaskStage = z.infer<typeof TaskStage>
+
+/**
+ * Where an issue stands: one piece of how a task of a switched project gets
+ * built. To Spec and To Build are set in Magoris; Building when a branch or
+ * pull request names it on GitHub; Built when that pull request is merged
+ * into the task's branch.
+ */
+export const IssueStage = z.enum(['to_spec', 'to_build', 'building', 'built'])
+export type IssueStage = z.infer<typeof IssueStage>
+
+/**
+ * Where an external blocker stands — something a switched project waits
+ * for from a client or another contractor. A call is Scheduled, an async
+ * ask is Sent; Solved and Dropped close it.
+ */
+export const BlockerStage = z.enum(['to_spec', 'ready_to_send', 'scheduled', 'sent', 'solved', 'dropped'])
+export type BlockerStage = z.infer<typeof BlockerStage>
+
+/** Whether an external blocker is asked on a call or async. */
+export const BlockerReach = z.enum(['call', 'async'])
+export type BlockerReach = z.infer<typeof BlockerReach>
 
 export const Task = z.object({
   ...objectColumns,
@@ -214,6 +279,16 @@ export const Task = z.object({
   repeat: Repeat.nullable().optional(),
   /** The next one this task made when it was finished, while it is kept. */
   repeat_next_id: Uuid.nullable().optional(),
+  /** How big it is, or not judged yet. Needed to leave Triage accepted. */
+  size: TaskSize.nullable().optional(),
+  /** Why it was rejected in Triage, kept so the "no" can be read later. */
+  rejected_reason: z.string().nullable().optional(),
+  /** Why it was canceled. */
+  canceled_reason: z.string().nullable().optional(),
+  /** Approved and waiting for its pull request to merge: to `main` or to `production`. */
+  merge_due: z.enum(['main', 'production']).nullable().optional(),
+  /** When its own pull request was merged, until it is sent back. */
+  merged_at: Timestamp.nullable().optional(),
 })
 
 /**
@@ -295,6 +370,31 @@ export const STARTING_LISTS: readonly {
 ]
 
 /**
+ * The lists a project switched to the work model has, one per stage, in
+ * the order a task goes through them. Unlike the starting lists, these
+ * stay: none of them can be deleted, change its stage, or start or stop
+ * finishing work. Their names, colours and marks are still the person's.
+ */
+export const WORK_MODEL_LISTS: readonly {
+  readonly stage: TaskStage
+  readonly name: string
+  readonly icon: ListIcon
+  readonly finishes: boolean
+  readonly color: ListColor
+  readonly narrow: boolean
+}[] = [
+  { stage: 'triage', name: 'Triage', icon: 'backlog', finishes: false, color: 'grey', narrow: false },
+  { stage: 'planning', name: 'Planning', icon: 'open', finishes: false, color: 'purple', narrow: false },
+  { stage: 'planned', name: 'Planned', icon: 'started', finishes: false, color: 'blue', narrow: false },
+  { stage: 'work_started', name: 'Work Started', icon: 'doing', finishes: false, color: 'orange', narrow: false },
+  { stage: 'internal_review', name: 'Internal Review', icon: 'review', finishes: false, color: 'yellow', narrow: false },
+  { stage: 'client_review', name: 'Client Review', icon: 'review', finishes: false, color: 'teal', narrow: false },
+  { stage: 'done', name: 'Done', icon: 'done', finishes: true, color: 'green', narrow: false },
+  { stage: 'rejected', name: 'Rejected', icon: 'stopped', finishes: true, color: 'red', narrow: true },
+  { stage: 'canceled', name: 'Canceled', icon: 'stopped', finishes: true, color: 'grey', narrow: true },
+]
+
+/**
  * What the mark is drawn in, when somebody has said.
  *
  * The ten tints the product already has — a project's tile and a person's
@@ -353,6 +453,12 @@ export const TaskList = z.object({
    * it still reads.
    */
   agent_id: Uuid.nullable().optional(),
+  /**
+   * The task stage it stands for, in a project switched to the work model;
+   * null for every other list. Optional, so an answer from before it still
+   * reads.
+   */
+  stage: TaskStage.nullable().optional(),
 })
 
 /** A document is a file that is edited in place, so there is one entity. */

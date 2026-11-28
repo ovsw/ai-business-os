@@ -1,6 +1,7 @@
 import { useState, useEffect, Fragment, useRef } from 'react'
 import { MORE, PROJECT } from '../../data/words.js'
 import { PROJECT_SETTINGS as W } from '../../words/projectSettings.js'
+import { WORK_MODEL } from '../../words/workModel.js'
 import { api } from '../../data/api.js'
 import {
   type Label,
@@ -415,7 +416,13 @@ export function ListRow({
             />
           </span>
         )}
-        {mayDrop && (
+        {/* A stage of the work model is said, and stays. */}
+        {list.stage && (
+          <span data-list-stage={list.stage} title={WORK_MODEL.stageHint} className="shrink-0 text-sm text-ink-3">
+            {WORK_MODEL.stage}
+          </span>
+        )}
+        {mayDrop && !list.stage && (
           <RowActions>
             <button
               data-testid="delete-list"
@@ -470,7 +477,8 @@ export function ListRow({
                    a list finish its work. Two controls for it would be two
                    answers to one question, and a list marked Finished that
                    finishes nothing. */
-                  await patch({ icon: id, finishes: id === 'done' })
+                  /* A stage's mark only: whether it finishes is its stage's. */
+                  await patch(list.stage ? { icon: id } : { icon: id, finishes: id === 'done' })
                 }}
                 className="flex size-7 items-center justify-center transition-opacity"
                 style={{

@@ -1,0 +1,608 @@
+import { useEffect, useRef, useState } from 'react'
+import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
+import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
+import { api } from '../data/api.js'
+import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
+import { Icon } from './glyphs.jsx'
+import { Labelled } from './blockers.jsx'
+
+/*
+ * The work model on a task's screen (ovsw/ai-business-os#181), Magoris's
+ * own: its size, a request in Triage accepted with a size, split or
+ * rejected, and a task after Triage canceled. Each act is a move through
+ * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting.
+ */
+
+/** Whether a project works by stages: its lists carry them. */
+export const byStages = (lists: { stage?: string | null }[]) => lists.some((l) => l.stage)
+
+/** The list that stands for a stage, in a switched project. */
+export const stageList = (lists: Placed[], stage: string) => lists.find((l) => l.stage === stage) ?? null
+
+/** The stages after Triage a task can still be canceled from: not one it has ended in. */
+const CANCELABLE = new Set(['planning', 'planned', 'work_started', 'internal_review', 'client_review'])
+
+/** The stages that finish a task. */
+export const ENDED = new Set(['done', 'rejected', 'canceled'])
+
+/**
+ * The lists a person can move a task to by hand. A task with issues is
+ * moved into Work Started and Internal Review by Magoris, from its issues,
+ * so those are not offered — unless it is already there.
+ */
+export function handLists<L extends Placed>(lists: L[], issues: number, here: string | null): L[] {
+  if (!issues) return lists
+  return lists.filter((l) => l.id === here || (l.stage !== 'work_started' && l.stage !== 'internal_review'))
+}
+
+/** What a move sends, and what it changes on the screen. */
+export type StageMove = (sent: Record<string, unknown>) => Promise<void>
+
+/** Four sizes on a rail, largest first; the one picked is raised. */
+export function SizePick({
+  value,
+  disabled = false,
+  onPick,
+}: {
+  value: string | null
+  disabled?: boolean
+  onPick: (size: string) => void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={W.size}
+      data-testid="size-pick"
+      className="flex shrink-0 items-center gap-1 rounded-full p-1 bg-track"
+    >
+      {SIZES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="radio"
+          data-size={s}
+          aria-checked={value === s}
+          disabled={disabled}
+          onClick={() => onPick(s)}
+          className="h-7 rounded-full px-3 text-sm font-medium transition-colors"
+          style={{
+            background: value === s ? 'var(--track-on)' : 'transparent',
+            boxShadow: value === s ? 'var(--control-shadow)' : undefined,
+            color: value === s ? 'var(--ink)' : 'var(--ink-2)',
+          }}
+        >
+          {SIZE_SAID[s]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A reason asked for in one field, confirmed by a press. */
+function Reason({
+  label,
+  example,
+  tip,
+  go,
+  testId,
+  onSay,
+}: {
+  label: string
+  example: string
+  tip: string
+  go: string
+  testId: string
+  onSay: (why: string) => void
+}) {
+  const [text, setText] = useState('')
+  return (
+    <form
+      className="flex items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (text.trim()) onSay(text.trim())
+      }}
+    >
+      <span className="flex min-w-px flex-1 flex-col">
+        <Labelled label={label} tip={tip}>
+          <span
+            className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
+            style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+          >
+            <input
+              {...notALogin}
+              autoFocus
+              data-testid={`${testId}-text`}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              aria-label={label}
+              placeholder={example}
+              maxLength={2000}
+              className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+            />
+          </span>
+        </Labelled>
+      </span>
+      <Button type="submit" data-testid={`${testId}-confirm`} disabled={!text.trim()}>
+        {go}
+      </Button>
+    </form>
+  )
+}
+
+/**
+ * A request in Triage: accepted into Planning with a size, split into
+ * several tasks there, or rejected with a reason.
+ */
+export function WorkTriage({
+  lists,
+  taskId,
+  size,
+  onMove,
+  onSplit,
+}: {
+  lists: Placed[]
+  taskId: string
+  size: string | null
+  onMove: StageMove
+  /** After a split, for the screen to read the task again. */
+  onSplit: () => void
+}) {
+  const [picked, setPicked] = useState<string | null>(size)
+  /* The size set on the task itself is the one Accept sends. */
+  useEffect(() => setPicked(size), [size])
+  const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
+  const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
+  const [trouble, setTrouble] = useState<string | null>(null)
+  /* Sent once: a second press while the first is on its way would make every task twice. */
+  const [splitting, setSplitting] = useState(false)
+  const sending = useRef(false)
+  const planning = stageList(lists, 'planning')
+  const rejected = stageList(lists, 'rejected')
+
+  async function split() {
+    if (sending.current) return
+    setTrouble(null)
+    const tasks = parts.filter((p) => p.title.trim())
+    if (!picked || tasks.some((p) => !p.size)) return setTrouble(W.pickSize)
+    if (!tasks.length) return
+    sending.current = true
+    setSplitting(true)
+    try {
+      await api(`/tasks/${taskId}/split`, {
+        method: 'POST',
+        body: JSON.stringify({ size: picked, tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
+      })
+      onSplit()
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
+    } finally {
+      sending.current = false
+      setSplitting(false)
+    }
+  }
+
+  const open = (which: 'reject' | 'split') => {
+    setAsking(asking === which ? null : which)
+    setTrouble(null)
+  }
+
+  return (
+    <div data-testid="work-triage" className="mt-4 flex flex-col gap-3 overflow-hidden rounded-[16px] px-4 py-3 bg-sunken">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex min-w-px flex-1 flex-col">
+          <span className="text-base font-medium text-ink">{W.triageHead}</span>
+          <span className="text-sm text-ink-2">{W.triageWaits}</span>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <SizePick value={picked} onPick={setPicked} />
+        <span className="flex-1" />
+        {rejected && (
+          <Button data-testid="work-reject" aria-expanded={asking === 'reject'} onClick={() => open('reject')}>
+            <Icon name="close" size={14} />
+            {W.reject}
+          </Button>
+        )}
+        {planning && (
+          <Button data-testid="work-split" aria-expanded={asking === 'split'} onClick={() => open('split')}>
+            <Icon name="list" size={14} />
+            {W.split}
+          </Button>
+        )}
+        {planning && (
+          <Button
+            tone="primary"
+            data-testid="work-accept"
+            disabled={!picked}
+            title={picked ? undefined : W.pickSize}
+            onClick={() => void onMove({ list_id: planning.id, size: picked })}
+          >
+            <Icon name="check" size={14} />
+            {picked ? W.acceptAs(SIZE_SAID[picked]!.toLowerCase()) : W.accept}
+          </Button>
+        )}
+      </div>
+      {asking === 'reject' && rejected && (
+        <Reason
+          label={W.rejectWhy}
+          example={W.rejectExample}
+          tip={W.rejectTip}
+          go={W.reject}
+          testId="work-reject"
+          onSay={(why) => void onMove({ list_id: rejected.id, reason: why })}
+        />
+      )}
+      {asking === 'split' && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void split()
+          }}
+        >
+          <span className="text-sm text-ink-2">{W.splitHint}</span>
+          {parts.map((p, i) => (
+            <div key={i} data-split-row className="flex flex-wrap items-end gap-2">
+              <span className="flex min-w-[12rem] flex-1 flex-col">
+                <Labelled label={W.splitTitle} tip={W.splitTip}>
+                  <span
+                    className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                    style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+                  >
+                    <input
+                      {...notALogin}
+                      autoFocus={i === parts.length - 1}
+                      value={p.title}
+                      maxLength={300}
+                      aria-label={W.splitTitle}
+                      placeholder={W.splitExample}
+                      onChange={(e) => setParts(parts.map((q, j) => (j === i ? { ...q, title: e.target.value } : q)))}
+                      className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                    />
+                  </span>
+                </Labelled>
+              </span>
+              <SizePick value={p.size} onPick={(s) => setParts(parts.map((q, j) => (j === i ? { ...q, size: s } : q)))} />
+            </div>
+          ))}
+          <div className="flex items-center gap-2">
+            <Button type="button" onClick={() => setParts([...parts, { title: '', size: null }])} disabled={parts.length >= 20}>
+              <Icon name="plus" size={14} />
+              {W.splitAdd}
+            </Button>
+            <span className="flex-1" />
+            <Button
+              type="submit"
+              tone="primary"
+              data-testid="work-split-confirm"
+              disabled={splitting || !parts.some((p) => p.title.trim())}
+            >
+              {W.splitGo}
+            </Button>
+          </div>
+        </form>
+      )}
+      {trouble && <span className="text-sm text-danger">{trouble}</span>}
+    </div>
+  )
+}
+
+/** A task after Triage, canceled with a reason. */
+export function CancelTask({ lists, stage, onMove }: { lists: Placed[]; stage: string | null; onMove: StageMove }) {
+  const [asking, setAsking] = useState(false)
+  const canceled = stageList(lists, 'canceled')
+  if (!canceled || !stage || !CANCELABLE.has(stage)) return null
+  return (
+    <div data-testid="work-cancel" className="mt-3 flex flex-col gap-2">
+      {!asking ? (
+        <span>
+          <Button tone="danger" data-testid="work-cancel-open" onClick={() => setAsking(true)}>
+            <Icon name="close" size={14} />
+            {W.cancel}
+          </Button>
+        </span>
+      ) : (
+        <Reason
+          label={W.cancelWhy}
+          example={W.cancelExample}
+          tip={W.cancelTip}
+          go={W.cancelGo}
+          testId="work-cancel"
+          onSay={(why) => void onMove({ list_id: canceled.id, reason: why })}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Why a task ended in Rejected or Canceled, said under its title. */
+export function EndedReason({ stage, rejected, canceled }: { stage: string | null; rejected?: string | null; canceled?: string | null }) {
+  const said =
+    stage === 'rejected' && rejected ? W.rejectedBecause(rejected) : stage === 'canceled' && canceled ? W.canceledBecause(canceled) : null
+  if (!said) return null
+  return (
+    <p data-testid="work-ended" className="mt-3 rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+      {said}
+    </p>
+  )
+}
+
+/**
+ * Internal Review (#186): the owner approves the task — for Client Review,
+ * which needs its client review blocker, or skipping it — or sends it back
+ * with what needs fixing, which becomes a new issue. Once approved, and
+ * until its pull request is merged, it says which merge it waits for. The
+ * server says who may give the verdict: only the project's owner.
+ */
+export function ReviewTask({
+  taskId,
+  stage,
+  tiny = false,
+  mergeDue,
+  canWrite,
+  onChanged,
+}: {
+  taskId: string
+  stage: string | null
+  /** A tiny task, which has no pull request: what is reviewed is the result its closing comment links. */
+  tiny?: boolean
+  mergeDue: string | null
+  canWrite: boolean
+  onChanged: () => void
+}) {
+  const [backing, setBacking] = useState(false)
+  const [fix, setFix] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const deciding = stage === 'internal_review' && !mergeDue && canWrite
+  if (!deciding && !mergeDue) return null
+  const send = async (body: Record<string, unknown>) => {
+    setBusy(true)
+    setTrouble(null)
+    try {
+      await api(`/tasks/${taskId}/review`, { method: 'POST', body: JSON.stringify(body) })
+      setBacking(false)
+      setFix('')
+      onChanged()
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notReviewed)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div data-testid="work-review" className="mt-3 flex flex-col gap-2">
+      {mergeDue && (
+        <p data-testid="work-merge-due" className="rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+          {W.mergeDue(mergeDue)}
+        </p>
+      )}
+      {deciding && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              tone="primary"
+              data-testid="work-review-client"
+              disabled={busy}
+              onClick={() => void send({ verdict: 'approved', client_review: true })}
+            >
+              <Icon name="check" size={14} />
+              {W.toClientReview}
+            </Button>
+            <Button data-testid="work-review-skip" disabled={busy} onClick={() => void send({ verdict: 'approved', client_review: false })}>
+              {W.skipClientReview}
+            </Button>
+            {!backing && (
+              <Button tone="danger" data-testid="work-review-back-open" disabled={busy} onClick={() => setBacking(true)}>
+                {W.sendBack}
+              </Button>
+            )}
+          </div>
+          {backing && (
+            <form
+              className="flex flex-col gap-1"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (fix.trim()) void send({ verdict: 'sent_back', fix: fix.trim() })
+              }}
+            >
+              <span className="flex items-center gap-1 text-sm text-ink-2">
+                {W.sendBackWhat}
+                <span
+                  title={W.sendBackTip}
+                  aria-label={W.sendBackTip}
+                  className="flex size-4 items-center justify-center rounded-full text-[10px] font-semibold text-ink-3 bg-track"
+                >
+                  ?
+                </span>
+              </span>
+              <span className="flex items-center gap-2">
+                <label
+                  className="flex h-9 min-w-px flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                  style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+                >
+                  <input
+                    {...notALogin}
+                    autoFocus
+                    data-testid="work-review-back-text"
+                    value={fix}
+                    onChange={(e) => setFix(e.target.value)}
+                    aria-label={W.sendBackWhat}
+                    placeholder={W.sendBackExample}
+                    maxLength={300}
+                    className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                  />
+                </label>
+                <Button type="submit" data-testid="work-review-back-confirm" disabled={busy || !fix.trim()}>
+                  {W.sendBackGo}
+                </Button>
+              </span>
+            </form>
+          )}
+          {tiny && <span className="text-sm text-ink-2">{W.reviewTiny}</span>}
+          <span className="text-sm text-ink-3">{W.reviewHint}</span>
+        </>
+      )}
+      {trouble && <span className="text-sm text-danger">{trouble}</span>}
+    </div>
+  )
+}
+
+/** The stages an issue is set to here; Building and Built are GitHub's. */
+const SET_HERE = ['to_spec', 'to_build'] as const
+
+/** An issue's stage, coloured as GitHub colours a pull request at that point. */
+const STAGE_TONE: Record<string, string> = {
+  to_spec: 'var(--ink-3)',
+  to_build: 'var(--ink-2)',
+  building: 'var(--gh-open)',
+  built: 'var(--gh-merged)',
+}
+
+/**
+ * A task's issues, in a project working by stages (#183): each with its
+ * stage, its number on GitHub and its one assignee, and a field to add one.
+ * A task with one issue is one row here, and one card on the board. To Spec
+ * and To Build are picked here; Building and Built come from GitHub and are
+ * only shown.
+ */
+export function IssuesOnTask({
+  taskId,
+  stage = null,
+  issues,
+  people,
+  canWrite,
+  onChanged,
+}: {
+  taskId: string
+  /** The stage the task is in: an ended one, or a review, takes no new issue. */
+  stage?: string | null
+  issues: IssueOnTask[]
+  people: PersonInWorkspace[]
+  canWrite: boolean
+  /** After a change, for the screen to read the task again. */
+  onChanged: () => void
+}) {
+  const [title, setTitle] = useState('')
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  /* Ended, it takes no new issue; in a review, a fix gets its issue from a
+     send-back or the client's changes — the server refuses either by hand. */
+  const adds = canWrite && !(stage && (ENDED.has(stage) || stage === 'internal_review' || stage === 'client_review'))
+
+  async function send(path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>) {
+    setTrouble(null)
+    setBusy(true)
+    try {
+      await api(path, { method, body: JSON.stringify(body) })
+      onChanged()
+      return true
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notSaved)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /* Nothing to show and nothing to add: no section. */
+  if (!adds && issues.length === 0) return null
+  return (
+    <section data-testid="task-issues" className="flex flex-col gap-2">
+      <SectionHead>{W.issues}</SectionHead>
+      <Panel>
+        {issues.map((i, n) => (
+          <div key={i.id} className="contents">
+            {n > 0 && <Hairline inset={16} />}
+            <div data-issue-row={i.id} data-stage={i.stage} className="flex min-h-[48px] flex-wrap items-center gap-3 px-4 py-2">
+              {canWrite && (SET_HERE as readonly string[]).includes(i.stage) ? (
+                <select
+                  aria-label={W.issueStage}
+                  data-testid="issue-stage"
+                  value={i.stage}
+                  disabled={busy}
+                  onChange={(e) => void send(`/issues/${i.id}`, 'PATCH', { stage: e.target.value })}
+                  className="h-7 shrink-0 rounded-full px-2 text-sm font-medium bg-track text-ink"
+                >
+                  {SET_HERE.map((s) => (
+                    <option key={s} value={s}>
+                      {ISSUE_STAGE_SAID[s]}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span
+                  data-testid="issue-stage"
+                  className="shrink-0 rounded-full px-2 py-0.5 text-sm font-medium bg-track"
+                  style={{ color: STAGE_TONE[i.stage] }}
+                >
+                  {ISSUE_STAGE_SAID[i.stage] ?? i.stage}
+                </span>
+              )}
+              <span className="min-w-px flex-1 truncate text-base text-ink">{i.title}</span>
+              {i.url && i.number !== null && (
+                <a
+                  href={i.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={W.issueOnGithub(i.number)}
+                  className="flex shrink-0 items-center gap-1 text-sm tabular-nums text-ink-3 mouse:hover:text-ink"
+                >
+                  <Icon name="github" size={14} />#{i.number}
+                </a>
+              )}
+              <WhoPick
+                people={people}
+                value={i.assignee_id ? [i.assignee_id] : []}
+                said={i.title}
+                single
+                size={20}
+                label={W.issueGivenTo}
+                disabled={!canWrite || busy}
+                onPick={(to) => void send(`/issues/${i.id}`, 'PATCH', { assignee_id: to[0] ?? null })}
+              />
+            </div>
+          </div>
+        ))}
+        {adds && (
+          <>
+            {issues.length > 0 && <Hairline inset={16} />}
+            <form
+              className="flex items-end gap-2 px-4 py-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const t = title.trim()
+                if (!t) return
+                void send(`/tasks/${taskId}/issues`, 'POST', { title: t }).then(
+                  (ok) => ok && setTitle((now) => (now.trim() === t ? '' : now)),
+                )
+              }}
+            >
+              <span className="flex min-w-px flex-1 flex-col">
+                <Labelled label={W.issueTitle} tip={W.issueTip}>
+                  <input
+                    {...notALogin}
+                    data-testid="issue-title"
+                    value={title}
+                    maxLength={300}
+                    aria-label={W.issueTitle}
+                    placeholder={W.issueExample}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="h-9 min-w-px bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                  />
+                </Labelled>
+              </span>
+              <Button type="submit" data-testid="issue-add" disabled={busy || !title.trim()}>
+                <Icon name="plus" size={14} />
+                {W.issueAdd}
+              </Button>
+            </form>
+          </>
+        )}
+      </Panel>
+      {issues.length === 0 && adds && <span className="px-1 text-sm text-ink-3">{W.issuesHint}</span>}
+      {trouble && <span className="px-1 text-sm text-danger">{trouble}</span>}
+    </section>
+  )
+}

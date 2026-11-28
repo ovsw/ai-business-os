@@ -132,6 +132,23 @@ export const VERBS = say({
   clearedProjectBody: ['cleared the project description', 'a effacé la description du projet'],
   /* An earlier version put back. */
   restoredVersion: ['restored an earlier version of', 'a restauré une version antérieure de'],
+  /* A task's issues, in a project working by stages (#183). */
+  addedIssue: ['added an issue to', 'a ajouté un ticket à'],
+  changedIssue: ['changed an issue of', 'a modifié un ticket de'],
+  removedIssue: ['removed an issue from', 'a retiré un ticket de'],
+  /* The external blockers that hold a task (#184). */
+  addedBlocker: ['added a blocker to', 'a ajouté un blocage à'],
+  solvedBlocker: ['solved a blocker of', 'a résolu un blocage de'],
+  droppedBlocker: ['dropped a blocker of', 'a abandonné un blocage de'],
+  /* An internal blocker, raised by an agent and cleared by a person (#185). */
+  raisedBlocker: ['raised an internal blocker on', 'a signalé un blocage interne sur'],
+  clearedBlocker: ['cleared an internal blocker on', 'a levé un blocage interne sur'],
+  /* The two reviews, and the merge they wait for (#186). */
+  approved: ['approved', 'a approuvé'],
+  sentBack: ['sent back', 'a renvoyé'],
+  /* The title follows the verb; what it was reopened for is a detail after it. */
+  clientChanges: ['reopened', 'a rouvert'],
+  merged: ['merged the pull request of', 'a fusionné la pull request de'],
 })
 
 /**
@@ -166,6 +183,19 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   scheduled: [both('scheduled it'), ['l’a planifié', 'l’a planifiée']],
   reordered: [both('reordered it'), ['l’a réordonné', 'l’a réordonnée']],
   labelled: [both('labelled it'), ['l’a étiqueté', 'l’a étiquetée']],
+  addedIssue: [both('added an issue'), both('a ajouté un ticket')],
+  changedIssue: [both('changed an issue'), both('a modifié un ticket')],
+  removedIssue: [both('removed an issue'), both('a retiré un ticket')],
+  addedBlocker: [both('added a blocker'), both('a ajouté un blocage')],
+  solvedBlocker: [both('solved a blocker'), both('a résolu un blocage')],
+  droppedBlocker: [both('dropped a blocker'), both('a abandonné un blocage')],
+  raisedBlocker: [both('raised an internal blocker'), both('a signalé un blocage interne')],
+  clearedBlocker: [both('cleared an internal blocker'), both('a levé un blocage interne')],
+  approved: [both('approved it'), ['l’a approuvé', 'l’a approuvée']],
+  sentBack: [both('sent it back'), ['l’a renvoyé', 'l’a renvoyée']],
+  /* What it was reopened for is a detail after it (`DETAIL.forClientChanges`). */
+  clientChanges: [both('reopened it'), ['l’a rouvert', 'l’a rouverte']],
+  merged: [both('merged its pull request'), both('a fusionné sa pull request')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'file.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
   'post.create': [both('announced it'), ['l’a publié', 'l’a publiée']],
@@ -204,6 +234,27 @@ const ROLE_FR: Record<string, string> = {
 /** The rest of the sentence: what was changed, and to what. */
 export const DETAIL = say({
   movedTo: [(to: string) => `to ${to}`, (to: string) => `vers ${to}`],
+  /* An issue of a task, by its title, and the stage it went to (#183). */
+  issueNamed: [(title: string) => `“${title}”`, (title: string) => `« ${title} »`],
+  /* Why a blocker was dropped (#184). */
+  because: [(why: string) => `because ${why}`, (why: string) => `car ${why}`],
+  /* The reviews (#186): Client Review skipped, the fix asked for, the
+     merge it waits for, and the client's answer. */
+  skippedClientReview: ['skipping Client Review', 'sans revue client'],
+  forClientChanges: ['for the client’s changes', 'pour les modifications du client'],
+  toFix: [(fix: string) => `to fix “${fix}”`, (fix: string) => `pour corriger « ${fix} »`],
+  mergeTo: [
+    (to: string): string => (to === 'production' ? 'to merge to Production' : 'to merge to main'),
+    (to: string): string => (to === 'production' ? 'pour fusionner en production' : 'pour fusionner dans main'),
+  ],
+  mergedTo: [
+    (to: string): string => (to === 'production' ? 'into Production' : 'into main'),
+    (to: string): string => (to === 'production' ? 'en production' : 'dans main'),
+  ],
+  clientSaid: [
+    (outcome: string): string => (outcome === 'approved' ? 'the client approved' : 'the client wants changes'),
+    (outcome: string): string => (outcome === 'approved' ? 'le client a approuvé' : 'le client veut des modifications'),
+  ],
   /* A copy names the other task by its handle, or the other project as
      "another project" to whoever is not on it. */
   copiedFrom: [(from: string) => `from ${from}`, (from: string) => `depuis ${from}`],

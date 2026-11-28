@@ -1,5 +1,11 @@
 import type { Repeat } from '@tracker/shared-schema'
-import { type PullOnTask, type PersonInWorkspace } from '@tracker/shared-schema'
+import {
+  type BlockerOnTask,
+  type InternalBlockerOnTask,
+  type IssueOnTask,
+  type PullOnTask,
+  type PersonInWorkspace,
+} from '@tracker/shared-schema'
 import { api } from '../../data/api.js'
 import { type Priority, type Label, whoOf } from '../kit.jsx'
 import { primeUrls } from '../../data/files.js'
@@ -70,6 +76,13 @@ export type Full = {
   parent_id?: string | null
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** How big it is, in a project switched to the work model — `ui/workModel.tsx`. */
+  size?: string | null
+  /** Why it was rejected in Triage, or canceled. */
+  rejected_reason?: string | null
+  canceled_reason?: string | null
+  /** Approved and waiting for its pull request to merge, to `main` or `production` (#186). */
+  merge_due?: string | null
 }
 /**
  * What a list already knows about a task, kept for the screen that opens it.
@@ -291,6 +304,13 @@ export type Read = {
   sizes?: Record<string, number>
   /** What GitHub says about it. */
   github?: { pulls: PullOnTask[]; issue?: { number: number; repo_name: string; url: string } | null }
+  /** Its issues, in a project working by stages (#183). */
+  issues?: IssueOnTask[]
+  /** The external blockers that hold it, and whether it waits on the client (#184). */
+  blockers?: BlockerOnTask[]
+  waits_on_client?: boolean
+  /** Its internal blockers still on, pinned to the top of its thread (#185). */
+  internal_blockers?: InternalBlockerOnTask[]
   /** Asked for on the project's feedback page. */
   feedback?: { email: string | null } | null
 }

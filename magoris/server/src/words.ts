@@ -453,6 +453,124 @@ export const ERRORS_FR: Record<string, string> = {
   'That server is on a private network. Magoris sends only to public mail servers unless SMTP_ALLOW_PRIVATE=1 is set on the server.':
     'Ce serveur se trouve sur un réseau privé. Magoris n’envoie qu’à des serveurs de messagerie publics, sauf si SMTP_ALLOW_PRIVATE=1 est défini sur le serveur.',
   'Not allowed.': 'Action non autorisée.',
+  /* `stages.ts` and `http/workModel.ts`: the work model's rules; the first
+     is migration 318b's own. */
+  'a stage list cannot be removed or changed': 'Une liste d’étape ne peut être ni supprimée ni modifiée.',
+  'A request leaves Triage only by being accepted into Planning or rejected.':
+    'Une demande ne quitte le triage qu’en étant acceptée en planification ou rejetée.',
+  'Give it a size — large, medium, small or tiny — to move it to Planning.':
+    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour la passer en planification.',
+  'Only a request in Triage can be rejected. Cancel the task instead.':
+    'Seule une demande au triage peut être rejetée. Annulez plutôt la tâche.',
+  'A request in Triage is rejected, not canceled.': 'Une demande au triage se rejette, elle ne s’annule pas.',
+  'This task has already ended.': 'Cette tâche est déjà terminée.',
+  'Say why it is rejected.': 'Dites pourquoi elle est rejetée.',
+  'Say why it is canceled.': 'Dites pourquoi elle est annulée.',
+  'A reason goes with rejecting or canceling a task.': 'Une raison accompagne le rejet ou l’annulation d’une tâche.',
+  'This list is a stage of the work model, so it can’t be deleted or stop or start finishing tasks.':
+    'Cette liste est une étape du modèle de travail. Elle ne peut pas être supprimée, ni cesser ou commencer de terminer les tâches.',
+  'This project works by stages, so its Triage stays.': 'Ce projet travaille par étapes, son triage reste donc en place.',
+  /* `stages.ts` and `http/issues.ts`: a task's issues (#183). */
+  'An issue of this task is still To Spec. Move it to To Build before the task leaves Planning.':
+    'Un ticket de cette tâche est encore « À spécifier ». Passez-le à « À construire » avant que la tâche quitte la planification.',
+  'A large, medium or small task needs an issue to leave Planning. Add one, or make the task tiny.':
+    'Une tâche grande, moyenne ou petite a besoin d’un ticket pour quitter la planification. Ajoutez-en un, ou rendez la tâche minuscule.',
+  'Only a task in a project that works by stages has issues.': 'Seule une tâche d’un projet qui travaille par étapes a des tickets.',
+  'A subtask has no issues of its own. Add the issue to its task.':
+    'Une sous-tâche n’a pas de tickets à elle. Ajoutez le ticket à sa tâche.',
+  'This task has ended, so it takes no new issues.': 'Cette tâche est terminée, elle ne prend donc plus de nouveaux tickets.',
+  'An issue moves to Building when a branch or pull request names it, and to Built when that pull request is merged.':
+    'Un ticket passe à « En construction » quand une branche ou une pull request le nomme, et à « Construit » quand cette pull request est fusionnée.',
+  'This issue is already being built, so its stage is GitHub’s to set.':
+    'Ce ticket est déjà en construction, son étape est donc fixée par GitHub.',
+  'An issue is given to somebody on the project.': 'Un ticket est confié à quelqu’un du projet.',
+  'This GitHub issue is already on a task.': 'Ce ticket GitHub est déjà sur une tâche.',
+  'A task in this project has one assignee: whoever owns its next step.':
+    'Une tâche de ce projet a une seule personne assignée : celle à qui revient l’étape suivante.',
+  'Only a task in a project that works by stages can be split.': 'Seule une tâche d’un projet qui travaille par étapes peut être découpée.',
+  'Only a request in Triage or a task in Planning can be split.':
+    'Seule une demande au triage ou une tâche en planification peut être découpée.',
+  'A subtask can’t be split.': 'Une sous-tâche ne peut pas être découpée.',
+  'Give it a size — large, medium, small or tiny — to accept it.':
+    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour l’accepter.',
+  /* `http/blockers.ts` and `http/workModel.ts`: external blockers (#184). */
+  'Only a task in a project that works by stages has external blockers.':
+    'Seule une tâche d’un projet qui travaille par étapes a des blocages externes.',
+  'A subtask is held with its task. Add the blocker to its task.':
+    'Une sous-tâche est bloquée avec sa tâche. Ajoutez le blocage à sa tâche.',
+  'This task has ended, so nothing holds it.': 'Cette tâche est terminée, plus rien ne peut donc la bloquer.',
+  'A blocker names issues of the task it holds.': 'Un blocage nomme des tickets de la tâche qu’il bloque.',
+  'This blocker is closed.': 'Ce blocage est clos.',
+  'This blocker already holds that task.': 'Ce blocage bloque déjà cette tâche.',
+  'A call is scheduled and an async ask is sent.': 'Un appel se planifie, une demande asynchrone s’envoie.',
+  'Say why it is dropped.': 'Dites pourquoi il est abandonné.',
+  'A reason goes with dropping a blocker.': 'Une raison accompagne l’abandon d’un blocage.',
+  'A blocker is chased once it has been sent or scheduled.': 'Un blocage se relance une fois envoyé ou planifié.',
+  'A blocker holds tasks of its own project.': 'Un blocage bloque des tâches de son propre projet.',
+  'Only a project that works by stages has this setting.': 'Seul un projet qui travaille par étapes a ce réglage.',
+  /* `http/internalBlockers.ts`: internal blockers (#185). */
+  'Only a task in a project that works by stages can have an internal blocker.':
+    'Seule une tâche d’un projet qui travaille par étapes peut avoir un blocage interne.',
+  'A subtask has no internal blocker of its own. Raise it on its task.':
+    'Une sous-tâche n’a pas de blocage interne à elle. Signalez-le sur sa tâche.',
+  'This task has ended, so nothing on it can be blocked.': 'Cette tâche est terminée, plus rien n’y peut être bloqué.',
+  'An internal blocker is raised by an agent that needs something from a person.':
+    'Un blocage interne est signalé par un agent qui a besoin de quelque chose d’une personne.',
+  'An internal blocker is cleared by a person, once what was missing is there.':
+    'Un blocage interne est levé par une personne, une fois que ce qui manquait est là.',
+  'This already has an internal blocker on it. Add to its comment instead.':
+    'Un blocage interne y est déjà signalé. Complétez plutôt son commentaire.',
+  'This project’s owner can’t be given work on it, so there is nobody to raise it to.':
+    'Le propriétaire de ce projet ne peut pas y recevoir de travail, il n’y a donc personne à qui le signaler.',
+  'Say what is missing.': 'Dites ce qui manque.',
+  'Say what planning missed, to clear it.': 'Dites ce que la planification a manqué, pour le lever.',
+  'This internal blocker has already been cleared.': 'Ce blocage interne a déjà été levé.',
+  'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.':
+    'Ce projet travaille par étapes, une tâche n’y est donc pas bloquée par une autre tâche. Si elle attend un client ou un autre prestataire, signalez un blocage externe.',
+  /* `stages.ts`, `http/reviews.ts` and `http/blockers.ts`: the two reviews (#186). */
+  'A task leaves Internal Review when its owner approves it or sends it back.':
+    'Une tâche quitte la revue interne quand son propriétaire l’approuve ou la renvoie.',
+  'A task leaves Client Review with the client’s answer, recorded on its client review blocker.':
+    'Une tâche quitte la revue client avec la réponse du client, notée sur son blocage de revue client.',
+  'A task is Done once it is approved. Only a tiny task its owner did can skip Internal Review.':
+    'Une tâche est terminée une fois approuvée. Seule une tâche minuscule faite par son propriétaire peut sauter la revue interne.',
+  'This task is still in Planning, so it hasn’t been started. Move it to Planned or Work Started first.':
+    'Cette tâche est encore en planification, elle n’a donc pas été commencée. Passez-la d’abord en « Planifiée » ou « Travail commencé ».',
+  'An issue of this task isn’t Built yet. Magoris moves the task to Internal Review once all its issues are Built.':
+    'Un ticket de cette tâche n’est pas encore « Construit ». Magoris passe la tâche en revue interne une fois tous ses tickets construits.',
+  'This task has issues, so Magoris moves it from them: to Work Started once one is Building, and to Internal Review once all are Built.':
+    'Cette tâche a des tickets, Magoris la déplace donc d’après eux : en « Travail commencé » dès que l’un est en construction, et en revue interne une fois tous construits.',
+  'This task is in review. A fix gets its issue when the task is sent back or the client wants changes.':
+    'Cette tâche est en revue. Une correction reçoit son ticket quand la tâche est renvoyée ou que le client demande des changements.',
+  'A task goes to Client Review when its owner approves it in Internal Review.':
+    'Une tâche passe en revue client quand son propriétaire l’approuve en revue interne.',
+  'A task needs a client review blocker to go to Client Review. Add one first.':
+    'Une tâche a besoin d’un blocage de revue client pour passer en revue client. Ajoutez-en un d’abord.',
+  'Only a task in a project that works by stages is reviewed.': 'Seule une tâche d’un projet qui travaille par étapes est revue.',
+  'Only a task in Internal Review can be approved or sent back.': 'Seule une tâche en revue interne peut être approuvée ou renvoyée.',
+  'Only the project’s owner approves or sends back a task in Internal Review.':
+    'Seul le propriétaire du projet approuve ou renvoie une tâche en revue interne.',
+  'Add a client review blocker to the task to send it to Client Review.':
+    'Ajoutez un blocage de revue client à la tâche pour l’envoyer en revue client.',
+  'Say what needs fixing, to send it back.': 'Dites ce qu’il faut corriger, pour la renvoyer.',
+  'A client review is of the whole task, so it names no issues.':
+    'Une revue client porte sur toute la tâche, elle ne nomme donc aucun ticket.',
+  'This task already has a client review blocker.': 'Cette tâche a déjà un blocage de revue client.',
+  'A client review is of one task, so it holds no other.': 'Une revue client porte sur une seule tâche, elle n’en bloque donc pas d’autre.',
+  'Only a client review blocker records the client’s answer.': 'Seul un blocage de revue client note la réponse du client.',
+  'Its task is not in Client Review, so there is no answer to record yet.':
+    'Sa tâche n’est pas en revue client, il n’y a donc pas encore de réponse à noter.',
+  'Record the client’s answer, approved or changes wanted, to solve a client review.':
+    'Notez la réponse du client, approuvé ou modifications demandées, pour résoudre une revue client.',
+  'Its task is in Client Review. Record the client’s answer instead of dropping it.':
+    'Sa tâche est en revue client. Notez la réponse du client plutôt que de l’abandonner.',
+  'Say what the client wants changed.': 'Dites ce que le client veut changer.',
+  'A fix goes with the client wanting changes.': 'Une correction accompagne des modifications demandées par le client.',
+  'Its pull request isn’t merged to main yet, so the client can’t have seen it there. Record their approval once it is.':
+    'Sa pull request n’est pas encore fusionnée dans main, le client n’a donc pas pu la voir. Notez son approbation une fois que c’est fait.',
+  /* `http/worklist.ts`: the owner's worklist (#187). */
+  'Only work in a project that works by stages can say why you built it yourself.':
+    'Seul le travail d’un projet qui travaille par étapes peut dire pourquoi vous l’avez fait vous-même.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */
@@ -466,6 +584,11 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   [
     /^You can have (\d+) tokens at a time\. Revoke one you don’t use to make another\.$/,
     (m) => `Vous pouvez avoir ${m[1]} jetons à la fois. Révoquez-en un que vous n’utilisez pas pour en créer un autre.`,
+  ],
+  /* `blockers.ts`: the external blocker holding the work, by what it asks and who from (#184). */
+  [
+    /^Held by the external blocker “(.+)” from (.+)\. Solve or drop it first\.$/s,
+    (m) => `Bloqué par le blocage externe « ${m[1]} » de ${m[2]}. Résolvez-le ou abandonnez-le d’abord.`,
   ],
 ]
 

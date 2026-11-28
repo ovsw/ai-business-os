@@ -48,6 +48,12 @@ import { confirming } from './confirming.js'
 import { tokens } from './tokens.js'
 import { posts } from './posts.js'
 import { tasks } from './tasks.js'
+import { workModel } from './workModel.js'
+import { issues } from './issues.js'
+import { blockers } from './blockers.js'
+import { internalBlockers } from './internalBlockers.js'
+import { reviews } from './reviews.js'
+import { worklist } from './worklist.js'
 import { blocks } from './blocks.js'
 import { files } from './files.js'
 import { versions } from './versions.js'
@@ -1175,6 +1181,12 @@ app.route('/api', people)
 app.route('/api', tokens)
 app.route('/api', posts)
 app.route('/api', tasks)
+app.route('/api', workModel)
+app.route('/api', issues)
+app.route('/api', blockers)
+app.route('/api', internalBlockers)
+app.route('/api', reviews)
+app.route('/api', worklist)
 app.route('/api', blocks)
 app.route('/api', files)
 app.route('/api', versions)

@@ -102,6 +102,9 @@ data class Contract (
     @SerialName("BlockerAdded")
     val blockerAdded: BlockerAdded? = null,
 
+    @SerialName("BlockerOnTask")
+    val blockerOnTask: BlockerOnTask? = null,
+
     @SerialName("Comment")
     val comment: Comment? = null,
 
@@ -240,6 +243,9 @@ data class Contract (
     @SerialName("InstanceOwner")
     val instanceOwner: InstanceOwner? = null,
 
+    @SerialName("InternalBlockerOnTask")
+    val internalBlockerOnTask: InternalBlockerOnTask? = null,
+
     @SerialName("Invite")
     val invite: Invite? = null,
 
@@ -257,6 +263,9 @@ data class Contract (
 
     @SerialName("InviteRow")
     val inviteRow: InviteRow? = null,
+
+    @SerialName("IssueOnTask")
+    val issueOnTask: IssueOnTask? = null,
 
     @SerialName("LabelInProject")
     val labelInProject: LabelInProject? = null,
@@ -671,6 +680,12 @@ data class Contract (
 
     @SerialName("Webhooks")
     val webhooks: Webhooks? = null,
+
+    @SerialName("Worklist")
+    val worklist: Worklist? = null,
+
+    @SerialName("WorklistItem")
+    val worklistItem: WorklistItem? = null,
 
     @SerialName("Workspace")
     val workspace: WorkspaceClass? = null,
@@ -1242,6 +1257,83 @@ data class TaskRelated (
 
     val title: String
 )
+
+@Serializable
+data class BlockerOnTask (
+    @SerialName("asked_on")
+    val askedOn: String? = null,
+
+    @SerialName("assignee_id")
+    val assigneeID: String? = null,
+
+    @SerialName("chased_on")
+    val chasedOn: List<String>,
+
+    @SerialName("client_review")
+    val clientReview: Boolean? = null,
+
+    @SerialName("closed_at")
+    val closedAt: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("dropped_reason")
+    val droppedReason: String? = null,
+
+    val from: String,
+    val holds: List<Hold>,
+    val id: String,
+
+    @SerialName("last_asked_on")
+    val lastAskedOn: String? = null,
+
+    val needed: String,
+    val outcome: Outcome? = null,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val reach: Reach,
+    val stage: BlockerOnTaskStage,
+    val work: Long
+)
+
+@Serializable
+data class Hold (
+    @SerialName("issue_ids")
+    val issueIDS: List<String>,
+
+    val number: Long,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    val title: String,
+    val whole: Boolean
+)
+
+@Serializable
+enum class Outcome(val value: String) {
+    @SerialName("approved") Approved("approved"),
+    @SerialName("changes") Changes("changes");
+}
+
+@Serializable
+enum class Reach(val value: String) {
+    @SerialName("async") Async("async"),
+    @SerialName("call") Call("call");
+}
+
+@Serializable
+enum class BlockerOnTaskStage(val value: String) {
+    @SerialName("dropped") Dropped("dropped"),
+    @SerialName("ready_to_send") ReadyToSend("ready_to_send"),
+    @SerialName("scheduled") Scheduled("scheduled"),
+    @SerialName("sent") Sent("sent"),
+    @SerialName("solved") Solved("solved"),
+    @SerialName("to_spec") ToSpec("to_spec");
+}
 
 @Serializable
 data class Comment (
@@ -2327,6 +2419,46 @@ data class InstanceLetter (
 )
 
 @Serializable
+data class InternalBlockerOnTask (
+    @SerialName("cleared_at")
+    val clearedAt: String? = null,
+
+    @SerialName("cleared_by")
+    val clearedBy: String? = null,
+
+    val comment: CommentClass? = null,
+
+    @SerialName("hand_back_to")
+    val handBackTo: String,
+
+    val id: String,
+
+    @SerialName("issue_id")
+    val issueID: String? = null,
+
+    @SerialName("issue_title")
+    val issueTitle: String? = null,
+
+    @SerialName("raised_at")
+    val raisedAt: String,
+
+    @SerialName("raised_by")
+    val raisedBy: String,
+
+    @SerialName("raised_by_name")
+    val raisedByName: String? = null,
+
+    @SerialName("task_id")
+    val taskID: String
+)
+
+@Serializable
+data class CommentClass (
+    val body: JsonObject,
+    val id: String
+)
+
+@Serializable
 data class Invite (
     @SerialName("created_at")
     val createdAt: String,
@@ -2441,6 +2573,33 @@ data class InvitePreview (
 )
 
 @Serializable
+data class IssueOnTask (
+    @SerialName("assignee_id")
+    val assigneeID: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    val id: String,
+    val number: Long? = null,
+    val stage: IssueStageEnum,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    val title: String,
+    val url: String? = null
+)
+
+@Serializable
+enum class IssueStageEnum(val value: String) {
+    @SerialName("building") Building("building"),
+    @SerialName("built") Built("built"),
+    @SerialName("to_build") ToBuild("to_build"),
+    @SerialName("to_spec") ToSpec("to_spec");
+}
+
+@Serializable
 data class LabelInProject (
     val color: String? = null,
     val id: String,
@@ -2542,8 +2701,22 @@ data class ListInProject (
     @SerialName("sort_key")
     val sortKey: String? = null,
 
+    val stage: TaskStageEnum? = null,
     val tasks: Count? = null
 )
+
+@Serializable
+enum class TaskStageEnum(val value: String) {
+    @SerialName("canceled") Canceled("canceled"),
+    @SerialName("client_review") ClientReview("client_review"),
+    @SerialName("done") Done("done"),
+    @SerialName("internal_review") InternalReview("internal_review"),
+    @SerialName("planned") Planned("planned"),
+    @SerialName("planning") Planning("planning"),
+    @SerialName("rejected") Rejected("rejected"),
+    @SerialName("triage") Triage("triage"),
+    @SerialName("work_started") WorkStarted("work_started");
+}
 
 @Serializable
 data class ListPage (
@@ -2915,7 +3088,7 @@ data class Notification (
     @SerialName("read_at")
     val readAt: String? = null,
 
-    val reason: Reason,
+    val reason: NotificationReason,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -2925,7 +3098,7 @@ data class Notification (
 )
 
 @Serializable
-enum class Reason(val value: String) {
+enum class NotificationReason(val value: String) {
     @SerialName("assigned") Assigned("assigned"),
     @SerialName("joined") Joined("joined"),
     @SerialName("mentioned") Mentioned("mentioned"),
@@ -3460,13 +3633,21 @@ data class ProjectClass (
     val description: String? = null,
     val id: String,
     val key: String,
+    val launched: Boolean? = null,
     val name: String,
     val sample: Boolean,
+
+    @SerialName("sent_limit")
+    val sentLimit: Long? = null,
+
     val slug: String,
     val tools: List<Tool>,
 
     @SerialName("updated_at")
     val updatedAt: String,
+
+    @SerialName("work_model")
+    val workModel: Boolean? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String
@@ -3523,6 +3704,7 @@ data class ProjectInList (
 
     val id: String,
     val key: String,
+    val launched: Boolean? = null,
 
     @SerialName("mark_icon")
     val markIcon: String? = null,
@@ -3532,11 +3714,18 @@ data class ProjectInList (
 
     val name: String,
     val sample: Boolean,
+
+    @SerialName("sent_limit")
+    val sentLimit: Long? = null,
+
     val slug: String,
     val tools: List<Tool>,
 
     @SerialName("updated_at")
     val updatedAt: String? = null,
+
+    @SerialName("work_model")
+    val workModel: Boolean? = null,
 
     @SerialName("workspace_id")
     val workspaceID: String? = null
@@ -4090,6 +4279,7 @@ data class TaskInProject (
     val picture: TaskPicture? = null,
     val priority: String? = null,
     val repeat: Repeat? = null,
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String? = null,
@@ -4103,7 +4293,10 @@ data class TaskInProject (
     val updatedAt: String? = null,
 
     @SerialName("waiting_on")
-    val waitingOn: List<String>? = null
+    val waitingOn: List<String>? = null,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean? = null
 )
 
 @Serializable
@@ -4118,6 +4311,14 @@ data class TaskPicture (
 
     val width: Long? = null
 )
+
+@Serializable
+enum class Size(val value: String) {
+    @SerialName("large") Large("large"),
+    @SerialName("medium") Medium("medium"),
+    @SerialName("small") Small("small"),
+    @SerialName("tiny") Tiny("tiny");
+}
 
 @Serializable
 data class StepMade (
@@ -4172,6 +4373,9 @@ data class Task (
 
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4195,6 +4399,12 @@ data class Task (
     @SerialName("list_id")
     val listID: String? = null,
 
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
     val number: Long,
 
     @SerialName("parent_id")
@@ -4205,10 +4415,15 @@ data class Task (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4224,6 +4439,12 @@ data class Task (
     @SerialName("workspace_id")
     val workspaceID: String
 )
+
+@Serializable
+enum class MergeDue(val value: String) {
+    @SerialName("main") Main("main"),
+    @SerialName("production") Production("production");
+}
 
 @Serializable
 enum class Priority(val value: String) {
@@ -4415,6 +4636,9 @@ data class TaskInDetail (
     val blocks: List<TaskRelated>? = null,
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4442,6 +4666,12 @@ data class TaskInDetail (
     @SerialName("list_id")
     val listID: String? = null,
 
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
     @SerialName("my_reminder")
     val myReminder: TaskReminder? = null,
 
@@ -4455,10 +4685,15 @@ data class TaskInDetail (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4507,6 +4742,9 @@ data class TaskInList (
 
     val body: JsonObject? = null,
 
+    @SerialName("canceled_reason")
+    val canceledReason: String? = null,
+
     @SerialName("completed_at")
     val completedAt: String? = null,
 
@@ -4530,6 +4768,12 @@ data class TaskInList (
     @SerialName("list_id")
     val listID: String? = null,
 
+    @SerialName("merge_due")
+    val mergeDue: MergeDue? = null,
+
+    @SerialName("merged_at")
+    val mergedAt: String? = null,
+
     val number: Long,
 
     @SerialName("parent_id")
@@ -4540,10 +4784,15 @@ data class TaskInList (
     @SerialName("project_id")
     val projectID: String,
 
+    @SerialName("rejected_reason")
+    val rejectedReason: String? = null,
+
     val repeat: Repeat? = null,
 
     @SerialName("repeat_next_id")
     val repeatNextID: String? = null,
+
+    val size: Size? = null,
 
     @SerialName("sort_key")
     val sortKey: String,
@@ -4589,6 +4838,8 @@ data class TaskList (
 
     @SerialName("sort_key")
     val sortKey: String,
+
+    val stage: TaskStageEnum? = null,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -4640,6 +4891,7 @@ data class TaskPrompt (
 
 @Serializable
 data class TaskRead (
+    val blockers: List<BlockerOnTask>? = null,
     val comments: List<CommentOnObject>? = null,
 
     @SerialName("comments_earlier")
@@ -4649,11 +4901,20 @@ data class TaskRead (
     val feedback: Feedback? = null,
     val files: Map<String, String>? = null,
     val github: Github? = null,
+
+    @SerialName("internal_blockers")
+    val internalBlockers: List<InternalBlockerOnTask>? = null,
+
+    val issues: List<IssueOnTask>? = null,
     val sizes: Map<String, Double>? = null,
     val spend: List<SpendOnTask>? = null,
     val steps: List<Step>? = null,
     val task: TaskInDetail,
     val time: List<TimeOnObject>? = null,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean? = null,
+
     val working: List<AgentStatus>? = null
 )
 
@@ -4948,6 +5209,83 @@ data class WebhookRow (
 data class Webhooks (
     val webhooks: List<WebhookRow>
 )
+
+@Serializable
+data class Worklist (
+    val items: List<WorklistItem>
+)
+
+@Serializable
+data class WorklistItem (
+    @SerialName("internal_blocker_id")
+    val internalBlockerID: String? = null,
+
+    @SerialName("issue_id")
+    val issueID: String? = null,
+
+    @SerialName("issue_number")
+    val issueNumber: Long? = null,
+
+    @SerialName("issue_stage")
+    val issueStage: IssueStageEnum? = null,
+
+    @SerialName("issue_title")
+    val issueTitle: String? = null,
+
+    val kind: Kind,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_key")
+    val projectKey: String,
+
+    @SerialName("project_name")
+    val projectName: String,
+
+    val reason: WorklistItemReason,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    @SerialName("task_number")
+    val taskNumber: Long,
+
+    @SerialName("task_size")
+    val taskSize: Size? = null,
+
+    @SerialName("task_stage")
+    val taskStage: TaskStageEnum? = null,
+
+    @SerialName("task_title")
+    val taskTitle: String,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean,
+
+    @SerialName("why_me")
+    val whyMe: WhyMe? = null
+)
+
+@Serializable
+enum class Kind(val value: String) {
+    @SerialName("issue") Issue("issue"),
+    @SerialName("task") Task("task");
+}
+
+@Serializable
+enum class WorklistItemReason(val value: String) {
+    @SerialName("build") Build("build"),
+    @SerialName("internal_blocker") InternalBlocker("internal_blocker"),
+    @SerialName("internal_review") InternalReview("internal_review"),
+    @SerialName("triage_planning") TriagePlanning("triage_planning");
+}
+
+@Serializable
+enum class WhyMe(val value: String) {
+    @SerialName("had_to_be_me") HadToBeMe("had_to_be_me"),
+    @SerialName("not_set_up_yet") NotSetUpYet("not_set_up_yet");
+}
 
 @Serializable
 data class WorkspaceClass (

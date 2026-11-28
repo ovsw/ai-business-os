@@ -107,6 +107,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   ListPage: S.ListPage,
   MyTask: S.MyTask,
   MyTaskList: S.MyTaskList,
+  // The owner's worklist, in projects switched to the work model (#187).
+  WorklistItem: S.WorklistItem,
+  Worklist: S.Worklist,
   ConversationInList: S.ConversationInList,
   ConversationList: S.ConversationList,
   MessagePage: S.MessagePage,
@@ -114,6 +117,12 @@ const RESPONSES: Record<string, z.ZodType> = {
   // The second step: a task whole, the inbox, the search and the people.
   LabelOnTask: S.LabelOnTask,
   PullOnTask: S.PullOnTask,
+  // A task's issues, in a project switched to the work model (#183).
+  IssueOnTask: S.IssueOnTask,
+  // The external blockers that hold a task's work (#184).
+  BlockerOnTask: S.BlockerOnTask,
+  // A task's internal blockers, in a project switched to the work model (#185).
+  InternalBlockerOnTask: S.InternalBlockerOnTask,
   Step: S.Step,
   TaskInDetail: S.TaskInDetail,
   TaskRead: S.TaskRead,

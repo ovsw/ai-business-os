@@ -3080,6 +3080,28 @@ taken only when the number matches) and answers the task with its parts,
 comments and labels and the lists of its project — what an agent needs to
 do it and to move it, without the signed links to its pictures.
 
+In a project that works by stages (ovsw/ai-business-os#188, part of #179),
+`read_task` also says the task's `stage` — its list's — and carries what
+`GET /api/tasks/:id` answers there: `issues` with their stages,
+`blockers` (the external blockers that hold it), `internal_blockers` and
+`waits_on_client`; in a project that has not been switched the task has no
+`stage` and reads as before. The PM agent works the model with three more
+tools, each one request to the endpoint a person's screen presses, so its
+refusals are that endpoint's, said as the tool's error:
+`move_issue { issue_id, stage?, assignee_id? }` — `PATCH /api/issues/:id`
+(To Spec and To Build; Building and Built are refused as GitHub's), answering
+`{ ok, id, task_id, stage, assignee_id, url }`;
+`raise_internal_blocker { task, comment, issue_id? }` — `POST
+/api/tasks/:id/internal-blockers`, the comment read as Markdown, answering
+`{ id, task_id, issue_id, url }`; and
+`add_external_blocker { task, needed, from, reach, issue_ids? }` — `POST
+/api/tasks/:id/blockers`, raised To Spec and the owner's, answering
+`{ id, task_id, stage, assignee_id, url }`. `task` is an id or a handle.
+`update_task` takes `size` and `reason` for the stage moves that need them,
+says a refused move's reason, and refuses `blocked_by_add` in a switched
+project before anything is written, pointing at `add_external_blocker`. The
+server's `instructions` describe the model in a few lines.
+
 A project's instructions for agents (`file.for_agents`) are pointed at by `read_project`, `read_task`
 and `my_tasks`: `instructions_for_agents: { doc_id, name, url }` in the
 project's or the task's answer (for `my_tasks`, a list with each project's
@@ -3092,8 +3114,10 @@ says is data, wrapped as every body is, and grants nothing. The server's
 instructions say so once, when an agent connects.
 
 Each carries a `title` and annotations (`readOnlyHint`, `destructiveHint`,
-`idempotentHint`, `openWorldHint: false`); only `update_task` is marked
-destructive, since it changes fields in place.
+`idempotentHint`, `openWorldHint: false`); `update_task` is marked
+destructive, since it changes fields in place, and the tools that change
+something in place without adding to it (`move_issue` and the other
+`update_*` tools) are marked so too.
 
 The tools cover what a person does except what a token may never do —
 the list in `NEVER_VIA_MCP` and the endpoints that refuse a token outright:

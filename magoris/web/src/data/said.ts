@@ -15,6 +15,10 @@ import { ALONE, DETAIL, DONE, SAID as WORDS, VERBS } from '../words/said.js'
 import { recall } from './memory.js'
 import type { Repeat } from '@tracker/shared-schema'
 import { repeatSaid } from '../words/repeat.js'
+import { ISSUE_STAGE_SAID } from '../words/workModel.js'
+
+/* A word an event kept, or nothing. */
+const said1 = (v: unknown) => typeof v === 'string' && v.length > 0
 
 /* The other end of a copy, by its handle — `ACM-41` — when the reader is
    on that project; "another project" when not, whose key is not theirs. */
@@ -81,6 +85,15 @@ export function verb(e: Event): string {
 function which(e: Event): string {
   const m = e.meta ?? {}
   if (e.action === 'task.update') {
+    /* An internal blocker raised or cleared, which also gives the work to
+       somebody: said as what it is (#185). */
+    if (m.internal_blocker === 'raised') return 'raisedBlocker'
+    if (m.internal_blocker === 'cleared') return 'clearedBlocker'
+    /* The reviews, said as what they are rather than as the move (#186). */
+    if (m.approved === true) return 'approved'
+    if (m.sent_back === true) return 'sentBack'
+    if (m.client_answer === 'changes') return 'clientChanges'
+    if (said1(m.merged)) return 'merged'
     if (m.moved_to) return 'moved'
     /* Put under another task, or out from under one. */
     if (m.nested_under !== undefined || m.nested_from !== undefined) return 'moved'
@@ -95,6 +108,14 @@ function which(e: Event): string {
     if (m.wrote) return 'wroteBody'
     if (m.repeat !== undefined) return m.repeat ? 'setRepeat' : 'clearedRepeat'
     if (m.reordered) return 'reordered'
+    /* A task's issues, in a project working by stages (#183). */
+    if (said1(m.issue_added)) return 'addedIssue'
+    if (said1(m.issue)) return 'changedIssue'
+    if (said1(m.issue_removed)) return 'removedIssue'
+    /* The external blockers that hold it (#184). */
+    if (said1(m.blocker_raised)) return 'addedBlocker'
+    if (said1(m.blocker_solved)) return 'solvedBlocker'
+    if (said1(m.blocker_dropped)) return 'droppedBlocker'
     /*
      * Last, because every other kind of change is more specific than this
      * one and a save can carry several. The server has recorded `labelled`
@@ -155,12 +176,29 @@ export function alsoSaid(e: Event): string | null {
     if (said(m.due_on)) parts.push(DETAIL.dueFor(date(said(m.due_on)!)))
   }
   if (e.action === 'task.update' && m.repeat && typeof m.repeat === 'object') parts.push(repeatSaid(m.repeat as Repeat))
+  if (said(m.blocker_issue)) parts.push(DETAIL.issueNamed(said(m.blocker_issue)!))
+  if (said(m.issue_added) || said(m.issue) || said(m.issue_removed)) {
+    const issue = said(m.issue_added) ?? said(m.issue) ?? said(m.issue_removed)!
+    parts.push(DETAIL.issueNamed(issue))
+    if (said(m.issue_stage)) parts.push(DETAIL.movedTo(ISSUE_STAGE_SAID[said(m.issue_stage)!] ?? said(m.issue_stage)!))
+  }
+  if (said(m.blocker_raised) || said(m.blocker_solved) || said(m.blocker_dropped)) {
+    parts.push(DETAIL.issueNamed(said(m.blocker_raised) ?? said(m.blocker_solved) ?? said(m.blocker_dropped)!))
+    if (said(m.blocker_dropped) && said(m.reason)) parts.push(DETAIL.because(said(m.reason)!))
+    if (said(m.blocker_solved) && said(m.outcome)) parts.push(DETAIL.clientSaid(said(m.outcome)!))
+  }
+  /* The reviews and the merge (#186). */
+  if (m.approved === true && m.client_review === false) parts.push(DETAIL.skippedClientReview)
+  if (m.client_answer === 'changes') parts.push(DETAIL.forClientChanges)
+  if (said(m.fix)) parts.push(DETAIL.toFix(said(m.fix)!))
+  if (said(m.merged)) parts.push(DETAIL.mergedTo(said(m.merged)!))
   if (said(m.moved_to)) {
     parts.push(said(m.moved_from) ? DETAIL.movedFromTo(said(m.moved_to)!, said(m.moved_from)!) : DETAIL.movedTo(said(m.moved_to)!))
   }
   if (typeof m.nested_under === 'number') parts.push(DETAIL.under(handleIn(e.project_id, m.nested_under)))
   else if (typeof m.nested_from === 'number') parts.push(DETAIL.outOf(handleIn(e.project_id, m.nested_from)))
   if (said(m.given_to)) parts.push(DETAIL.givenTo(said(m.given_to)!))
+  if (said(m.merge_due)) parts.push(DETAIL.mergeTo(said(m.merge_due)!))
   if (said(m.taken_off)) parts.push(DETAIL.takenOff(said(m.taken_off)!))
   /* The verb already said what happened to the date; this is the date. */
   if (said(m.due)) parts.push(DETAIL.dueOn(date(said(m.due)!)))

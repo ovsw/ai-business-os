@@ -46,6 +46,10 @@ export type Task = {
   blocking?: boolean
   /** How it repeats, or nothing. */
   repeat?: Repeat | null
+  /** How big it is, in a project switched to the work model. */
+  size?: string | null
+  /** Waiting on the client, in a project switched to the work model: worked out by the server (#184). */
+  waits_on_client?: boolean
 }
 
 /** The copy for showing, signed for this reader, and its size or nothing. */
@@ -220,6 +224,8 @@ export type List = {
       project. */
   agent_id?: string | null
   agent_gone?: boolean
+  /** The work model's stage it stands for, or nothing — `ui/workModel.tsx`. */
+  stage?: string | null
 }
 
 /**

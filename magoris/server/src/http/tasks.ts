@@ -1,7 +1,11 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import { RichBody } from './body.js'
-import { ListColor, ListIcon, Priority, Repeat } from '@tracker/shared-schema'
+import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
+import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
+import { issuesOf, taskStageFromIssues } from '../issues.js'
+import { blockersOf, dropWithTask } from '../blockers.js'
+import { blockersOn } from './internalBlockers.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
 import { withActor, type Tx } from '../db.js'
@@ -16,7 +20,7 @@ import { typedMentions } from '../naming.js'
 import { addComment, commentCursor, commentsIn, forbidden, isInProject, mayEdit, mayTakeBack, missing, subscribe } from './objects.js'
 import { pageSize } from './limits.js'
 import { roomFor, storageRefusal } from '../ceilings.js'
-import { heard, relationsOf, tellUnblocked, waiting, waitingOnNow, type Related, type Waiting } from './blocks.js'
+import { byStages, heard, relationsOf, tellUnblocked, waiting, waitingOnNow, type Related, type Waiting } from './blocks.js'
 import { makeNext, ruleToStore, takeNextBack, type Finished } from '../repeat.js'
 import { used } from './used.js'
 import { liveStatuses } from '../doing.js'
@@ -229,7 +233,10 @@ const listColumns = (tx: Tx) => tx`
       t.id, t.number, t.title, t.list_id, t.assignee_ids, t.assignee_id, t.due_on,
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
-             t.created_at, t.repeat,
+             t.created_at, t.repeat, t.size,
+             /* Waiting on the client, in a project working by stages: worked
+                out from its external blockers and its issues (migration 318e). */
+             task_waits_on_client(t.id) as waits_on_client,
              /* The words on it, with the list rather than behind a second
                 request: a label is drawn on the row, so a screen that has the
                 rows and not the labels is a screen drawn twice.
@@ -660,9 +667,13 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
           where t.id = any(${waitsOn}::uuid[]) and t.deleted_at is null and p.deleted_at is null`
         : []
       if (blockers.length !== waitsOn.length) return 'missing' as const
+      /* "Blocked by" is not used where the waiting task works by stages (#179). */
+      if (waitsOn.length && (await byStages(tx, projectId))) return 'blocked_by_stages' as const
+      if (waiter && (await byStages(tx, waiter.project_id))) return 'blocked_by_stages' as const
       if (!(await labelsBelong(tx, projectId, body.data.labels))) return 'labels' as const
       const assignees = assigneesOf(body.data) ?? []
       if (!(await assigneesBelong(tx, ctx, projectId, assignees))) return 'assignee' as const
+      if (!(await assigneesFit(tx, projectId, assignees))) return 'one_assignee' as const
       /* A sprint of this project, the way the labels are this project's: a
        task in another project's sprint is drawn in neither. */
       if (body.data.cycle_id) {
@@ -683,15 +694,20 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
       /* And with Triage on, what a token makes — an agent, GitHub — waits
        there to be accepted; what a person makes by hand does not, and goes
        to the first list after it. */
-      const lists = await tx<{ id: string; intake: boolean }[]>`
-      select id, intake from task_list
+      const lists = await tx<{ id: string; intake: boolean; stage: string | null }[]>`
+      select id, intake, stage from task_list
       where project_id = ${projectId} and deleted_at is null
       order by sort_key`
       const intake = lists.find((l) => l.intake)
       /* And what a feedback page files. */
       const fromOutside = ctx.viaMcp || Boolean(ctx.viaGithub) || ctx.feedbackPage === true
       const firstList = (fromOutside && intake) || lists.find((l) => !l.intake) || lists[0]
-      const into_list = into ? into.list_id : (body.data.list_id ?? firstList?.id ?? null)
+      /* In a project switched to the work model, everything arrives in
+         Triage, whoever made it and whatever list it named — the trigger
+         says so too (migration 318b); here so the place it is keyed in and
+         the agent it is given to are Triage's. */
+      const triage = lists.find((l) => l.stage === 'triage')
+      const into_list = into ? into.list_id : (triage?.id ?? body.data.list_id ?? firstList?.id ?? null)
       /* Made with nobody on it in a list an agent takes: given to that
          agent, as the person's own assignment.
          Never a subtask, which is a step of its task. */
@@ -733,7 +749,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
          a draft it names is named without its title. */
       if (body.data.body)
         body.data.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, body.data.body, { project: projectId }))
-      await tx`
+      /* Who it was given to, as written: in a project working by stages, a
+         new task is in Triage and its owner's (migration 318c). */
+      const [put] = await tx<{ assignee_ids: string[] }[]>`
       insert into task (id, workspace_id, project_id, author_id, parent_id, list_id,
                         title, body, assignee_ids, due_on, priority, starts_at, ends_at,
                         cycle_id, sort_key, repeat)
@@ -745,7 +763,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
               ${body.data.starts_at ?? null}, ${body.data.ends_at ?? null},
               /* Validated and then dropped, as the labels once were: the
                  sprint was in the schema and never in the row. */
-              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})`
+              ${body.data.cycle_id ?? null}, ${sortKey}, ${rule ? tx.json(rule as never) : null})
+      returning assignee_ids`
+      const given = put?.assignee_ids ?? assignees
       /*
        * The words on it, which this did not write.
        *
@@ -772,7 +792,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         objectType: 'task',
         objectId: id,
         body: said,
-        assignees,
+        assignees: given,
         whatFor: { assigned: (l) => LINES(l).gaveYou(who(l)) },
       })
       /* With who it was given to, by id: an agent's week counts what it
@@ -781,7 +801,7 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
         projectId,
         objectType: 'task',
         objectId: id,
-        ...(assignees.length ? { meta: { given_ids: assignees } } : {}),
+        ...(given.length ? { meta: { given_ids: given } } : {}),
       })
       /* Its number, which the trigger gave it, so the screen that made it can
        open it at the address a person reads. */
@@ -829,7 +849,9 @@ tasks.post('/projects/:projectId/tasks', async (c) => {
   }
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneOnIt, 400)
   if (made === 'part_repeat') return c.json(partRepeats, 400)
+  if (made === 'blocked_by_stages') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.blockedByNotUsed } }, 409)
   if (made === 'cycle') return c.json({ error: { code: 'invalid', message: 'That sprint belongs to another project.' } }, 400)
   return made === 'ok' ? c.json({ id, number, ...(blocker ? { blocker } : {}), ...(row ? { task: row } : {}) }, 201) : c.json(missing, 404)
 })
@@ -860,6 +882,8 @@ async function flat<T>(run: () => Promise<T>): Promise<T | 'nested' | 'has_subta
 
 /* One answer for anybody given a task they cannot be given. */
 const notOnIt = { error: { code: 'invalid', message: 'Somebody you chose isn’t on this project.' } }
+/* More than one person on a task of a project working by stages (#182). */
+const oneOnIt = { error: { code: 'invalid', message: STAGE_WORDS.oneAssignee } }
 
 /*
  * Tasks by the handles people say them by — `ACM-41` — for a body written
@@ -996,8 +1020,9 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working] = await Promise.all([
-      tx`
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, issues, held, waits] =
+      await Promise.all([
+        tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
                 request -- the same join the list makes, for the same reason.
@@ -1030,54 +1055,54 @@ tasks.get('/tasks/:id', async (c) => {
                from up), '[]') as ancestors
       from task t join actor a on a.id = t.author_id
       where t.id = ${id} and t.deleted_at is null`,
-      /*
-       * Its parts, which used to be `task_step` and are tasks now.
-       * Named `steps` in the answer because three
-       * clients read that key and renaming a field is a separate change from
-       * changing what is behind it.
-       */
-      tx`
+        /*
+         * Its parts, which used to be `task_step` and are tasks now.
+         * Named `steps` in the answer because three
+         * clients read that key and renaming a field is a separate change from
+         * changing what is behind it.
+         */
+        tx`
       select t.id, t.title, t.completed_at as done_at, t.sort_key, t.assignee_ids, t.assignee_id,
              t.due_on, l.icon, l.color
       from task t left join task_list l on l.id = t.list_id
       where t.parent_id = ${id} and t.deleted_at is null order by t.sort_key`,
-      /*
-       * The hours logged against it, in the same answer as its parts and its
-       * comments. One screen is one read: a number in the corner of a panel is
-       * not worth a second request, and a second request is a second spinner
-       * on a screen that is otherwise drawn at once.
-       *
-       * Its own, not its parts'. A parent showing the sum of its subtasks
-       * shows a number nobody wrote.
-       */
-      tx`
+        /*
+         * The hours logged against it, in the same answer as its parts and its
+         * comments. One screen is one read: a number in the corner of a panel is
+         * not worth a second request, and a second request is a second spinner
+         * on a screen that is otherwise drawn at once.
+         *
+         * Its own, not its parts'. A parent showing the sum of its subtasks
+         * shows a number nobody wrote.
+         */
+        tx`
       select e.id, e.actor_id, a.name as actor_name, e.minutes, e.spent_on, e.note
       from time_entry e join actor a on a.id = e.actor_id
       where e.object_type = 'task' and e.object_id = ${id} and e.deleted_at is null
       order by e.spent_on, e.created_at`,
-      /*
-       * Whether **you** are watching it, which is the only answer this reader
-       * is entitled to. The policy on `subscription` is
-       * `actor_id = current_actor()` for select, so this query can only ever
-       * see the caller's own row — which is the rule rather than a limitation
-       * of the query.
-       */
-      tx<{ id: string }[]>`
+        /*
+         * Whether **you** are watching it, which is the only answer this reader
+         * is entitled to. The policy on `subscription` is
+         * `actor_id = current_actor()` for select, so this query can only ever
+         * see the caller's own row — which is the rule rather than a limitation
+         * of the query.
+         */
+        tx<{ id: string }[]>`
       select id from subscription
       where object_type = 'task' and object_id = ${id} and deleted_at is null
       limit 1`,
-      commentsIn(tx, 'task', id),
-      /*
-       * The links for every file its body and its comments hold, signed here.
-       *
-       * Each picture asked for its own link after the screen drew — one round
-       * trip per picture across the distance to the server, before its first
-       * byte could be asked for — so a description with five screenshots
-       * filled in one by one. Answered with the task, the pictures' bytes are
-       * asked for the moment the body is drawn. Read under the same policies
-       * as everything else here: a file the reader may not see is not in it.
-       */
-      tx<{ id: string; storage_key: string; display_key: string | null; size_bytes: string | null }[]>`
+        commentsIn(tx, 'task', id),
+        /*
+         * The links for every file its body and its comments hold, signed here.
+         *
+         * Each picture asked for its own link after the screen drew — one round
+         * trip per picture across the distance to the server, before its first
+         * byte could be asked for — so a description with five screenshots
+         * filled in one by one. Answered with the task, the pictures' bytes are
+         * asked for the moment the body is drawn. Read under the same policies
+         * as everything else here: a file the reader may not see is not in it.
+         */
+        tx<{ id: string; storage_key: string; display_key: string | null; size_bytes: string | null }[]>`
       select f.id, f.storage_key, f.display_key, f.size_bytes from file f
       where f.deleted_at is null and f.storage_key is not null and f.id in (
         /* By the file's own key, not its id as text, which no index has:
@@ -1090,9 +1115,9 @@ tasks.get('/tasks/:id', async (c) => {
               union all
               select v from comment c, jsonb_path_query(c.body, '$.**.fileId') v
               where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null) ids(v))`,
-      /* The pull requests that name it, as GitHub last said they stand.
+        /* The pull requests that name it, as GitHub last said they stand.
        Newest first. */
-      tx`
+        tx`
       select p.number, p.title, p.url, p.state, p.draft, p.review, p.checks,
              p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name
       from github_pull_task pt
@@ -1101,34 +1126,42 @@ tasks.get('/tasks/:id', async (c) => {
       where pt.task_id = ${id}
       order by p.updated_at desc
       limit 20`,
-      /* And the issue it is, where its project keeps issues in sync. */
-      tx<{ number: number; repo_name: string }[]>`
+        /* And the issue it is, where its project keeps issues in sync. */
+        tx<{ number: number; repo_name: string }[]>`
       select i.number, l.repo_name from github_issue i join github_link l on l.id = i.link_id
       where i.task_id = ${id} and l.deleted_at is null`,
-      /* What AI tools spent on it, beside its hours and read with them.
+        /* What AI tools spent on it, beside its hours and read with them.
        Its own, not its parts', as with hours. */
-      tx`
+        tx`
       select s.id, s.actor_id, a.name as actor_name, s.client, s.model,
              s.tokens::float8 as tokens, s.cost_usd::float8 as cost_usd, s.created_at, s.updated_at
       from task_spend s join actor a on a.id = s.actor_id
       where s.task_id = ${id} and s.deleted_at is null
       order by s.created_at`,
-      /* Who asked for it on the project's feedback page. */
-      tx<{ email: string | null }[]>`
+        /* Who asked for it on the project's feedback page. */
+        tx<{ email: string | null }[]>`
       select pe.email::text as email from feedback_item fi
       left join feedback_person pe on pe.id = fi.person_id
       where fi.task_id = ${id}`,
-      /* Your own reminder on it, and only yours: the policy is the person. */
-      tx<{ at: Date }[]>`
+        /* Your own reminder on it, and only yours: the policy is the person. */
+        tx<{ at: Date }[]>`
       select at from task_reminder where task_id = ${id} and actor_id = ${ctx.actorId}`,
-      /* The agents saying they are at it now. */
-      liveStatuses(tx, { task: id }),
-    ])
+        /* The agents saying they are at it now. */
+        liveStatuses(tx, { task: id }),
+        /* Its issues, in a project switched to the work model (#183). */
+        issuesOf(tx, { task: id }),
+        /* The external blockers that hold it, open and closed, and whether it
+         is waiting on the client (#184). */
+        blockersOf(tx, { task: id }, true),
+        tx<{ waits: boolean }[]>`select task_waits_on_client(${id}) as waits`,
+      ])
     const [whole] = found
     if (!whole) return null
     /* What it waits on and what waits on it.
        After the task is known to be there, and as the reader. */
     const related = await relationsOf(tx, id)
+    /* Its internal blockers still on, each with its pinned comment (#185). */
+    const internal_blockers = await blockersOn(tx, { task: id })
     /* Not its words drawn out for search: the body is here already, and
        `said` is the index's, not the contract's. */
     const { said: _said, ...t } = whole as Record<string, unknown>
@@ -1163,6 +1196,10 @@ tasks.get('/tasks/:id', async (c) => {
         pulls,
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
+      issues,
+      blockers: held,
+      waits_on_client: waits[0]?.waits === true,
+      internal_blockers,
     }
   })
   if (!row) return c.json(missing, 404)
@@ -1294,27 +1331,35 @@ tasks.get('/tasks/:id/prompt', async (c) => {
   return c.json({ text: out.join('\n\n') })
 })
 
-const Patch = Body.partial().omit({ parent_id: true, blocks: true, blocked_by: true }).extend({
-  /*
-   * Put under another task of the same project, or `null` to stand on its
-   * own. It was refused here
-   * while nothing asked for it; GitHub's sub-issues do, and what
-   * GitHub may do through this endpoint a person may too. Alone in its
-   * request: it decides the list and the place, so a `list_id`, `after`
-   * or `completed` beside it would be two answers to one question.
-   */
-  parent_id: z.uuid().nullable().optional(),
-  completed: z.boolean().optional(),
-  /**
-   * Where it lands when dragged, as the task it should sit behind.
-   *
-   * The id of a task, or `null` for the top of the column. The key between
-   * the neighbours is computed here, not sent: ordering is one rule, and
-   * three clients each generating their own keys is three clients that
-   * disagree about order the first time two people drag at once.
-   */
-  after: z.string().nullish(),
-})
+const Patch = Body.partial()
+  .omit({ parent_id: true, blocks: true, blocked_by: true })
+  .extend({
+    /*
+     * Put under another task of the same project, or `null` to stand on its
+     * own. It was refused here
+     * while nothing asked for it; GitHub's sub-issues do, and what
+     * GitHub may do through this endpoint a person may too. Alone in its
+     * request: it decides the list and the place, so a `list_id`, `after`
+     * or `completed` beside it would be two answers to one question.
+     */
+    parent_id: z.uuid().nullable().optional(),
+    completed: z.boolean().optional(),
+    /**
+     * Where it lands when dragged, as the task it should sit behind.
+     *
+     * The id of a task, or `null` for the top of the column. The key between
+     * the neighbours is computed here, not sent: ordering is one rule, and
+     * three clients each generating their own keys is three clients that
+     * disagree about order the first time two people drag at once.
+     */
+    after: z.string().nullish(),
+    /* How big it is, or null to take it off: needed to enter Planning in a
+     project switched to the work model (`stages.ts`). */
+    size: TaskSize.nullish(),
+    /* Why, sent with a move to Rejected or Canceled in a switched project,
+     and with nothing else. */
+    reason: z.string().trim().min(1).max(2000).optional(),
+  })
 
 tasks.patch('/tasks/:id', async (c) => {
   const ctx = c.get('ctx')
@@ -1359,10 +1404,11 @@ tasks.patch('/tasks/:id', async (c) => {
           parent_id: string | null
           repeat: unknown
           repeat_next_id: string | null
+          size: TaskSize | null
         }[]
       >`
       select author_id, project_id, list_id, assignee_ids, due_on, priority, title, body,
-             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id
+             completed_at, starts_at, ends_at, sort_key, parent_id, repeat, repeat_next_id, size
       from task where id = ${id} and deleted_at is null
       /* Held until this is written: two presses of done at once make one
          next task, not two — the second finds it finished. */
@@ -1391,11 +1437,12 @@ tasks.patch('/tasks/:id', async (c) => {
         const taker = await listTaker(tx, ctx, row.project_id, body.data.list_id)
         if (taker) assignees = [taker]
       }
-      const added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
-      const removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
+      let added = (assignees ?? []).filter((x) => !row.assignee_ids.includes(x))
+      let removed = assignees ? row.assignee_ids.filter((x) => !assignees.includes(x)) : []
       if (added.length && !(await assigneesBelong(tx, ctx, row.project_id, added))) {
         return 'assignee' as const
       }
+      if (!(await assigneesFit(tx, row.project_id, assignees))) return 'one_assignee' as const
       /* Under another task, or out from under one — after every other
        refusal, since returning from here commits what was written: a
        refusal after the move was a move that half happened. */
@@ -1483,6 +1530,19 @@ tasks.patch('/tasks/:id', async (c) => {
             : (lists.find((l) => !l.finishes && !l.intake && l.icon === 'open') ?? lists.find((l) => !l.finishes && !l.intake))
         if (to) d.list_id = to.id
       }
+      /* The work model's stage rules, once where it is going is known — a
+         refusal throws, so a subtask taken out from under its task above is
+         put back with it. Which reason the move writes, if any. */
+      const ending = await stageMove(tx, {
+        taskId: id,
+        projectId: row.project_id,
+        parentId: row.parent_id,
+        from: row.list_id,
+        to: d.list_id,
+        size: d.size !== undefined ? (d.size ?? null) : row.size,
+        reason: d.reason,
+        actorId: ctx.actorId,
+      })
       /* Whole, read off the date it is saved beside. */
       const rule =
         d.repeat !== undefined ? await ruleToStore(tx, ctx, d.repeat, (d.due_on !== undefined ? d.due_on : row.due_on) ?? null) : undefined
@@ -1557,7 +1617,7 @@ tasks.patch('/tasks/:id', async (c) => {
       }
 
       if (d.body) d.body = await veilDocrefs(tx, await typedMentions(tx, ctx.workspaceId, d.body, { project: row.project_id }))
-      await tx`
+      const [put] = await tx<{ assignee_ids: string[] }[]>`
       update task set
         title = coalesce(${d.title ?? null}, title),
         body = coalesce(${d.body ? tx.json(d.body as never) : null}, body),
@@ -1595,8 +1655,20 @@ tasks.patch('/tasks/:id', async (c) => {
           else null end,
         decided_at = case when ${decided} then now() else decided_at end,
         repeat = case when ${rule !== undefined} then ${rule ? tx.json(rule as never) : null}::jsonb
-                      else repeat end
-      where id = ${id}`
+                      else repeat end,
+        size = case when ${d.size !== undefined} then ${d.size ?? null} else size end,
+        rejected_reason = case when ${ending === 'rejected'} then ${d.reason ?? null} else rejected_reason end,
+        canceled_reason = case when ${ending === 'canceled'} then ${d.reason ?? null} else canceled_reason end
+      where id = ${id}
+      returning assignee_ids`
+      /* Who is on it now, as written: a task entering Triage, Planning or
+         Internal Review of a project working by stages is its owner's
+         (migration 318c), and the history and the notice say so. */
+      const on = put?.assignee_ids ?? row.assignee_ids
+      added = on.filter((x) => !row.assignee_ids.includes(x))
+      removed = row.assignee_ids.filter((x) => !on.includes(x))
+      /* Canceled: the external blockers that held only it are dropped (#184). */
+      if (ending === 'canceled') await dropWithTask(tx, ctx, row.project_id, id)
 
       /*
        * Moving a task takes its parts with it.
@@ -1636,6 +1708,10 @@ tasks.patch('/tasks/:id', async (c) => {
         meta.moved_to = await named(d.list_id)
         meta.moved_from = await named(row.list_id)
       }
+      /* The size it was given and why it was rejected or canceled, kept in
+         the history with the move. */
+      if (d.size !== undefined && d.size !== row.size) meta.size = d.size
+      if (ending) meta.reason = d.reason
       /* Who came on, or who went off when nobody came on: the feed's line is
        one of the two, as it was for one person. */
       const names = async (ids: string[]) => (await Promise.all(ids.map(whose))).filter(Boolean).join(', ')
@@ -1869,6 +1945,12 @@ tasks.patch('/tasks/:id', async (c) => {
           meta,
         })
       }
+      /* Moved into Planned with an issue already being built: on to Work
+         Started, as a change to that issue would have moved it (#183). */
+      if (moving && row.parent_id === null && d.list_id) {
+        const [into] = await tx<{ stage: string | null }[]>`select stage from task_list where id = ${d.list_id}`
+        if (into?.stage === 'planned') await taskStageFromIssues(tx, ctx, id)
+      }
       /*
        * The key it was given, so the caller can stop guessing.
        *
@@ -1915,12 +1997,17 @@ tasks.patch('/tasks/:id', async (c) => {
         ...(parts ? { parts } : {}),
       }
     }),
-  )
+  ).catch((e: unknown) => {
+    if (e instanceof StageRefused) return { refused: e.said }
+    throw e
+  })
+  if (typeof result === 'object' && 'refused' in result) return c.json({ error: { code: 'conflict', message: result.refused } }, 409)
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
   if (result === 'part_repeat') return c.json(partRepeats, 400)
   if (result === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (result === 'assignee') return c.json(notOnIt, 400)
+  if (result === 'one_assignee') return c.json(oneOnIt, 400)
   if (result === 'nested') return c.json(subtaskNested, 400)
   if (result === 'has_subtasks') return c.json(hasSubtasks, 400)
   if (result === 'invalid_nest') {
@@ -2752,6 +2839,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
     if (!(await labelsBelong(tx, t.project_id, body.data.labels))) return 'labels' as const
     const assignees = assigneesOf(body.data) ?? []
     if (!(await assigneesBelong(tx, ctx, t.project_id, assignees))) return 'assignee' as const
+    if (!(await assigneesFit(tx, t.project_id, assignees))) return 'one_assignee' as const
 
     const [last] = await tx<{ sort_key: string }[]>`
       select sort_key from task where parent_id = ${parentId} and deleted_at is null
@@ -2797,6 +2885,7 @@ tasks.post('/tasks/:id/steps', async (c) => {
   })
   if (made === 'labels') return c.json({ error: { code: 'invalid', message: 'That label belongs to another project.' } }, 400)
   if (made === 'assignee') return c.json(notOnIt, 400)
+  if (made === 'one_assignee') return c.json(oneOnIt, 400)
   if (made === 'forbidden') return c.json(forbidden, 403)
   return made === 'missing' ? c.json(missing, 404) : c.json({ id, ...(made.row ? { task: made.row } : {}) }, 201)
 })
@@ -2989,7 +3078,7 @@ tasks.get('/projects/:projectId/lists', async (c) => {
        * over the index that already exists for the board.
        */
       tx`select l.id, l.name, l.sort_key, l.progress, l.finishes, l.icon, l.color, l.narrow, l.intake,
-              l.agent_id,
+              l.agent_id, l.stage,
               /* Its agent left the project or was disconnected: kept, and
                  said, and given nothing. */
               (l.agent_id is not null and not exists (
@@ -3094,6 +3183,9 @@ tasks.put('/projects/:projectId/triage', async (c) => {
     const intake = lists.find((l) => l.intake)
     if (body.data.on) return triageOn(tx, ctx, projectId)
     if (!intake) return null
+    /* A project switched to the work model keeps its Triage: it is a stage. */
+    const [model] = await tx<{ on: boolean }[]>`select work_model as on from project where id = ${projectId}`
+    if (model?.on) return 'stages' as const
     const next = lists.find((l) => !l.intake)
     /* Every task in it, deleted ones too, as taking a list away moves them:
        one restored later would come back into a list that is gone. */
@@ -3103,6 +3195,7 @@ tasks.put('/projects/:projectId/triage', async (c) => {
     return null
   })
   if (done === 'missing') return c.json(missing, 404)
+  if (done === 'stages') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.triageStays } }, 409)
   if (done === 'importing') {
     return c.json({ error: { code: 'conflict', message: 'This project is still being imported. Try again when it’s done.' } }, 409)
   }
@@ -3151,10 +3244,12 @@ tasks.patch('/lists/:id', async (c) => {
      * The screen hid the control, which is not the same as the server
      * refusing it.
      */
-    const [list] = await tx<{ project_id: string; finishes: boolean; agent_id: string | null }[]>`
-      select project_id, finishes, agent_id from task_list where id = ${id} and deleted_at is null`
+    const [list] = await tx<{ project_id: string; finishes: boolean; agent_id: string | null; stage: string | null }[]>`
+      select project_id, finishes, agent_id, stage from task_list where id = ${id} and deleted_at is null`
     if (!list) return 'missing' as const
     if (!allowIn(ctx, 'task.create', list.project_id)) return 'forbidden' as const
+    /* A stage list finishes work or does not as its stage says. */
+    if (list.stage && body.data.finishes !== undefined && body.data.finishes !== list.finishes) return 'stage' as const
     /*
      * Who takes its new tasks: a person's press, by whoever may arrange
      * the lists (`list.agent`), and only an agent on this project now, on
@@ -3225,6 +3320,7 @@ tasks.patch('/lists/:id', async (c) => {
     return 'ok' as const
   })
   if (done === 'forbidden') return c.json(forbidden, 403)
+  if (done === 'stage') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.stageList } }, 409)
   if (done === 'finishes') {
     return c.json({ error: { code: 'invalid', message: 'A list that finishes tasks can’t have an agent.' } }, 400)
   }
@@ -3250,10 +3346,12 @@ tasks.delete('/lists/:id', async (c) => {
   const into = c.req.query('into') ?? null
 
   const result = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [row] = await tx<{ project_id: string }[]>`
-      select project_id from task_list where id = ${id} and deleted_at is null`
+    const [row] = await tx<{ project_id: string; stage: string | null }[]>`
+      select project_id, stage from task_list where id = ${id} and deleted_at is null`
     if (!row) return 'missing' as const
     if (!allowIn(ctx, 'task.delete', row.project_id)) return 'forbidden' as const
+    /* A stage of the work model stays. */
+    if (row.stage) return 'stage' as const
 
     const [count] = await tx<{ n: number }[]>`
       select count(*)::int as n from task
@@ -3296,6 +3394,7 @@ tasks.delete('/lists/:id', async (c) => {
 
   if (result === 'missing') return c.json(missing, 404)
   if (result === 'forbidden') return c.json(forbidden, 403)
+  if (result === 'stage') return c.json({ error: { code: 'conflict', message: STAGE_WORDS.stageList } }, 409)
   if (result === 'invalid') {
     return c.json({ error: { code: 'invalid', message: 'Choose another list to move the tasks to.' } }, 400)
   }

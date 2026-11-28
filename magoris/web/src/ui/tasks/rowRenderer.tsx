@@ -1,5 +1,7 @@
 import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { Status, LabelChip, PriorityPick, DuePick, WhoPick, whoOf, AgentDoing } from '../kit.jsx'
+import { SIZE_SAID } from '../../words/workModel.js'
+import { byStages } from '../workModel.jsx'
 import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
@@ -295,6 +297,12 @@ export function rowRenderer({
               )}
             </span>
           )}
+          {/* Its size, in a project working by stages — `ui/workModel.tsx`. */}
+          {t.size && (
+            <span data-size={t.size} className="shrink-0 whitespace-nowrap text-sm text-ink-3">
+              {SIZE_SAID[t.size]}
+            </span>
+          )}
           {drawn.priority && (
             /* Drawn whether or not it is set, like the ring and the date
                beside it: the empty bars are the shape of the answer before
@@ -487,6 +495,7 @@ export function rowRenderer({
                 people={people}
                 value={whoOf(t)}
                 said={t.title}
+                single={byStages(lists)}
                 disabled={!canWrite}
                 task={t.id}
                 working={workingAgent(t, underWay(lists.find((l) => l.id === t.list_id)?.icon), people)?.name ?? null}

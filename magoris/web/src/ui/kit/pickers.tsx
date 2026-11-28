@@ -57,7 +57,7 @@ export function WhoPick({
 }: {
   people: PersonInWorkspace[]
   /** One at most: a pick is the whole answer and closes the menu — a
-      list's agent. */
+      list's agent, or a task of a project working by stages. */
   single?: boolean
   /** What the button is called, where it is not a task's assignee. */
   label?: string
