@@ -9,7 +9,7 @@ import { record } from './activity.js'
 import { forbidden, isInProject, mayEdit, missing, subscribe } from './objects.js'
 
 /*
- * The work model's own endpoints (ovsw/ai-business-os#179, #181), Magoris's
+ * The work model's own endpoints (ovsw/ai-business-os#179, #181, #182), Magoris's
  * and apart from Tuff's code: switching a project to it, and turning one
  * request into several tasks in Planning. Moving a task between stages is
  * still `PATCH /api/tasks/:id`, which asks `stages.ts`.
@@ -80,7 +80,14 @@ async function switchOn(tx: Tx, ctx: AuthContext, projectId: string): Promise<vo
   for (let i = 0; i < order.length; i++) {
     await tx`update task_list set sort_key = ${keys[i]!} where id = ${order[i]!}`
   }
-  await tx`update project set work_model = true, updated_at = now() where id = ${projectId}`
+  /* Whoever switches it owns it: Triage, Planning and Internal Review are
+     their steps, and a task entering one is given to them (migration 318c). */
+  await tx`update project set work_model = true, owner_id = ${ctx.actorId}, updated_at = now() where id = ${projectId}`
+  /* A task given to several before the switch keeps its first: a switched
+     project's task has one assignee (#182). */
+  await tx`
+    update task set assignee_ids = assignee_ids[1:1]
+    where project_id = ${projectId} and cardinality(assignee_ids) > 1`
   await record(tx, ctx, 'project.update', { projectId, meta: { work_model: true } })
 }
 

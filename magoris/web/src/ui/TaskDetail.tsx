@@ -1354,6 +1354,7 @@ export function TaskDetail({
                     people={people}
                     value={assigned}
                     said={task.title}
+                    single={byStages(lists)}
                     size={20}
                     disabled={!canWrite}
                     task={task.id}

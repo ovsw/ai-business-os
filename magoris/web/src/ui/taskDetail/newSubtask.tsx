@@ -14,6 +14,7 @@ import {
   Button,
   notALogin,
 } from '../kit.jsx'
+import { byStages } from '../workModel.jsx'
 import { Icon } from '../glyphs.jsx'
 import { asDoc } from '../../data/doc.js'
 import { type Person } from './model.js'
@@ -169,7 +170,7 @@ export function NewSubtask({
           {priority ? PRIORITY_SAID[priority] : FACTS.priority}
         </span>
         <span onClick={pressInside} className={CHIP} style={{ borderRadius: 'var(--r-row)' }}>
-          <WhoPick people={people} value={who} said={W.theNewSubTask} size={20} onPick={setWho} />
+          <WhoPick people={people} value={who} said={W.theNewSubTask} single={byStages(lists)} size={20} onPick={setWho} />
           {namesOf(people, who) || FACTS.assignee}
         </span>
         <span onClick={pressInside} className={`${CHIP_BASE} px-3`} style={{ borderRadius: 'var(--r-row)' }}>

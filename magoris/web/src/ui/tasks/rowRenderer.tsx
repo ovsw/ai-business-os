@@ -1,6 +1,7 @@
 import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { Status, LabelChip, PriorityPick, DuePick, WhoPick, whoOf, AgentDoing } from '../kit.jsx'
 import { SIZE_SAID } from '../../words/workModel.js'
+import { byStages } from '../workModel.jsx'
 import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
@@ -494,6 +495,7 @@ export function rowRenderer({
                 people={people}
                 value={whoOf(t)}
                 said={t.title}
+                single={byStages(lists)}
                 disabled={!canWrite}
                 task={t.id}
                 working={workingAgent(t, underWay(lists.find((l) => l.id === t.list_id)?.icon), people)?.name ?? null}

@@ -1,7 +1,7 @@
 import { say } from '../data/words.js'
 
 /**
- * The work model's words (ovsw/ai-business-os#181): a project switched to
+ * The work model's words (ovsw/ai-business-os#181, #182): a project switched to
  * stages, a task's size, accepting, rejecting, splitting and canceling.
  * Magoris's own — `ui/workModel.tsx`, `ui/projectSettings/workModel.tsx`.
  */
@@ -10,8 +10,8 @@ export const WORK_MODEL = say({
   head: ['Work model', 'Modèle de travail'],
   switchTitle: ['Work by stages', 'Travailler par étapes'],
   switchHint: [
-    'One list per stage, from Triage to Done. Every new task arrives in Triage and needs a size to be accepted. A switched project stays switched.',
-    'Une liste par étape, du triage à « Terminé ». Chaque nouvelle tâche arrive au triage et doit recevoir une taille pour être acceptée. Un projet basculé le reste.',
+    'One list per stage, from Triage to Done. Every new task arrives in Triage and needs a size to be accepted. A task has one assignee, and Triage, Planning and Internal Review give it to you. A switched project stays switched.',
+    'Une liste par étape, du triage à « Terminé ». Chaque nouvelle tâche arrive au triage et doit recevoir une taille pour être acceptée. Une tâche a une seule personne assignée, et le triage, la planification et la revue interne vous la confient. Un projet basculé le reste.',
   ],
   switchOn: ['Switch', 'Basculer'],
   switchSure: ['Switch this project for good?', 'Basculer ce projet définitivement ?'],

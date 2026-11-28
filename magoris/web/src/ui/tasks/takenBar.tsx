@@ -2,6 +2,7 @@ import { MORE, ACTS, FACTS } from '../../data/words.js'
 import { TASKS as W } from '../../words/tasks.js'
 import { Status, PriorityPick, WhoPick, LabelPick, CyclePick } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
+import { byStages } from '../workModel.jsx'
 import { ACT, pressInside, given } from './model.jsx'
 import { type TasksProps } from '../Tasks.jsx'
 import { type TaskData } from './useTaskData.js'
@@ -113,6 +114,7 @@ export function takenBar({
                   people={people}
                   value={undefined}
                   said={W.nTasks(taken.size)}
+                  single={byStages(lists)}
                   size={20}
                   onPick={(to) => toAll({ assignee_ids: to }, given(to))}
                 />

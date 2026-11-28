@@ -678,7 +678,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
       due_on: z.string().optional(),
       /** urgent, high, medium or low — absent means no priority. */
       priority: Priority.nullish(),
-      /** Who it is given to — person ids from list_people. */
+      /** Who it is given to — person ids from list_people. One in a project working by stages. */
       assignee_ids: z.array(z.uuid()).max(10).optional(),
       label_ids: z.array(z.uuid()).optional(),
       cycle_id: z.uuid().nullish(),
@@ -720,7 +720,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
        * lists of a project come back from `read_project` and `read_task`.
        */
       list_id: z.string().nullish(),
-      /** Everybody it is given to, the whole list — [] for nobody. */
+      /** Everybody it is given to, the whole list — [] for nobody. One in a project working by stages. */
       assignee_ids: z.array(z.uuid()).max(10).optional(),
       /** urgent, high, medium or low, or null to take it off. */
       priority: Priority.nullish(),

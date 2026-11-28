@@ -32,7 +32,22 @@ export const STAGE_WORDS = {
   reasonWithoutEnd: 'A reason goes with rejecting or canceling a task.',
   stageList: 'This list is a stage of the work model, so it can’t be deleted or stop or start finishing tasks.',
   triageStays: 'This project works by stages, so its Triage stays.',
+  oneAssignee: 'A task in this project has one assignee: whoever owns its next step.',
 } as const
+
+/**
+ * Whether these people may all be on one task of this project. A task of a
+ * switched project has one assignee at most (#182); the trigger of
+ * migration 318c keeps the first for whatever writes the row, and this is
+ * what makes it an answer instead, for the endpoints a person or an agent
+ * asks. Who is on a task entering Triage, Planning or Internal Review is
+ * the project's owner, which that trigger sets.
+ */
+export async function assigneesFit(tx: Tx, projectId: string, assignees: readonly string[] | undefined): Promise<boolean> {
+  if (!assignees || assignees.length <= 1) return true
+  const [p] = await tx<{ work_model: boolean }[]>`select work_model from project where id = ${projectId}`
+  return p?.work_model !== true
+}
 
 type Placed = { stage: TaskStage | null; work_model: boolean }
 
