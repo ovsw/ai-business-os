@@ -556,6 +556,11 @@ export const ERRORS_FR: Record<string, string> = {
     'Sa tâche est en revue client. Notez la réponse du client plutôt que de l’abandonner.',
   'Say what the client wants changed.': 'Dites ce que le client veut changer.',
   'A fix goes with the client wanting changes.': 'Une correction accompagne des modifications demandées par le client.',
+  'Its pull request isn’t merged to main yet, so the client can’t have seen it there. Record their approval once it is.':
+    'Sa pull request n’est pas encore fusionnée dans main, le client n’a donc pas pu la voir. Notez son approbation une fois que c’est fait.',
+  /* `http/worklist.ts`: the owner's worklist (#187). */
+  'Only work in a project that works by stages can say why you built it yourself.':
+    'Seul le travail d’un projet qui travaille par étapes peut dire pourquoi vous l’avez fait vous-même.',
 }
 
 /** Messages with something in them — a number, a name — matched whole. */

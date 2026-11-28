@@ -107,6 +107,9 @@ const RESPONSES: Record<string, z.ZodType> = {
   ListPage: S.ListPage,
   MyTask: S.MyTask,
   MyTaskList: S.MyTaskList,
+  // The owner's worklist, in projects switched to the work model (#187).
+  WorklistItem: S.WorklistItem,
+  Worklist: S.Worklist,
   ConversationInList: S.ConversationInList,
   ConversationList: S.ConversationList,
   MessagePage: S.MessagePage,

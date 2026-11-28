@@ -5183,6 +5183,198 @@
         "tasks"
       ]
     },
+    "WorklistItem": {
+      "title": "WorklistItem",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "task",
+            "issue"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "internal_blocker",
+            "internal_review",
+            "triage_planning",
+            "build"
+          ]
+        },
+        "task_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "task_number": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "task_title": {
+          "type": "string"
+        },
+        "task_stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "task_size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "issue_stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "to_spec",
+                "to_build",
+                "building",
+                "built"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "issue_number": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "project_key": {
+          "type": "string"
+        },
+        "internal_blocker_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "why_me": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "had_to_be_me",
+                "not_set_up_yet"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waits_on_client": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "reason",
+        "task_id",
+        "task_number",
+        "task_title",
+        "task_stage",
+        "task_size",
+        "issue_id",
+        "issue_title",
+        "issue_stage",
+        "issue_number",
+        "project_id",
+        "project_name",
+        "project_key",
+        "internal_blocker_id",
+        "why_me",
+        "waits_on_client"
+      ]
+    },
+    "Worklist": {
+      "title": "Worklist",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorklistItem"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ]
+    },
     "ConversationInList": {
       "title": "ConversationInList",
       "type": "object",
