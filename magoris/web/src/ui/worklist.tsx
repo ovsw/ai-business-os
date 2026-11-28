@@ -217,7 +217,7 @@ export function Worklist({
             {g.items.map((it, n) => (
               <div key={it.issue_id ?? it.task_id} className="contents">
                 {n > 0 && <Hairline inset={16} />}
-                <Row it={it} sort={sort} onOpen={onOpen} onMark={(why) => void mark(it, why)} />
+                <Row it={it} sort={read?.sort ?? sort} onOpen={onOpen} onMark={(why) => void mark(it, why)} />
               </div>
             ))}
           </Panel>

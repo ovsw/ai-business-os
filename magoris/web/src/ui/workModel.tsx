@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
 import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
@@ -154,14 +154,20 @@ export function WorkTriage({
   const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
   const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
   const [trouble, setTrouble] = useState<string | null>(null)
+  /* Sent once: a second press while the first is on its way would make every task twice. */
+  const [splitting, setSplitting] = useState(false)
+  const sending = useRef(false)
   const planning = stageList(lists, 'planning')
   const rejected = stageList(lists, 'rejected')
 
   async function split() {
+    if (sending.current) return
     setTrouble(null)
     const tasks = parts.filter((p) => p.title.trim())
     if (!picked || tasks.some((p) => !p.size)) return setTrouble(W.pickSize)
     if (!tasks.length) return
+    sending.current = true
+    setSplitting(true)
     try {
       await api(`/tasks/${taskId}/split`, {
         method: 'POST',
@@ -170,6 +176,9 @@ export function WorkTriage({
       onSplit()
     } catch (e) {
       setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
+    } finally {
+      sending.current = false
+      setSplitting(false)
     }
   }
 
@@ -263,7 +272,12 @@ export function WorkTriage({
               {W.splitAdd}
             </Button>
             <span className="flex-1" />
-            <Button type="submit" tone="primary" data-testid="work-split-confirm" disabled={!parts.some((p) => p.title.trim())}>
+            <Button
+              type="submit"
+              tone="primary"
+              data-testid="work-split-confirm"
+              disabled={splitting || !parts.some((p) => p.title.trim())}
+            >
               {W.splitGo}
             </Button>
           </div>

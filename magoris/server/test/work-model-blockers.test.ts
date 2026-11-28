@@ -272,6 +272,10 @@ test('a project has one list of what it waits on: Ready to send by the work each
   await move(me.token, two.id, { stage: 'sent', asked_on: '2026-01-01' })
   // Chasing before it is asked: refused.
   assert.match(await refusal(await call('POST', `/blockers/${spec.id}/chases`, me.token, {})), /once it has been sent/)
+  // A day the calendar does not have: refused as asked, not failed.
+  assert.equal((await call('POST', `/blockers/${two.id}/chases`, me.token, { on: '2026-02-30' })).status, 400)
+  assert.equal((await call('POST', `/blockers/${two.id}/chases`, me.token, { on: '2026-13-01' })).status, 400)
+  assert.equal((await call('PATCH', `/blockers/${two.id}`, me.token, { asked_on: '2026-02-30' })).status, 400)
   const chased = await json<{ blocker: Blocker }>(call('POST', `/blockers/${two.id}/chases`, me.token, { on: '2026-04-01' }))
   assert.deepEqual(chased.blocker.chased_on, ['2026-04-01'])
   assert.equal(chased.blocker.last_asked_on, '2026-04-01')

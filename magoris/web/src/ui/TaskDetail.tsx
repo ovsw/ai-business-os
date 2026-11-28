@@ -819,6 +819,11 @@ export function TaskDetail({
       if (change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
       return
     }
+    /* Moved, it may have been given to somebody: in a project working by
+       stages, a task entering Triage, Planning or Internal Review is the
+       owner's. The server's word on who. */
+    const given = said?.task?.assignee_ids
+    if (change.list_id !== undefined && given) setTask((t) => (t && t.id === taskId ? { ...t, assignee_ids: given } : t))
     /* Finished, it handed its rule to the next one; reopened, it may have
        had it back. The server's word on it. */
     if (said?.next || said?.withdrawn) {

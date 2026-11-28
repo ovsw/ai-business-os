@@ -2601,6 +2601,13 @@ test('a switched project: a repository linked again leaves an issue with the tas
     (await w.tasks()).map((t) => t.title),
     ['Old pairing'],
   )
+
+  // Deleted here: its issue is closed there, as before the switch.
+  sent.length = 0
+  assert.equal((await w.call('DELETE', `/tasks/${old.id}`)).status, 200)
+  await drain()
+  const closed = sent.find((s) => s.method === 'PATCH' && s.path === `/repos/${repo.full_name}/issues/${old.issue}`)
+  assert.equal(closed?.body?.state, 'closed')
 })
 
 test('a project that has not been switched keeps an issue as a task, as before', async () => {

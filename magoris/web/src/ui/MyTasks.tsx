@@ -218,6 +218,8 @@ export function MyTasks({
   /* The worklist reads its own, and reads again when this changes. */
   const [heard, setHeard] = useState(0)
   useEffect(() => {
+    /* Stale once the tab changes, as the tab's own read is. */
+    const signal = { stale: false }
     let again: ReturnType<typeof setTimeout> | null = null
     /* A word about the inbox — a task put on you, a thread you follow —
        not every message said in every room, which read this list again
@@ -228,13 +230,14 @@ export function MyTasks({
       again = setTimeout(() => {
         again = null
         if (tab === 'worklist') setHeard((n) => n + 1)
-        void load({ stale: false }).catch(() => {})
+        void load(signal).catch(() => {})
         /* The tabs you are not on too: kept answers that the news has
            made wrong would be drawn the moment one is pressed. */
         for (const t of TABS) if (t.key !== tab) void readTab(t.key).catch(() => {})
       }, 1000)
     })
     return () => {
+      signal.stale = true
       if (again) clearTimeout(again)
       off()
     }

@@ -61,7 +61,14 @@ const BLOCKER_WORDS = {
   fixWithoutChanges: 'A fix goes with the client wanting changes.',
 } as const
 
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+/* A day of the calendar: one that is not (2026-02-30) is refused here, not by the database. */
+const Day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => {
+    const at = new Date(`${d}T00:00:00Z`)
+    return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === d
+  })
 
 type TaskHere = {
   author_id: string

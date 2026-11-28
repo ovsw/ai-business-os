@@ -209,7 +209,8 @@ test('switching a project gives a task already in Triage to the owner, and leave
   assert.equal((await call('PUT', `/projects/${p}/triage`, me.token, { on: true })).status, 200)
   const ana = await addPerson(me.ctx, me.workspaceId, 'member', [p])
   const pm = await agent(me.token, p, 'PM')
-  const lists = (await json<{ lists: { id: string; name: string; intake: boolean }[] }>(call('GET', `/projects/${p}/lists`, me.token))).lists
+  const lists = (await json<{ lists: { id: string; name: string; intake: boolean }[] }>(call('GET', `/projects/${p}/lists`, me.token)))
+    .lists
   const triage = lists.find((l) => l.intake)!
   const todo = lists.find((l) => l.name === 'Todo')!
   const asked = await make(me.token, p, { title: 'Asked before', list_id: triage.id, assignee_ids: [pm.agent_id] })

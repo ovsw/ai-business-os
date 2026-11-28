@@ -59,7 +59,7 @@ type Blocker = {
 }
 type Issue = { id: string; title: string; stage: string; assignee_id: string | null }
 type Read = {
-  task: { id: string; assignee_ids: string[] }
+  task: { id: string; assignee_ids: string[]; list_id: string | null }
   issues: Issue[]
   internal_blockers: Blocker[]
   comments: { id: string; body: unknown }[]
@@ -272,6 +272,26 @@ test('only an agent raises one, with words, on a task of a switched project that
   assert.equal((await clear(stranger.token, raised.id, doc('Mine now'))).status, 404)
   assert.equal((await call('POST', `/tasks/${task}/internal-blockers`, stranger.token, { body: doc('X') })).status, 404)
   assert.equal((await call('GET', `/projects/${p}/internal-blockers`, stranger.token)).status, 404)
+})
+
+test('one cleared on a task canceled meanwhile is cleared, and the task is neither handed back nor its agent woken', async () => {
+  const me = await makeOwner()
+  const { p, at } = await switched(me.token, 'Canceled meanwhile')
+  const pm = await agentOn(me.token, p, 'PM')
+  const task = await make(me.token, p, { title: 'Newsletter' })
+  assert.equal((await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.planning, size: 'tiny' })).status, 200)
+  assert.equal((await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.planned, assignee_ids: [pm.id] })).status, 200)
+  const raised = await raise(pm.token, task, { body: doc('Which list do I send it to?') })
+  assert.equal((await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.canceled, reason: 'The client dropped it' })).status, 200)
+  const woken = (await wakeups(pm.id)).length
+
+  const r = await clear(me.token, raised.id, doc('Planning missed that the client might drop it.'))
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.ok(((await r.json()) as { internal_blocker: Blocker }).internal_blocker.cleared_at)
+  const screen = await read(me.token, task)
+  assert.equal(screen.task.list_id, at.canceled)
+  assert.deepEqual(screen.task.assignee_ids, [me.ctx.actorId])
+  assert.equal((await wakeups(pm.id)).length, woken)
 })
 
 test('a project counts its internal blockers over time', async () => {

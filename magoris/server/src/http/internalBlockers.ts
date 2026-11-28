@@ -217,10 +217,12 @@ internalBlockers.post('/internal-blockers/:id/clear', async (c) => {
         author_id: string
         hand_back_to: string
         cleared_at: Date | null
+        stage: TaskStage | null
       }[]
     >`
-      select b.task_id, b.issue_id, i.title as issue_title, b.project_id, t.author_id, b.hand_back_to, b.cleared_at
+      select b.task_id, b.issue_id, i.title as issue_title, b.project_id, t.author_id, b.hand_back_to, b.cleared_at, l.stage
       from internal_blocker b join task t on t.id = b.task_id left join task_issue i on i.id = b.issue_id
+        left join task_list l on l.id = t.list_id
       where b.id = ${id} and t.deleted_at is null
       for update of b, t`
     if (!b) return 'missing' as const
@@ -233,8 +235,11 @@ internalBlockers.post('/internal-blockers/:id/clear', async (c) => {
     await tx`
       update internal_blocker set cleared_by = ${ctx.actorId}, cleared_at = now(), closing_comment_id = ${said.id}
       where id = ${id}`
-    /* Back to the agent that raised it, while it can still be given work here. */
-    const back = (await assigneesBelong(tx, ctx, b.project_id, [b.hand_back_to])) ? b.hand_back_to : null
+    /* Back to the agent that raised it, while it can still be given work
+       here — and not when the task has ended meanwhile: nothing is left
+       for the agent to do, so it is neither given it nor woken. */
+    const ended = b.stage === 'done' || b.stage === 'rejected' || b.stage === 'canceled'
+    const back = !ended && (await assigneesBelong(tx, ctx, b.project_id, [b.hand_back_to])) ? b.hand_back_to : null
     if (back) await giveTo(tx, ctx, { task: b.task_id, issue: b.issue_id, project: b.project_id }, back)
     await record(tx, ctx, 'task.update', {
       projectId: b.project_id,
