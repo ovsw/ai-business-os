@@ -18,7 +18,9 @@
  * it does: the trigger returns at once.
  *
  * Rows: `project.owner_id` for the projects already switched — whoever
- * switched each, or the workspace's first owner when that cannot be read.
+ * switched each, or the workspace's first owner when that cannot be read;
+ * and `task.assignee_ids` cut to the first for a task of those projects
+ * with more than one.
  * Locks: `project`, for adding a nullable column (no rewrite).
  */
 
@@ -75,3 +77,9 @@ revoke execute on function task_one_assignee() from public;
 create trigger task_one_assignee
   before insert or update of list_id, assignee_ids, parent_id, project_id on task
   for each row execute function task_one_assignee();
+
+/* The tasks of the projects already switched keep their first assignee, as
+   the trigger keeps it for a task written from now on. */
+update task t set assignee_ids = t.assignee_ids[1:1]
+from project p
+where p.id = t.project_id and p.work_model and cardinality(t.assignee_ids) > 1;

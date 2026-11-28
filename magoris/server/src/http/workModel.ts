@@ -83,6 +83,11 @@ async function switchOn(tx: Tx, ctx: AuthContext, projectId: string): Promise<vo
   /* Whoever switches it owns it: Triage, Planning and Internal Review are
      their steps, and a task entering one is given to them (migration 318c). */
   await tx`update project set work_model = true, owner_id = ${ctx.actorId}, updated_at = now() where id = ${projectId}`
+  /* A task given to several before the switch keeps its first: a switched
+     project's task has one assignee (#182). */
+  await tx`
+    update task set assignee_ids = assignee_ids[1:1]
+    where project_id = ${projectId} and cardinality(assignee_ids) > 1`
   await record(tx, ctx, 'project.update', { projectId, meta: { work_model: true } })
 }
 

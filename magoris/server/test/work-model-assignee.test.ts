@@ -191,3 +191,13 @@ test('a project that has not been switched keeps several assignees and moves kee
   assert.equal((await call('PATCH', `/tasks/${t}`, me.token, { assignee_ids: [bo.actorId, ana.actorId, me.ctx.actorId] })).status, 200)
   assert.deepEqual(await whoOn(me.token, t), [bo.actorId, ana.actorId, me.ctx.actorId])
 })
+
+test('switching a project keeps the first assignee of a task given to several', async () => {
+  const me = await makeOwner()
+  const p = await project(me.token, 'Switched later')
+  const ana = await addPerson(me.ctx, me.workspaceId, 'member', [p])
+  const bo = await addPerson(me.ctx, me.workspaceId, 'member', [p])
+  const t = await make(me.token, p, { title: 'Two on it', assignee_ids: [ana.actorId, bo.actorId] })
+  assert.equal((await call('POST', `/projects/${p}/work-model`, me.token)).status, 200)
+  assert.deepEqual(await whoOn(me.token, t), [ana.actorId])
+})

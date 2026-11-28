@@ -845,6 +845,14 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
     setD((was) => (was.project ? was : { ...was, ...OF_THE_PROJECT, project: top }))
   }, [top, setD])
 
+  /* One assignee in a project working by stages (#182): people picked
+     before its lists were read keep the first. */
+  const single = byStages(lists)
+  useEffect(() => {
+    if (!single) return
+    setD((was) => (was.assignees.length > 1 ? { ...was, assignees: was.assignees.slice(0, 1) } : was))
+  }, [single, setD])
+
   /* Where it will land when nobody says: the first list, which is where the
      server puts it — said, rather than an empty status the task never has. */
   const status = d.list || (lists.find((l) => !l.intake) ?? lists[0])?.id || null
@@ -901,14 +909,7 @@ function TaskMaker({ what, d, setD, onClose, onMade, onMore }: MakerProps<Extrac
           </span>
         </Fact>
         <Fact chip={chips} icon="person" label={MORE.assigned} testId="new-assignee">
-          <WhoPick
-            people={people}
-            value={d.assignees}
-            said={named}
-            single={byStages(lists)}
-            size={20}
-            onPick={(to) => set({ assignees: to })}
-          />
+          <WhoPick people={people} value={d.assignees} said={named} single={single} size={20} onPick={(to) => set({ assignees: to })} />
           <span className="truncate" style={{ color: d.assignees.length ? 'var(--ink)' : 'var(--ink-3)' }}>
             {namesOf(people, d.assignees) || takes?.name || (chips ? MORE.assigned : W.noOne)}
           </span>
