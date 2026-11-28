@@ -90,8 +90,14 @@ To Spec → To Build → Building → Built
   own pull request is what Ovi and the client look at.
 - **Magoris works out the task's stage from its issues.** The task is in
   Work Started when its first issue starts building, and in Internal Review
-  when all its issues are built. A person moves a task by hand only for the
-  outcome of a review.
+  when all its issues are built. For a task with issues, a person moves it
+  by hand only for the outcome of a review.
+- **A tiny task has no issues, so whoever does it moves it**: to Work
+  Started when they begin, and to Internal Review when they finish.
+- **What is reviewed on a tiny task** is the result itself, linked in the
+  comment that says what was done: the record, the filed asset, the summary.
+  For something that goes out (an invoice, a contract, an update to a
+  client), the review is of the draft, and it is sent after Ovi approves.
 - **A task with one issue shows as one row.**
 
 ## Merging and Client Review
@@ -100,6 +106,11 @@ To Spec → To Build → Building → Built
 | --- | --- | --- | --- |
 | Not launched | The task's pull request merges to main | main's preview | Nothing more to merge |
 | Live | The pull request stays open | the pull request's preview | The PM agent merges it to production |
+
+When Ovi skips Client Review, his approval in Internal Review stands in for
+the client's. On a site that is not launched the pull request merges to
+main as usual. On a live site the PM agent merges it to production straight
+after his approval. Either way the task is Done once the merge is through.
 
 ## Who does the work
 
@@ -137,11 +148,14 @@ An internal blocker is an agent stuck in the middle of its work because it
 needs something from Ovi: a decision, a file, a login.
 
 - **Raising it:** the agent sets the marker on the task or issue, writes
-  what is missing in a comment, and the task is assigned to Ovi. The comment
-  stays pinned to the top while the marker is on.
+  what is missing in a comment, and that task or issue is assigned to Ovi.
+  The comment stays pinned to the top while the marker is on.
 - **Clearing it:** Ovi provides what was missing and writes a closing
-  comment with one line on what planning missed. Magoris hands the task
-  back to the agent that raised it and wakes it.
+  comment with one line on what planning missed. Magoris hands that task or
+  issue back to the agent that raised it and wakes it.
+- **Two at once do not interfere.** Each marker sits on its own issue and
+  moves only that issue, so two stuck issues in one task are two entries on
+  Ovi's worklist, and clearing one leaves the other with him.
 - **If clearing it means building something** (a skill, a tool), that is a
   new request.
 - **They should be rare.** Each one means planning missed something, so
