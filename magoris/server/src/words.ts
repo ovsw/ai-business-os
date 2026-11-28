@@ -493,6 +493,21 @@ export const ERRORS_FR: Record<string, string> = {
   'A subtask can’t be split.': 'Une sous-tâche ne peut pas être découpée.',
   'Give it a size — large, medium, small or tiny — to accept it.':
     'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour l’accepter.',
+  /* `http/blockers.ts` and `http/workModel.ts`: external blockers (#184). */
+  'Only a task in a project that works by stages has external blockers.':
+    'Seule une tâche d’un projet qui travaille par étapes a des blocages externes.',
+  'A subtask is held with its task. Add the blocker to its task.':
+    'Une sous-tâche est bloquée avec sa tâche. Ajoutez le blocage à sa tâche.',
+  'This task has ended, so nothing holds it.': 'Cette tâche est terminée, plus rien ne peut donc la bloquer.',
+  'A blocker names issues of the task it holds.': 'Un blocage nomme des tickets de la tâche qu’il bloque.',
+  'This blocker is closed.': 'Ce blocage est clos.',
+  'This blocker already holds that task.': 'Ce blocage bloque déjà cette tâche.',
+  'A call is scheduled and an async ask is sent.': 'Un appel se planifie, une demande asynchrone s’envoie.',
+  'Say why it is dropped.': 'Dites pourquoi il est abandonné.',
+  'A reason goes with dropping a blocker.': 'Une raison accompagne l’abandon d’un blocage.',
+  'A blocker is chased once it has been sent or scheduled.': 'Un blocage se relance une fois envoyé ou planifié.',
+  'A blocker holds tasks of its own project.': 'Un blocage bloque des tâches de son propre projet.',
+  'Only a project that works by stages has this setting.': 'Seul un projet qui travaille par étapes a ce réglage.',
   /* `http/internalBlockers.ts`: internal blockers (#185). */
   'Only a task in a project that works by stages can have an internal blocker.':
     'Seule une tâche d’un projet qui travaille par étapes peut avoir un blocage interne.',
@@ -523,6 +538,11 @@ export const ERRORS_FR_LIKE: [RegExp, (m: RegExpExecArray) => string][] = [
   [
     /^You can have (\d+) tokens at a time\. Revoke one you don’t use to make another\.$/,
     (m) => `Vous pouvez avoir ${m[1]} jetons à la fois. Révoquez-en un que vous n’utilisez pas pour en créer un autre.`,
+  ],
+  /* `blockers.ts`: the external blocker holding the work, by what it asks and who from (#184). */
+  [
+    /^Held by the external blocker “(.+)” from (.+)\. Solve or drop it first\.$/s,
+    (m) => `Bloqué par le blocage externe « ${m[1]} » de ${m[2]}. Résolvez-le ou abandonnez-le d’abord.`,
   ],
 ]
 

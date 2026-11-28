@@ -2250,6 +2250,77 @@ test('a switched project: branches and pull requests move its issues, the task f
   assert.equal(pay.stage, 'to_build')
 })
 
+test('a switched project: an issue an external blocker holds does not start building, and its task waits for the blocker to close', async () => {
+  // #184: holding, as GitHub meets it — the PM agent's Worker starting an issue the client still owes us something for.
+  const w = await byStages('Held')
+  const { id: task, handle } = await w.planned('Booking')
+  await w.issue(task, 'Calendar', { stage: 'to_build' })
+  await w.issue(task, 'Payments', { stage: 'to_build' })
+  await drain()
+  const issues = (await w.read(task)).issues
+  const numbers = Object.fromEntries(issues.map((i) => [i.title, i.number!]))
+  const ids = Object.fromEntries(issues.map((i) => [i.title, i.id]))
+  assert.equal((await w.call('PATCH', `/tasks/${task}`, { list_id: w.at.planned })).status, 200)
+  const stages = async () => Object.fromEntries((await w.read(task)).issues.map((i) => [i.title, i.stage]))
+  const raised = await w.call('POST', `/tasks/${task}/blockers`, {
+    needed: 'Stripe account',
+    from: 'Client',
+    reach: 'async',
+    issue_ids: [ids.Payments],
+  })
+  assert.equal(raised.status, 201, await raised.clone().text())
+  const blocker = ((await raised.json()) as { blocker: { id: string } }).blocker
+
+  // A branch for each: the free one starts, the held one stays To Build.
+  await w.github('push', { ref: `refs/heads/${numbers.Calendar}-calendar`, created: true, commits: [] })
+  await w.github('push', { ref: `refs/heads/${numbers.Payments}-payments`, created: true, commits: [] })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Calendar: 'building', Payments: 'to_build' })
+  assert.equal((await w.read(task)).task.list_id, w.at.work_started)
+
+  // Solved: the next branch naming it starts it.
+  assert.equal((await w.call('PATCH', `/blockers/${blocker.id}`, { stage: 'solved' })).status, 200)
+  await w.github('push', { ref: `refs/heads/${numbers.Payments}-payments-2`, created: true, commits: [] })
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Calendar: 'building', Payments: 'building' })
+
+  // A blocker on the whole task, raised now: everything Built, and still it waits in Work Started.
+  const whole = await w.call('POST', `/tasks/${task}/blockers`, { needed: 'Opening hours', from: 'Client', reach: 'call' })
+  assert.equal(whole.status, 201)
+  const hours = ((await whole.json()) as { blocker: { id: string } }).blocker
+  const into = handle.toLowerCase()
+  for (const [n, title] of [
+    [50, 'Calendar'],
+    [51, 'Payments'],
+  ] as const) {
+    await w.github('pull_request', {
+      action: 'closed',
+      pull_request: {
+        number: n,
+        title: 'Work',
+        body: `Closes #${numbers[title]}`,
+        html_url: `https://github.com/${w.repo.full_name}/pull/${n}`,
+        state: 'closed',
+        draft: false,
+        merged: true,
+        merged_at: new Date().toISOString(),
+        user: { login: 'yuri' },
+        head: { ref: `${numbers[title]}-x`, sha: `s${n}`, repo: { id: w.repo.id } },
+        base: { ref: into },
+        author_association: 'MEMBER',
+      },
+    })
+  }
+  await githubWork(20, '0')
+  assert.deepEqual(await stages(), { Calendar: 'built', Payments: 'built' })
+  const waiting = await w.read(task)
+  assert.equal(waiting.task.list_id, w.at.work_started)
+  assert.equal((waiting as unknown as { waits_on_client: boolean }).waits_on_client, true)
+  // Closed, nothing holds it: Internal Review.
+  assert.equal((await w.call('PATCH', `/blockers/${hours.id}`, { stage: 'dropped', reason: 'Hours are on their Google page' })).status, 200)
+  assert.equal((await w.read(task)).task.list_id, w.at.internal_review)
+})
+
 test('a project that has not been switched keeps an issue as a task, as before', async () => {
   const w = await synced('Unswitched')
   const repo = repoNamed('unswitched')

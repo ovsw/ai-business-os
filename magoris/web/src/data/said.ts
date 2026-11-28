@@ -107,6 +107,10 @@ function which(e: Event): string {
     if (said1(m.issue_added)) return 'addedIssue'
     if (said1(m.issue)) return 'changedIssue'
     if (said1(m.issue_removed)) return 'removedIssue'
+    /* The external blockers that hold it (#184). */
+    if (said1(m.blocker_raised)) return 'addedBlocker'
+    if (said1(m.blocker_solved)) return 'solvedBlocker'
+    if (said1(m.blocker_dropped)) return 'droppedBlocker'
     /*
      * Last, because every other kind of change is more specific than this
      * one and a save can carry several. The server has recorded `labelled`
@@ -172,6 +176,10 @@ export function alsoSaid(e: Event): string | null {
     const issue = said(m.issue_added) ?? said(m.issue) ?? said(m.issue_removed)!
     parts.push(DETAIL.issueNamed(issue))
     if (said(m.issue_stage)) parts.push(DETAIL.movedTo(ISSUE_STAGE_SAID[said(m.issue_stage)!] ?? said(m.issue_stage)!))
+  }
+  if (said(m.blocker_raised) || said(m.blocker_solved) || said(m.blocker_dropped)) {
+    parts.push(DETAIL.issueNamed(said(m.blocker_raised) ?? said(m.blocker_solved) ?? said(m.blocker_dropped)!))
+    if (said(m.blocker_dropped) && said(m.reason)) parts.push(DETAIL.because(said(m.reason)!))
   }
   if (said(m.moved_to)) {
     parts.push(said(m.moved_from) ? DETAIL.movedFromTo(said(m.moved_to)!, said(m.moved_from)!) : DETAIL.movedTo(said(m.moved_to)!))

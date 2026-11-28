@@ -101,6 +101,11 @@ export const Project = z.object({
    * project at a time. Optional, so an answer from before it still reads.
    */
   work_model: z.boolean().optional(),
+  /**
+   * In a project working by stages, how many asks it may have in Sent
+   * before sending one more warns. Three unless said.
+   */
+  sent_limit: z.number().int().optional(),
 })
 
 /**
@@ -191,6 +196,18 @@ export type TaskStage = z.infer<typeof TaskStage>
  */
 export const IssueStage = z.enum(['to_spec', 'to_build', 'building', 'built'])
 export type IssueStage = z.infer<typeof IssueStage>
+
+/**
+ * Where an external blocker stands — something a switched project waits
+ * for from a client or another contractor. A call is Scheduled, an async
+ * ask is Sent; Solved and Dropped close it.
+ */
+export const BlockerStage = z.enum(['to_spec', 'ready_to_send', 'scheduled', 'sent', 'solved', 'dropped'])
+export type BlockerStage = z.infer<typeof BlockerStage>
+
+/** Whether an external blocker is asked on a call or async. */
+export const BlockerReach = z.enum(['call', 'async'])
+export type BlockerReach = z.infer<typeof BlockerReach>
 
 export const Task = z.object({
   ...objectColumns,

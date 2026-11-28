@@ -6,6 +6,7 @@ import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { LINES, doer, notify } from '../notify.js'
 import { ISSUE_RANK, SET_HERE, issuesOf, taskStageFromIssues } from '../issues.js'
+import { heldBy, issueHolder } from '../blockers.js'
 import { record } from './activity.js'
 import { forbidden, mayEdit, missing } from './objects.js'
 import { assigneesBelong } from './tasks.js'
@@ -180,6 +181,12 @@ issues.patch('/issues/:id', async (c) => {
         if (!SET_HERE.includes(i.stage)) return ISSUE_WORDS.started
         stage = d.stage
       }
+    }
+    /* Not started while an external blocker holds it — named, or its whole
+       task held (#184). The refusal names the blocker. */
+    if (ISSUE_RANK[stage] >= ISSUE_RANK.building && ISSUE_RANK[i.stage] < ISSUE_RANK.building) {
+      const holder = await issueHolder(tx, id)
+      if (holder) return heldBy(holder)
     }
     const assignee = d.assignee_id !== undefined ? d.assignee_id : i.assignee_id
     const newly = assignee !== i.assignee_id

@@ -102,6 +102,9 @@ data class Contract (
     @SerialName("BlockerAdded")
     val blockerAdded: BlockerAdded? = null,
 
+    @SerialName("BlockerOnTask")
+    val blockerOnTask: BlockerOnTask? = null,
+
     @SerialName("Comment")
     val comment: Comment? = null,
 
@@ -1248,6 +1251,73 @@ data class TaskRelated (
 
     val title: String
 )
+
+@Serializable
+data class BlockerOnTask (
+    @SerialName("asked_on")
+    val askedOn: String? = null,
+
+    @SerialName("assignee_id")
+    val assigneeID: String? = null,
+
+    @SerialName("chased_on")
+    val chasedOn: List<String>,
+
+    @SerialName("closed_at")
+    val closedAt: String? = null,
+
+    @SerialName("created_at")
+    val createdAt: String,
+
+    @SerialName("dropped_reason")
+    val droppedReason: String? = null,
+
+    val from: String,
+    val holds: List<Hold>,
+    val id: String,
+
+    @SerialName("last_asked_on")
+    val lastAskedOn: String? = null,
+
+    val needed: String,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    val reach: Reach,
+    val stage: BlockerOnTaskStage,
+    val work: Long
+)
+
+@Serializable
+data class Hold (
+    @SerialName("issue_ids")
+    val issueIDS: List<String>,
+
+    val number: Long,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    val title: String,
+    val whole: Boolean
+)
+
+@Serializable
+enum class Reach(val value: String) {
+    @SerialName("async") Async("async"),
+    @SerialName("call") Call("call");
+}
+
+@Serializable
+enum class BlockerOnTaskStage(val value: String) {
+    @SerialName("dropped") Dropped("dropped"),
+    @SerialName("ready_to_send") ReadyToSend("ready_to_send"),
+    @SerialName("scheduled") Scheduled("scheduled"),
+    @SerialName("sent") Sent("sent"),
+    @SerialName("solved") Solved("solved"),
+    @SerialName("to_spec") ToSpec("to_spec");
+}
 
 @Serializable
 data class Comment (
@@ -3549,6 +3619,10 @@ data class ProjectClass (
     val key: String,
     val name: String,
     val sample: Boolean,
+
+    @SerialName("sent_limit")
+    val sentLimit: Long? = null,
+
     val slug: String,
     val tools: List<Tool>,
 
@@ -3622,6 +3696,10 @@ data class ProjectInList (
 
     val name: String,
     val sample: Boolean,
+
+    @SerialName("sent_limit")
+    val sentLimit: Long? = null,
+
     val slug: String,
     val tools: List<Tool>,
 
@@ -4197,7 +4275,10 @@ data class TaskInProject (
     val updatedAt: String? = null,
 
     @SerialName("waiting_on")
-    val waitingOn: List<String>? = null
+    val waitingOn: List<String>? = null,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean? = null
 )
 
 @Serializable
@@ -4768,6 +4849,7 @@ data class TaskPrompt (
 
 @Serializable
 data class TaskRead (
+    val blockers: List<BlockerOnTask>? = null,
     val comments: List<CommentOnObject>? = null,
 
     @SerialName("comments_earlier")
@@ -4787,6 +4869,10 @@ data class TaskRead (
     val steps: List<Step>? = null,
     val task: TaskInDetail,
     val time: List<TimeOnObject>? = null,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean? = null,
+
     val working: List<AgentStatus>? = null
 )
 

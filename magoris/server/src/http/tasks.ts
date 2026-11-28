@@ -4,6 +4,7 @@ import { RichBody } from './body.js'
 import { ListColor, ListIcon, Priority, Repeat, TaskSize } from '@tracker/shared-schema'
 import { STAGE_WORDS, StageRefused, assigneesFit, stageMove } from '../stages.js'
 import { issuesOf, taskStageFromIssues } from '../issues.js'
+import { blockersOf, dropWithTask } from '../blockers.js'
 import { blockersOn } from './internalBlockers.js'
 import { v7 as uuidv7 } from 'uuid'
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing'
@@ -233,6 +234,9 @@ const listColumns = (tx: Tx) => tx`
              t.priority, t.starts_at, t.ends_at, t.sort_key, t.cycle_id,
              t.completed_at, t.decided_at, t.author_id, t.parent_id, t.updated_at,
              t.created_at, t.repeat, t.size,
+             /* Waiting on the client, in a project working by stages: worked
+                out from its external blockers and its issues (migration 318e). */
+             task_waits_on_client(t.id) as waits_on_client,
              /* The words on it, with the list rather than behind a second
                 request: a label is drawn on the row, so a screen that has the
                 rows and not the labels is a screen drawn twice.
@@ -1012,8 +1016,9 @@ tasks.get('/tasks/:id', async (c) => {
    * the answer is decided by the first.
    */
   const row = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
-    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, issues] = await Promise.all([
-      tx`
+    const [found, steps, time, watched, comments, pictures, pulls, issue, spend, asked, reminded, working, issues, held, waits] =
+      await Promise.all([
+        tx`
       select t.*, a.name as author_name,
              /* The words on it, with the task rather than behind a second
                 request -- the same join the list makes, for the same reason.
@@ -1046,54 +1051,54 @@ tasks.get('/tasks/:id', async (c) => {
                from up), '[]') as ancestors
       from task t join actor a on a.id = t.author_id
       where t.id = ${id} and t.deleted_at is null`,
-      /*
-       * Its parts, which used to be `task_step` and are tasks now.
-       * Named `steps` in the answer because three
-       * clients read that key and renaming a field is a separate change from
-       * changing what is behind it.
-       */
-      tx`
+        /*
+         * Its parts, which used to be `task_step` and are tasks now.
+         * Named `steps` in the answer because three
+         * clients read that key and renaming a field is a separate change from
+         * changing what is behind it.
+         */
+        tx`
       select t.id, t.title, t.completed_at as done_at, t.sort_key, t.assignee_ids, t.assignee_id,
              t.due_on, l.icon, l.color
       from task t left join task_list l on l.id = t.list_id
       where t.parent_id = ${id} and t.deleted_at is null order by t.sort_key`,
-      /*
-       * The hours logged against it, in the same answer as its parts and its
-       * comments. One screen is one read: a number in the corner of a panel is
-       * not worth a second request, and a second request is a second spinner
-       * on a screen that is otherwise drawn at once.
-       *
-       * Its own, not its parts'. A parent showing the sum of its subtasks
-       * shows a number nobody wrote.
-       */
-      tx`
+        /*
+         * The hours logged against it, in the same answer as its parts and its
+         * comments. One screen is one read: a number in the corner of a panel is
+         * not worth a second request, and a second request is a second spinner
+         * on a screen that is otherwise drawn at once.
+         *
+         * Its own, not its parts'. A parent showing the sum of its subtasks
+         * shows a number nobody wrote.
+         */
+        tx`
       select e.id, e.actor_id, a.name as actor_name, e.minutes, e.spent_on, e.note
       from time_entry e join actor a on a.id = e.actor_id
       where e.object_type = 'task' and e.object_id = ${id} and e.deleted_at is null
       order by e.spent_on, e.created_at`,
-      /*
-       * Whether **you** are watching it, which is the only answer this reader
-       * is entitled to. The policy on `subscription` is
-       * `actor_id = current_actor()` for select, so this query can only ever
-       * see the caller's own row — which is the rule rather than a limitation
-       * of the query.
-       */
-      tx<{ id: string }[]>`
+        /*
+         * Whether **you** are watching it, which is the only answer this reader
+         * is entitled to. The policy on `subscription` is
+         * `actor_id = current_actor()` for select, so this query can only ever
+         * see the caller's own row — which is the rule rather than a limitation
+         * of the query.
+         */
+        tx<{ id: string }[]>`
       select id from subscription
       where object_type = 'task' and object_id = ${id} and deleted_at is null
       limit 1`,
-      commentsIn(tx, 'task', id),
-      /*
-       * The links for every file its body and its comments hold, signed here.
-       *
-       * Each picture asked for its own link after the screen drew — one round
-       * trip per picture across the distance to the server, before its first
-       * byte could be asked for — so a description with five screenshots
-       * filled in one by one. Answered with the task, the pictures' bytes are
-       * asked for the moment the body is drawn. Read under the same policies
-       * as everything else here: a file the reader may not see is not in it.
-       */
-      tx<{ id: string; storage_key: string; display_key: string | null; size_bytes: string | null }[]>`
+        commentsIn(tx, 'task', id),
+        /*
+         * The links for every file its body and its comments hold, signed here.
+         *
+         * Each picture asked for its own link after the screen drew — one round
+         * trip per picture across the distance to the server, before its first
+         * byte could be asked for — so a description with five screenshots
+         * filled in one by one. Answered with the task, the pictures' bytes are
+         * asked for the moment the body is drawn. Read under the same policies
+         * as everything else here: a file the reader may not see is not in it.
+         */
+        tx<{ id: string; storage_key: string; display_key: string | null; size_bytes: string | null }[]>`
       select f.id, f.storage_key, f.display_key, f.size_bytes from file f
       where f.deleted_at is null and f.storage_key is not null and f.id in (
         /* By the file's own key, not its id as text, which no index has:
@@ -1106,9 +1111,9 @@ tasks.get('/tasks/:id', async (c) => {
               union all
               select v from comment c, jsonb_path_query(c.body, '$.**.fileId') v
               where c.object_type = 'task' and c.object_id = ${id} and c.deleted_at is null) ids(v))`,
-      /* The pull requests that name it, as GitHub last said they stand.
+        /* The pull requests that name it, as GitHub last said they stand.
        Newest first. */
-      tx`
+        tx`
       select p.number, p.title, p.url, p.state, p.draft, p.review, p.checks,
              p.author_login, p.author_avatar, p.head_ref, pt.closes, l.repo_name
       from github_pull_task pt
@@ -1117,31 +1122,35 @@ tasks.get('/tasks/:id', async (c) => {
       where pt.task_id = ${id}
       order by p.updated_at desc
       limit 20`,
-      /* And the issue it is, where its project keeps issues in sync. */
-      tx<{ number: number; repo_name: string }[]>`
+        /* And the issue it is, where its project keeps issues in sync. */
+        tx<{ number: number; repo_name: string }[]>`
       select i.number, l.repo_name from github_issue i join github_link l on l.id = i.link_id
       where i.task_id = ${id} and l.deleted_at is null`,
-      /* What AI tools spent on it, beside its hours and read with them.
+        /* What AI tools spent on it, beside its hours and read with them.
        Its own, not its parts', as with hours. */
-      tx`
+        tx`
       select s.id, s.actor_id, a.name as actor_name, s.client, s.model,
              s.tokens::float8 as tokens, s.cost_usd::float8 as cost_usd, s.created_at, s.updated_at
       from task_spend s join actor a on a.id = s.actor_id
       where s.task_id = ${id} and s.deleted_at is null
       order by s.created_at`,
-      /* Who asked for it on the project's feedback page. */
-      tx<{ email: string | null }[]>`
+        /* Who asked for it on the project's feedback page. */
+        tx<{ email: string | null }[]>`
       select pe.email::text as email from feedback_item fi
       left join feedback_person pe on pe.id = fi.person_id
       where fi.task_id = ${id}`,
-      /* Your own reminder on it, and only yours: the policy is the person. */
-      tx<{ at: Date }[]>`
+        /* Your own reminder on it, and only yours: the policy is the person. */
+        tx<{ at: Date }[]>`
       select at from task_reminder where task_id = ${id} and actor_id = ${ctx.actorId}`,
-      /* The agents saying they are at it now. */
-      liveStatuses(tx, { task: id }),
-      /* Its issues, in a project switched to the work model (#183). */
-      issuesOf(tx, { task: id }),
-    ])
+        /* The agents saying they are at it now. */
+        liveStatuses(tx, { task: id }),
+        /* Its issues, in a project switched to the work model (#183). */
+        issuesOf(tx, { task: id }),
+        /* The external blockers that hold it, open and closed, and whether it
+         is waiting on the client (#184). */
+        blockersOf(tx, { task: id }, true),
+        tx<{ waits: boolean }[]>`select task_waits_on_client(${id}) as waits`,
+      ])
     const [whole] = found
     if (!whole) return null
     /* What it waits on and what waits on it.
@@ -1184,6 +1193,8 @@ tasks.get('/tasks/:id', async (c) => {
         issue: issue[0] ? { ...issue[0], url: `https://github.com/${issue[0].repo_name}/issues/${issue[0].number}` } : null,
       },
       issues,
+      blockers: held,
+      waits_on_client: waits[0]?.waits === true,
       internal_blockers,
     }
   })
@@ -1651,6 +1662,8 @@ tasks.patch('/tasks/:id', async (c) => {
       const on = put?.assignee_ids ?? row.assignee_ids
       added = on.filter((x) => !row.assignee_ids.includes(x))
       removed = row.assignee_ids.filter((x) => !on.includes(x))
+      /* Canceled: the external blockers that held only it are dropped (#184). */
+      if (ending === 'canceled') await dropWithTask(tx, ctx, row.project_id, id)
 
       /*
        * Moving a task takes its parts with it.

@@ -7,7 +7,7 @@ import { FACTS, HEADS, LOCALE, MAKE, MORE, SAYS, dayMonthLong } from '../data/wo
 import { TASK_DETAIL as W } from '../words/taskDetail.js'
 import type { Changed, TaskData } from './tasks/useTaskData.js'
 import type { Task as Row } from './tasks/model.jsx'
-import type { InternalBlockerOnTask, IssueOnTask, PullOnTask } from '@tracker/shared-schema'
+import type { BlockerOnTask, InternalBlockerOnTask, IssueOnTask, PullOnTask } from '@tracker/shared-schema'
 import { GITHUB } from '../words/github.js'
 import { PullsOnTask } from './Github.jsx'
 import { api, isGone, untilAnswered } from '../data/api.js'
@@ -70,6 +70,7 @@ import {
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
 import { byStages, CancelTask, EndedReason, IssuesOnTask, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
 import { WORK_MODEL } from '../words/workModel.js'
+import { BlockersOnTask } from './blockers.jsx'
 import { InternalBlockersOnTask } from './internalBlockers.jsx'
 import { Round, RoundFace, Fact, Aside } from './taskDetail/aside.jsx'
 import { HistoryPanel } from './taskDetail/history.jsx'
@@ -203,7 +204,11 @@ export function TaskDetail({
   const [pulls, setPulls] = useState<PullOnTask[]>(() => recall<Read>(`task:${taskId}`)?.github?.pulls ?? [])
   const [issue, setIssue] = useState(() => recall<Read>(`task:${taskId}`)?.github?.issue ?? null)
   const [issues, setIssues] = useState<IssueOnTask[]>(() => recall<Read>(`task:${taskId}`)?.issues ?? [])
-  const [blockers, setBlockers] = useState<InternalBlockerOnTask[]>(() => recall<Read>(`task:${taskId}`)?.internal_blockers ?? [])
+  const [blockers, setBlockers] = useState<BlockerOnTask[]>(() => recall<Read>(`task:${taskId}`)?.blockers ?? [])
+  const [waits, setWaits] = useState(() => recall<Read>(`task:${taskId}`)?.waits_on_client === true)
+  const [internalBlockers, setInternalBlockers] = useState<InternalBlockerOnTask[]>(
+    () => recall<Read>(`task:${taskId}`)?.internal_blockers ?? [],
+  )
   const [asked, setAsked] = useState(() => recall<Read>(`task:${taskId}`)?.feedback ?? null)
   /* The tab says which task, as Linear's does: `ACM-41 Homepage hero`.
      `docs/specs/window-title.md`. */
@@ -524,7 +529,9 @@ export function TaskDetail({
     setPulls(r.github?.pulls ?? [])
     setIssue(r.github?.issue ?? null)
     setIssues(r.issues ?? [])
-    setBlockers(r.internal_blockers ?? [])
+    setBlockers(r.blockers ?? [])
+    setWaits(r.waits_on_client === true)
+    setInternalBlockers(r.internal_blockers ?? [])
     setAsked(r.feedback ?? null)
     setComments(r.comments)
     setSpent(r.time ?? [])
@@ -642,7 +649,9 @@ export function TaskDetail({
     setPulls(had?.github?.pulls ?? [])
     setIssue(had?.github?.issue ?? null)
     setIssues(had?.issues ?? [])
-    setBlockers(had?.internal_blockers ?? [])
+    setBlockers(had?.blockers ?? [])
+    setWaits(had?.waits_on_client === true)
+    setInternalBlockers(had?.internal_blockers ?? [])
     setAsked(had?.feedback ?? null)
     setComments(had?.comments ?? [])
     setSpent(had?.time ?? [])
@@ -1741,15 +1750,29 @@ export function TaskDetail({
               />
             )}
 
+            {/* What it waits on from the client, in a project working by
+                stages — `ui/blockers.tsx`. */}
+            {task && byStages(lists) && !(task.ancestors ?? []).length && (
+              <BlockersOnTask
+                key={`blockers-${taskId}`}
+                taskId={taskId}
+                blockers={blockers}
+                issues={issues}
+                waits={waits}
+                canWrite={canWrite}
+                onChanged={() => void load()}
+              />
+            )}
+
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} />
 
             {/* Its internal blockers, pinned to the top of the thread while
             they are on — `ui/internalBlockers.tsx`. */}
-            {blockers.length > 0 && (
+            {internalBlockers.length > 0 && (
               <InternalBlockersOnTask
                 key={taskId}
-                blockers={blockers}
+                blockers={internalBlockers}
                 canWrite={canWrite}
                 onChanged={() => {
                   /* A read that set off before the clear answers with the

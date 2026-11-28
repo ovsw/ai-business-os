@@ -32,6 +32,7 @@ import {
 } from './kit.jsx'
 import { Switch, Said, TriageSwitch } from './projectSettings/rights.jsx'
 import { WorkModelSwitch } from './projectSettings/workModel.jsx'
+import { ProjectBlockers } from './blockers.jsx'
 import { useReorder, Grip, DropLine, LabelRow, ListRow } from './projectSettings/lists.jsx'
 import { ImportTasks } from './projectSettings/importTasks.jsx'
 import { CycleRow, NewCycle } from './projectSettings/cycles.jsx'
@@ -509,6 +510,10 @@ export function ProjectSettings({
             }}
           />
         )}
+
+        {/* Everything a project working by stages waits on from the client,
+            and how many asks may be out before one more warns (#184). */}
+        {tools.includes('tasks') && (lists ?? []).some((l) => l.stage) && <ProjectBlockers projectId={project.id} may={mayTools} />}
 
         {/* What arrives waits to be accepted. A project working by stages
             keeps its Triage, so it has no switch. */}

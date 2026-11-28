@@ -136,6 +136,10 @@ export const VERBS = say({
   addedIssue: ['added an issue to', 'a ajouté un ticket à'],
   changedIssue: ['changed an issue of', 'a modifié un ticket de'],
   removedIssue: ['removed an issue from', 'a retiré un ticket de'],
+  /* The external blockers that hold a task (#184). */
+  addedBlocker: ['added a blocker to', 'a ajouté un blocage à'],
+  solvedBlocker: ['solved a blocker of', 'a résolu un blocage de'],
+  droppedBlocker: ['dropped a blocker of', 'a abandonné un blocage de'],
   /* An internal blocker, raised by an agent and cleared by a person (#185). */
   raisedBlocker: ['raised an internal blocker on', 'a signalé un blocage interne sur'],
   clearedBlocker: ['cleared an internal blocker on', 'a levé un blocage interne sur'],
@@ -176,6 +180,9 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   addedIssue: [both('added an issue'), both('a ajouté un ticket')],
   changedIssue: [both('changed an issue'), both('a modifié un ticket')],
   removedIssue: [both('removed an issue'), both('a retiré un ticket')],
+  addedBlocker: [both('added a blocker'), both('a ajouté un blocage')],
+  solvedBlocker: [both('solved a blocker'), both('a résolu un blocage')],
+  droppedBlocker: [both('dropped a blocker'), both('a abandonné un blocage')],
   raisedBlocker: [both('raised an internal blocker'), both('a signalé un blocage interne')],
   clearedBlocker: [both('cleared an internal blocker'), both('a levé un blocage interne')],
   'post.update': [both('edited it'), ['l’a modifié', 'l’a modifiée']],
@@ -218,6 +225,8 @@ export const DETAIL = say({
   movedTo: [(to: string) => `to ${to}`, (to: string) => `vers ${to}`],
   /* An issue of a task, by its title, and the stage it went to (#183). */
   issueNamed: [(title: string) => `“${title}”`, (title: string) => `« ${title} »`],
+  /* Why a blocker was dropped (#184). */
+  because: [(why: string) => `because ${why}`, (why: string) => `car ${why}`],
   /* A copy names the other task by its handle, or the other project as
      "another project" to whoever is not on it. */
   copiedFrom: [(from: string) => `from ${from}`, (from: string) => `depuis ${from}`],

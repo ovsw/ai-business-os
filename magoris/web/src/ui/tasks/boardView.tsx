@@ -3,7 +3,8 @@ import { TASKS as W } from '../../words/tasks.js'
 import { NewButton } from '../New.jsx'
 import { Dot, Fluid } from '../kit.jsx'
 import { Icon } from '../glyphs.jsx'
-import { SORT_SAID } from './model.jsx'
+import { SORT_SAID, type Task } from './model.jsx'
+import { WaitingGroup } from '../blockers.jsx'
 import { ViewPanel } from './view.jsx'
 import { BoardCard, ColumnFade, BoardBar } from './board.jsx'
 import { ListBar } from './listBar.jsx'
@@ -17,6 +18,18 @@ import { type ListShape } from './useListShape.js'
 import { type CardRenderer } from './cardRenderer.jsx'
 import { type TaskKeys } from './useTaskKeys.js'
 import { type ColumnPanes } from './useColumnPanes.js'
+
+/*
+ * In a project working by stages, a column of Planned or Work Started
+ * draws its tasks waiting on the client apart, folded at its foot
+ * (`ui/blockers.tsx`, #184); every other column draws them all. The card
+ * being carried is always drawn where it is.
+ */
+const GROUPS_WAITING = new Set(['planned', 'work_started'])
+const apart = (l: { stage?: string | null }, t: Task, carried: string | undefined) =>
+  Boolean(l.stage && GROUPS_WAITING.has(l.stage) && t.waits_on_client && t.id !== carried)
+const moving = (l: { stage?: string | null }, ts: Task[], carried: string | undefined) => ts.filter((t) => !apart(l, t, carried))
+const waiting = (l: { stage?: string | null }, ts: Task[], carried: string | undefined) => ts.filter((t) => apart(l, t, carried))
 
 /**
  * The tasks as a board.
@@ -464,7 +477,7 @@ export function boardView({
                   the one question the board is being asked.
                 */}
                           {!drag && <Fluid what="[data-card]" tone="over" />}
-                          {(arranged.get(l.id) ?? []).map((t) =>
+                          {moving(l, arranged.get(l.id) ?? [], drag?.id).map((t) =>
                             /*
                              * A hole only while the card is actually in the air.
                              *
@@ -568,6 +581,14 @@ export function boardView({
                               />
                             ),
                           )}
+                          {/* The tasks waiting on the client, folded at the
+                              foot of the column under their count (#184). */}
+                          <WaitingGroup
+                            tasks={waiting(l, arranged.get(l.id) ?? [], drag?.id)}
+                            render={(t) => (
+                              <BoardCard t={t} col={l.id} taken={taken.has(t.id)} look={look} parts={partsSaid(t.id)} fns={cardFns} />
+                            )}
+                          />
                           {/* The room the rest of the list will take, read
                               as it comes near. */}
                           {unread(l.id) > 0 && (

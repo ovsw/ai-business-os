@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { RichText, Uuid } from './primitives.js'
 import { Action, WorkspaceSettings } from './permissions.js'
 import { Presence, Role } from './enums.js'
-import { IssueStage, Project, Task, TaskSize, TaskStage, Message, Comment, Post } from './entities.js'
+import { BlockerReach, BlockerStage, IssueStage, Project, Task, TaskSize, TaskStage, Message, Comment, Post } from './entities.js'
 import { Repeat } from './repeat.js'
 
 /**
@@ -740,6 +740,8 @@ export const TaskInProject = z.object({
   repeat: Repeat.nullable().optional(),
   /** How big it is — large, medium, small or tiny — or null. */
   size: TaskSize.nullable().optional(),
+  /** Waiting on the client, in a project switched to the work model: worked out, never set. */
+  waits_on_client: z.boolean().optional(),
 })
 /** Where one list stands in a read by list — `?by=list`,
  *  */
@@ -978,6 +980,10 @@ export const TaskRead = z.object({
     .optional(),
   /** Its issues, oldest first, in a project switched to the work model; empty elsewhere. */
   issues: z.array(z.lazy(() => IssueOnTask)).optional(),
+  /** The external blockers that hold it, open and closed, oldest first, in a switched project. */
+  blockers: z.array(z.lazy(() => BlockerOnTask)).optional(),
+  /** Whether it is waiting on the client: an open blocker holds it and nothing left in it can move. */
+  waits_on_client: z.boolean().optional(),
   /** Its internal blockers still on, oldest first, in a project switched to the work model; empty elsewhere. */
   internal_blockers: z.array(z.lazy(() => InternalBlockerOnTask)).optional(),
 })
@@ -1044,6 +1050,47 @@ export const PullOnTask = z.object({
 })
 export type PullOnTask = z.infer<typeof PullOnTask>
 export type IssueOnTask = z.infer<typeof IssueOnTask>
+
+/**
+ * An external blocker, in a project switched to the work model: something
+ * we wait for from a client or another contractor, and the work it holds —
+ * a task wholly, or the issues it names within one.
+ */
+export const BlockerOnTask = z.object({
+  id: Uuid,
+  project_id: Uuid,
+  /** What is needed. */
+  needed: z.string(),
+  /** Who from. */
+  from: z.string(),
+  reach: BlockerReach,
+  stage: BlockerStage,
+  /** Whose ask it is: the project's owner, for now. */
+  assignee_id: Uuid.nullable(),
+  /** The day it was asked, `YYYY-MM-DD`. */
+  asked_on: z.string().nullable(),
+  /** The days it was chased, oldest first. */
+  chased_on: z.array(z.string()),
+  /** The last day it was asked or chased, for how overdue it is. */
+  last_asked_on: z.string().nullable(),
+  /** Why it was dropped. */
+  dropped_reason: z.string().nullable(),
+  closed_at: z.string().nullable(),
+  created_at: z.string(),
+  /** The tasks it holds: each wholly, or the issues it names within it. */
+  holds: z.array(
+    z.object({
+      task_id: Uuid,
+      number: z.number().int(),
+      title: z.string(),
+      whole: z.boolean(),
+      issue_ids: z.array(Uuid),
+    }),
+  ),
+  /** How much work it holds: the issues not yet Built it holds, a task with none counted once. */
+  work: z.number().int(),
+})
+export type BlockerOnTask = z.infer<typeof BlockerOnTask>
 
 /**
  * A note in the inbox — `GET /api/inbox`, `docs/specs/inbox.md`. Said with
