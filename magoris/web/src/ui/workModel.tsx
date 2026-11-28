@@ -19,8 +19,21 @@ export const byStages = (lists: { stage?: string | null }[]) => lists.some((l) =
 /** The list that stands for a stage, in a switched project. */
 export const stageList = (lists: Placed[], stage: string) => lists.find((l) => l.stage === stage) ?? null
 
-/** The stages after Triage a task can still be canceled from. */
-const CANCELABLE = new Set(['planning', 'planned', 'work_started', 'internal_review', 'client_review', 'done'])
+/** The stages after Triage a task can still be canceled from: not one it has ended in. */
+const CANCELABLE = new Set(['planning', 'planned', 'work_started', 'internal_review', 'client_review'])
+
+/** The stages that finish a task. */
+export const ENDED = new Set(['done', 'rejected', 'canceled'])
+
+/**
+ * The lists a person can move a task to by hand. A task with issues is
+ * moved into Work Started and Internal Review by Magoris, from its issues,
+ * so those are not offered — unless it is already there.
+ */
+export function handLists<L extends Placed>(lists: L[], issues: number, here: string | null): L[] {
+  if (!issues) return lists
+  return lists.filter((l) => l.id === here || (l.stage !== 'work_started' && l.stage !== 'internal_review'))
+}
 
 /** What a move sends, and what it changes on the screen. */
 export type StageMove = (sent: Record<string, unknown>) => Promise<void>
@@ -311,12 +324,15 @@ export function EndedReason({ stage, rejected, canceled }: { stage: string | nul
 export function ReviewTask({
   taskId,
   stage,
+  tiny = false,
   mergeDue,
   canWrite,
   onChanged,
 }: {
   taskId: string
   stage: string | null
+  /** A tiny task, which has no pull request: what is reviewed is the result its closing comment links. */
+  tiny?: boolean
   mergeDue: string | null
   canWrite: boolean
   onChanged: () => void
@@ -410,6 +426,7 @@ export function ReviewTask({
               </span>
             </form>
           )}
+          {tiny && <span className="text-sm text-ink-2">{W.reviewTiny}</span>}
           <span className="text-sm text-ink-3">{W.reviewHint}</span>
         </>
       )}
@@ -438,12 +455,15 @@ const STAGE_TONE: Record<string, string> = {
  */
 export function IssuesOnTask({
   taskId,
+  stage = null,
   issues,
   people,
   canWrite,
   onChanged,
 }: {
   taskId: string
+  /** The stage the task is in: an ended one, or a review, takes no new issue. */
+  stage?: string | null
   issues: IssueOnTask[]
   people: PersonInWorkspace[]
   canWrite: boolean
@@ -453,6 +473,9 @@ export function IssuesOnTask({
   const [title, setTitle] = useState('')
   const [trouble, setTrouble] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /* Ended, it takes no new issue; in a review, a fix gets its issue from a
+     send-back or the client's changes — the server refuses either by hand. */
+  const adds = canWrite && !(stage && (ENDED.has(stage) || stage === 'internal_review' || stage === 'client_review'))
 
   async function send(path: string, method: 'POST' | 'PATCH', body: Record<string, unknown>) {
     setTrouble(null)
@@ -469,6 +492,8 @@ export function IssuesOnTask({
     }
   }
 
+  /* Nothing to show and nothing to add: no section. */
+  if (!adds && issues.length === 0) return null
   return (
     <section data-testid="task-issues" className="flex flex-col gap-2">
       <SectionHead>{W.issues}</SectionHead>
@@ -526,7 +551,7 @@ export function IssuesOnTask({
             </div>
           </div>
         ))}
-        {canWrite && (
+        {adds && (
           <>
             {issues.length > 0 && <Hairline inset={16} />}
             <form
@@ -562,7 +587,7 @@ export function IssuesOnTask({
           </>
         )}
       </Panel>
-      {issues.length === 0 && <span className="px-1 text-sm text-ink-3">{W.issuesHint}</span>}
+      {issues.length === 0 && adds && <span className="px-1 text-sm text-ink-3">{W.issuesHint}</span>}
       {trouble && <span className="px-1 text-sm text-danger">{trouble}</span>}
     </section>
   )

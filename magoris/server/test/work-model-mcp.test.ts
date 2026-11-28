@@ -184,6 +184,15 @@ test('an agent reads a task with its stage, its issues and their stages, and its
   await done(pm.token, 'update_task', { task_id: task, list_id: at.planned })
   seen = await readTask(pm.token, task)
   assert.equal(seen.task.stage, 'planned')
+
+  // Starting it, or calling it ready for review, is Magoris's to say from its issue, not the agent's.
+  for (const to of [at.work_started, at.internal_review]) {
+    assert.match(
+      await refused(pm.token, 'update_task', { task_id: task, list_id: to }),
+      /This task has issues, so Magoris moves it from them/,
+    )
+  }
+  assert.equal((await read(me.token, task)).task.list_id, at.planned)
 })
 
 test('an agent adds an external blocker to a task; held work cannot move, and update_task says which blocker holds it', async () => {

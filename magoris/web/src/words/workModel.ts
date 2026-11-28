@@ -117,6 +117,10 @@ export const WORK_MODEL = say({
     'Your review. Client Review needs a client review blocker on the task, added below.',
     'Votre revue. La revue client demande un blocage de revue client sur la tâche, à ajouter plus bas.',
   ],
+  reviewTiny: [
+    'A tiny task has no pull request: review the result linked in the comment that says what was done. For something that goes out to a client, that is the draft, sent once you approve.',
+    'Une tâche minuscule n’a pas de pull request : revoyez le résultat lié dans le commentaire qui dit ce qui a été fait. Pour ce qui part chez un client, c’est le brouillon, envoyé une fois que vous l’approuvez.',
+  ],
   mergeDue: [
     (to: string): string =>
       to === 'production'

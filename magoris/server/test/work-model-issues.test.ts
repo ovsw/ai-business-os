@@ -4,6 +4,7 @@ import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueOfBranch, issueRefsIn, isTaskBranch } from '../src/issues.js'
+import { issueAccessToken } from '../src/auth/tokens.js'
 import { closeDb, makeOwner } from './helpers.js'
 
 /*
@@ -220,4 +221,77 @@ test('the PM agent is woken when an issue in To Build is given to it, and not be
   const stranger = await makeOwner()
   const r = await call('PATCH', `/issues/${ready.id}`, me.token, { assignee_id: stranger.ctx.actorId })
   assert.match(await refusal(r), /somebody on the project/)
+})
+
+test('a task with issues is moved into Work Started and Internal Review by Magoris, from its issues, never by hand; a task with none by whoever does it', async () => {
+  const me = await makeOwner()
+  const { p, at } = await switched(me.token, 'Derived stages')
+  const move = (id: string, list: string | undefined) => call('PATCH', `/tasks/${id}`, me.token, { list_id: list })
+  /* As GitHub moves an issue: the worker's token, as the person who linked the repository. */
+  const github = await issueAccessToken({ sub: me.ctx.actorId, workspace_id: me.workspaceId, via: 'github' })
+  const byGithub = async (issue: string, stage: 'building' | 'built') =>
+    assert.equal((await call('PATCH', `/issues/${issue}`, github, { stage })).status, 200)
+  const where = async (id: string) => (await read(me.token, id)).task.list_id
+
+  const task = await planning(me.token, p, at, 'Pricing page', 'small')
+  const issue = await issueOn(me.token, task, { title: 'Pricing table', stage: 'to_build' })
+  assert.equal((await move(task, at.planned)).status, 200)
+
+  // Not by hand, while its issue is still To Build: said why, and what moves it.
+  for (const to of [at.work_started, at.internal_review]) {
+    assert.match(await refusal(await move(task, to)), /This task has issues, so Magoris moves it from them/)
+  }
+  // Nor skipped to Done by its owner.
+  assert.match(await refusal(await move(task, at.done)), /approved/)
+  assert.equal(await where(task), at.planned)
+
+  // Its issue starting moves it; still not on to Internal Review by hand.
+  await byGithub(issue.id, 'building')
+  assert.equal(await where(task), at.work_started)
+  assert.match(await refusal(await move(task, at.internal_review)), /Magoris moves it from them/)
+
+  // All its issues Built: Internal Review, by Magoris.
+  await byGithub(issue.id, 'built')
+  assert.equal(await where(task), at.internal_review)
+  // A fix in review comes from sending it back, not as an issue added by hand.
+  assert.match(await refusal(await call('POST', `/tasks/${task}/issues`, me.token, { title: 'More' })), /in review/)
+
+  // Sent back: Magoris reopens it in Work Started with the fix, and brings it back once that is Built.
+  assert.equal((await call('POST', `/tasks/${task}/review`, me.token, { verdict: 'sent_back', fix: 'Prices overflow' })).status, 200)
+  assert.equal(await where(task), at.work_started)
+  const fix = (await read(me.token, task)).issues.find((i) => i.title === 'Prices overflow')!
+  assert.equal((await call('PATCH', `/issues/${fix.id}`, me.token, { stage: 'to_build' })).status, 200)
+  await byGithub(fix.id, 'building')
+  assert.equal(await where(task), at.work_started)
+  await byGithub(fix.id, 'built')
+  assert.equal(await where(task), at.internal_review)
+  assert.equal((await call('POST', `/tasks/${task}/review`, me.token, { verdict: 'approved', client_review: false })).status, 200)
+  assert.equal(await where(task), at.done)
+  // Ended: canceled no more, and no new issue.
+  assert.match(
+    await refusal(await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.canceled, reason: 'No longer wanted' })),
+    /already ended/,
+  )
+  assert.match(await refusal(await call('POST', `/tasks/${task}/issues`, me.token, { title: 'Late' })), /ended/)
+
+  // A tiny task with no issues is moved by whoever does it, its owner skipping Internal Review.
+  const chore = await planning(me.token, p, at, 'Renew the domain', 'tiny')
+  // Not straight from Planning: said as what is wrong, that it has not been started.
+  assert.match(await refusal(await move(chore, at.done)), /still in Planning, so it hasn’t been started/)
+  for (const to of [at.planned, at.work_started, at.internal_review]) {
+    assert.equal((await move(chore, to)).status, 200, `to ${to}`)
+  }
+  const other = await planning(me.token, p, at, 'Update the footer year', 'tiny')
+  for (const to of [at.planned, at.work_started, at.done]) {
+    assert.equal((await move(other, to)).status, 200, `to ${to}`)
+  }
+  assert.equal(await where(other), at.done)
+
+  // A tiny task with an issue not Built: not by hand into Work Started, nor skipped to Done.
+  const small = await planning(me.token, p, at, 'Fix the favicon', 'tiny')
+  await issueOn(me.token, small, { title: 'Favicon', stage: 'to_build' })
+  assert.equal((await move(small, at.planned)).status, 200)
+  assert.match(await refusal(await move(small, at.work_started)), /Magoris moves it from them/)
+  assert.match(await refusal(await move(small, at.done)), /isn’t Built yet/)
+  assert.equal(await where(small), at.planned)
 })

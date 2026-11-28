@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
+import { issueAccessToken } from '../src/auth/tokens.js'
 import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
 
 /*
@@ -70,6 +71,13 @@ const refusal = async (r: Response) => {
 const thread = async (token: string, task: string) =>
   (await json<{ events: { meta: Record<string, unknown> }[] }>(call('GET', `/activity?object=${task}`, token))).events.map((e) => e.meta)
 const review = (token: string, task: string, body: Record<string, unknown>) => call('POST', `/tasks/${task}/review`, token, body)
+/** An issue moved as GitHub moves it — the token the worker uses, as the person who linked the repository. */
+const byGithub = async (me: { ctx: { actorId: string }; workspaceId: string }, issue: string, stage: 'building' | 'built') =>
+  ok(
+    call('PATCH', `/issues/${issue}`, await issueAccessToken({ sub: me.ctx.actorId, workspace_id: me.workspaceId, via: 'github' }), {
+      stage,
+    }),
+  )
 const clientReview = async (token: string, task: string, more: Record<string, unknown> = {}) => {
   const r = await call('POST', `/tasks/${task}/blockers`, token, { client_review: true, from: 'Acme', reach: 'async', ...more })
   assert.equal(r.status, 201, await r.clone().text())
@@ -87,19 +95,26 @@ async function switched(token: string, name: string): Promise<{ p: string; at: R
 
 /**
  * A task in Internal Review, its owner's: tiny, moved there by hand as
- * whoever does a chore moves it; or medium with one issue, Built — as
- * GitHub would say it — and moved on from Work Started.
+ * whoever does a chore moves it; or medium with one issue, Built as GitHub
+ * says it, which Magoris moves on to Internal Review itself.
  */
-async function inReview(token: string, p: string, at: Record<string, string>, title: string, size: 'tiny' | 'medium' = 'tiny') {
+async function inReview(
+  me: { token: string; ctx: { actorId: string }; workspaceId: string },
+  p: string,
+  at: Record<string, string>,
+  title: string,
+  size: 'tiny' | 'medium' = 'tiny',
+) {
+  const token = me.token
   const id = await make(token, p, { title })
   await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.planning, size }))
   if (size !== 'tiny') {
     const r = await call('POST', `/tasks/${id}/issues`, token, { title: `${title}: build`, stage: 'to_build' })
     assert.equal(r.status, 201, await r.clone().text())
-    await owner`update task_issue set stage = 'built' where task_id = ${id}`
-  }
-  await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.planned }))
-  if ((await read(token, id)).task.list_id !== at.internal_review) {
+    await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.planned }))
+    await byGithub(me, ((await r.json()) as { issue: Issue }).issue.id, 'built')
+  } else {
+    await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.planned }))
     await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.work_started }))
     await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.internal_review }))
   }
@@ -112,7 +127,7 @@ test('in Internal Review the owner approves or sends back; sending back reopens 
   const { p, at } = await switched(me.token, 'Reviews')
   const member = await addPerson(me.ctx, me.workspaceId, 'member', [p])
   const memberToken = await bearerFor(member.actorId, me.workspaceId)
-  const task = await inReview(me.token, p, at, 'Pricing page', 'medium')
+  const task = await inReview(me, p, at, 'Pricing page', 'medium')
   assert.deepEqual((await read(me.token, task)).task.assignee_ids, [me.ctx.actorId])
 
   // Out of Internal Review only by the owner's verdict: not by a move.
@@ -140,7 +155,7 @@ test('in Internal Review the owner approves or sends back; sending back reopens 
   assert.match(await refusal(await review(me.token, task, { verdict: 'approved', client_review: false })), /Only a task in Internal Review/)
 
   // A tiny task sent back reopens alone: it has no issues.
-  const chore = await inReview(me.token, p, at, 'Send the invoice')
+  const chore = await inReview(me, p, at, 'Send the invoice')
   await ok(review(me.token, chore, { verdict: 'sent_back', fix: 'Wrong amount' }))
   const reopened = await read(me.token, chore)
   assert.equal(reopened.task.list_id, at.work_started)
@@ -152,7 +167,7 @@ test('approving, the owner sends the task to Client Review, which needs its clie
   const { p, at } = await switched(me.token, 'Approvals')
 
   // Skipped: a task with no pull request to wait for is Done at once.
-  const skip = await inReview(me.token, p, at, 'Update the records')
+  const skip = await inReview(me, p, at, 'Update the records')
   await ok(review(me.token, skip, { verdict: 'approved', client_review: false }))
   const done = await read(me.token, skip)
   assert.equal(done.task.list_id, at.done)
@@ -161,7 +176,7 @@ test('approving, the owner sends the task to Client Review, which needs its clie
   assert.ok((await thread(me.token, skip)).some((m) => m.approved === true && m.client_review === false && m.moved_to === 'Done'))
 
   // To Client Review: refused without its blocker.
-  const draft = await inReview(me.token, p, at, 'Draft the client update', 'medium')
+  const draft = await inReview(me, p, at, 'Draft the client update', 'medium')
   assert.match(await refusal(await review(me.token, draft, { verdict: 'approved', client_review: true })), /client review blocker/)
   const asked = await clientReview(me.token, draft)
   assert.equal(asked.needed, 'Client review for Draft the client update')
@@ -207,10 +222,11 @@ test('a client review blocker holds one task and no work: it names no issues, ne
   assert.match(await refusal(await call('POST', `/blockers/${asked.id}/holds`, me.token, { task_id: other })), /one task/)
 
   // Raised early, it does not make the task wait on the client, nor keep it from Internal Review.
-  await ok(call('PATCH', `/tasks/${id}`, me.token, { list_id: at.work_started }))
+  await byGithub(me, issue.id, 'building')
+  assert.equal((await read(me.token, id)).task.list_id, at.work_started)
   assert.equal((await read(me.token, id)).waits_on_client, false)
-  await owner`update task_issue set stage = 'built' where id = ${issue.id}`
-  await ok(call('PATCH', `/tasks/${id}`, me.token, { list_id: at.internal_review }))
+  await byGithub(me, issue.id, 'built')
+  assert.equal((await read(me.token, id)).task.list_id, at.internal_review)
 
   // Solved only with the client's answer; not dropped while the task is in Client Review.
   assert.match(await refusal(await call('PATCH', `/blockers/${asked.id}`, me.token, { stage: 'solved' })), /client’s answer/)
@@ -262,7 +278,7 @@ test('the client’s answer on its client review: approved makes the task Done, 
   const me = await makeOwner()
   const { p, at } = await switched(me.token, 'Answers')
 
-  const yes = await inReview(me.token, p, at, 'Team page', 'medium')
+  const yes = await inReview(me, p, at, 'Team page', 'medium')
   const asked = await clientReview(me.token, yes)
   await ok(review(me.token, yes, { verdict: 'approved', client_review: true }))
   // Only a client review takes an answer, and a fix goes only with changes.
@@ -282,7 +298,7 @@ test('the client’s answer on its client review: approved makes the task Done, 
   assert.ok(said.some((m) => m.blocker_solved === asked.needed && m.outcome === 'approved'))
 
   // Changes wanted: the same task back in Work Started, with an issue for them.
-  const no = await inReview(me.token, p, at, 'Contact page', 'medium')
+  const no = await inReview(me, p, at, 'Contact page', 'medium')
   const second = await clientReview(me.token, no)
   await ok(review(me.token, no, { verdict: 'approved', client_review: true }))
   assert.match(await refusal(await call('PATCH', `/blockers/${second.id}`, me.token, { outcome: 'changes' })), /client wants changed/)
@@ -296,7 +312,7 @@ test('the client’s answer on its client review: approved makes the task Done, 
   await clientReview(me.token, no)
 
   // Canceled in Client Review: its client review is dropped with it.
-  const gone = await inReview(me.token, p, at, 'Blog')
+  const gone = await inReview(me, p, at, 'Blog')
   const third = await clientReview(me.token, gone)
   await ok(review(me.token, gone, { verdict: 'approved', client_review: true }))
   await ok(call('PATCH', `/tasks/${gone}`, me.token, { list_id: at.canceled, reason: 'The client dropped the blog' }))

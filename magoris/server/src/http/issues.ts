@@ -31,6 +31,7 @@ const ISSUE_WORDS = {
   notSwitched: 'Only a task in a project that works by stages has issues.',
   subtask: 'A subtask has no issues of its own. Add the issue to its task.',
   ended: 'This task has ended, so it takes no new issues.',
+  inReview: 'This task is in review. A fix gets its issue when the task is sent back or the client wants changes.',
   byGithub: 'An issue moves to Building when a branch or pull request names it, and to Built when that pull request is merged.',
   started: 'This issue is already being built, so its stage is GitHub’s to set.',
   assignee: 'An issue is given to somebody on the project.',
@@ -103,6 +104,10 @@ issues.post('/tasks/:id/issues', async (c) => {
     if (!t.work_model) return ISSUE_WORDS.notSwitched
     if (t.parent_id) return ISSUE_WORDS.subtask
     if (t.stage === 'done' || t.stage === 'rejected' || t.stage === 'canceled') return ISSUE_WORDS.ended
+    /* In review, a fix comes as the issue a send-back or the client's
+       changes make (#186): one added by hand would sit unbuilt in a review
+       nothing brings it back from. What GitHub made still arrives. */
+    if ((t.stage === 'internal_review' || t.stage === 'client_review') && !ctx.viaGithub) return ISSUE_WORDS.inReview
     if (!(await assigneesBelong(tx, ctx, t.project_id, one(d.assignee_id)))) return ISSUE_WORDS.assignee
     /* GitHub's number is kept under the link it came by. */
     const [link] =
