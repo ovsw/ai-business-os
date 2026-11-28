@@ -215,6 +215,8 @@ export function MyTasks({
    * not looking at arrived on the next reload. The shell holds the socket for
    * what is addressed to a person and says so.
    */
+  /* The worklist reads its own, and reads again when this changes. */
+  const [heard, setHeard] = useState(0)
   useEffect(() => {
     let again: ReturnType<typeof setTimeout> | null = null
     /* A word about the inbox — a task put on you, a thread you follow —
@@ -225,6 +227,7 @@ export function MyTasks({
       if (again) return
       again = setTimeout(() => {
         again = null
+        if (tab === 'worklist') setHeard((n) => n + 1)
         void load({ stale: false }).catch(() => {})
         /* The tabs you are not on too: kept answers that the news has
            made wrong would be drawn the moment one is pressed. */
@@ -315,7 +318,7 @@ export function MyTasks({
             reader. Remembered from the last time, it is at once. */}
         {tab === 'worklist' && (
           <div className="mx-auto max-w-[800px] pt-5">
-            <Worklist projects={worklist} onOpen={onOpen} />
+            <Worklist projects={worklist} refresh={heard} onOpen={onOpen} />
           </div>
         )}
         <div className="mx-auto max-w-[800px] pt-5" hidden={(tab === 'assigned' && !settled) || tab === 'worklist'}>

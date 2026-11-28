@@ -131,6 +131,12 @@ test('the worklist groups what is on the owner: internal blockers, Internal Revi
   const theirs = await make(me.token, alpha, { title: 'Agent’s chore' })
   await move(me.token, theirs, { list_id: at.planning, size: 'tiny' })
   await move(me.token, theirs, { list_id: at.planned, assignee_ids: [pm.id] })
+  // A task in Client Review waits on the client, and so do its issues.
+  const gallery = await make(me.token, alpha, { title: 'Gallery' })
+  await move(me.token, gallery, { list_id: at.planning, size: 'medium' })
+  await issueOn(me.token, gallery, { title: 'Lightbox', stage: 'to_build', assignee_id: me.ctx.actorId })
+  await move(me.token, gallery, { list_id: at.planned })
+  await move(me.token, gallery, { list_id: at.client_review })
   const plainProject = ((await json<{ id: string }>(call('POST', '/projects', me.token, { name: 'As before' }))) as { id: string }).id
   await make(me.token, plainProject, { title: 'Ordinary task', assignee_id: me.ctx.actorId })
 

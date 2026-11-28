@@ -67,17 +67,22 @@ function runs(items: WorklistItem[], sort: Sort): { key: string; head: string; i
 
 export function Worklist({
   projects,
+  refresh = 0,
   onOpen,
 }: {
   /** The projects that work by stages, to filter by. */
   projects: { id: string; name: string }[]
+  /** Changes when news addressed to you arrives: read the list again. */
+  refresh?: number
   onOpen: (projectId: string, taskId: string) => void
 }) {
   const [sort, setSort] = useState<Sort>('reason')
   const [project, setProject] = useState('')
   const [reason, setReason] = useState('')
   const [notSetUp, setNotSetUp] = useState(false)
-  const [items, setItems] = useState<WorklistItem[] | null>(null)
+  /* The items with the sort they were read in: grouped by that, not by a
+     sort just picked whose answer has not come yet. */
+  const [read, setRead] = useState<{ items: WorklistItem[]; sort: Sort } | null>(null)
   const [failed, setFailed] = useState(false)
   const [trouble, setTrouble] = useState(false)
   /* The latest read only: an older answer landing late would draw another filter. */
@@ -87,15 +92,19 @@ export function Worklist({
     try {
       const r = await api<{ items: WorklistItem[] }>(asking(sort, project, reason, notSetUp))
       if (mine !== asked.current) return
-      setItems(r.items)
+      setRead({ items: r.items, sort })
       setFailed(false)
     } catch {
       if (mine === asked.current) setFailed(true)
     }
   }, [sort, project, reason, notSetUp])
+  /* A mark read back after its write reads what is picked by then. */
+  const latest = useRef(load)
+  latest.current = load
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh is a signal to read again
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refresh])
 
   const mark = async (it: WorklistItem, why: WhyMe | null) => {
     const path = it.kind === 'issue' ? `/issues/${it.issue_id}/why-me` : `/tasks/${it.task_id}/why-me`
@@ -105,10 +114,11 @@ export function Worklist({
     } catch {
       setTrouble(true)
     }
-    void load()
+    void latest.current()
   }
 
-  const grouped = runs(items ?? [], sort)
+  const items = read?.items ?? null
+  const grouped = runs(items ?? [], read?.sort ?? sort)
   return (
     <section data-testid="worklist" className="flex flex-col gap-4">
       <span className="px-1 text-sm text-ink-3">{W.hint}</span>

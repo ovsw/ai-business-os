@@ -50,9 +50,10 @@ worklist.get('/my/worklist', async (c) => {
   if (!asked.success) return c.json({ error: { code: 'invalid' } }, 400)
   const { project, reason, sort, why_me } = asked.data
   const items = await withActor(ctx.actorId, ctx.workspaceId, (tx) => {
-    /* Work that has ended is nobody's to do; work that says why it was
-       built by hand is listed finished or not, as what to automate next. */
-    const live = why_me ? tx`true` : tx`coalesce(l.stage, '') not in ('done', 'rejected', 'canceled')`
+    /* Work that has ended is nobody's to do, and work in Client Review waits
+       on the client — the task and its issues alike; work that says why it
+       was built by hand is listed finished or not, as what to automate next. */
+    const live = why_me ? tx`true` : tx`coalesce(l.stage, '') not in ('client_review', 'done', 'rejected', 'canceled')`
     /* A task is theirs for its internal blocker first, then for its stage.
        In Planned or Work Started it is work they build only when it has no
        issues (a tiny task): otherwise it is built through its issues, and
