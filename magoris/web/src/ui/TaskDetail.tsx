@@ -68,6 +68,8 @@ import {
   waitedFor,
 } from './taskDetail/model.js'
 import { readAside, keepAside, QUICK, branchName, Triage } from './taskDetail/triage.jsx'
+import { byStages, CancelTask, EndedReason, SizePick, WorkTriage, type StageMove } from './workModel.jsx'
+import { WORK_MODEL } from '../words/workModel.js'
 import { Round, RoundFace, Fact, Aside } from './taskDetail/aside.jsx'
 import { HistoryPanel } from './taskDetail/history.jsx'
 import { Time } from './taskDetail/time.jsx'
@@ -729,6 +731,21 @@ export function TaskDetail({
           },
         }
 
+  /* The stage it is in, in a project working by stages, and a move between
+     stages with what it carries — a size, a reason — through the same door. */
+  const stageNow = (task && lists.find((l) => l.id === task.list_id)?.stage) || null
+  const stageMoveTo: StageMove = (sent) => {
+    const into = sent.list_id as string
+    const l = lists.find((x) => x.id === into)
+    const change: Partial<Full> = { list_id: into, completed_at: l?.finishes ? new Date().toISOString() : null }
+    if (typeof sent.size === 'string') change.size = sent.size
+    if (typeof sent.reason === 'string') {
+      if (l?.stage === 'rejected') change.rejected_reason = sent.reason
+      if (l?.stage === 'canceled') change.canceled_reason = sent.reason
+    }
+    return patch(change, sent)
+  }
+
   async function patch(change: Partial<Full>, sent: Record<string, unknown>) {
     editedAt.set(taskId, Date.now())
     /* What it was, for putting back. */
@@ -1253,7 +1270,25 @@ export function TaskDetail({
               a drag uses. */}
               {/* Not on a part: it lives in its parent's list, and is accepted
               with it. */}
-              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && (
+              {/* In a project working by stages, a request is accepted with a
+              size, split or rejected — `ui/workModel.tsx`. */}
+              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && byStages(lists) && (
+                <WorkTriage
+                  key={task.id}
+                  lists={lists}
+                  taskId={taskId}
+                  size={task.size ?? null}
+                  onMove={stageMoveTo}
+                  onSplit={() => void load()}
+                />
+              )}
+              {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
+                <CancelTask key={`cancel-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
+              )}
+              {byStages(lists) && (
+                <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />
+              )}
+              {canWrite && !(task.ancestors ?? []).length && lists.find((l) => l.id === task.list_id)?.intake && !byStages(lists) && (
                 <Triage
                   lists={lists}
                   projectId={projectId}
@@ -1379,6 +1414,12 @@ export function TaskDetail({
                     onPick={(next) => void patch({ labels: next }, { labels: next.map((l) => l.id) })}
                   />
                 </Fact>
+                {/* How big it is, in a project working by stages. */}
+                {byStages(lists) && !(task.ancestors ?? []).length && (
+                  <Fact chip={chips} icon="target" label={WORK_MODEL.size} testId="task-size">
+                    <SizePick value={task.size ?? null} disabled={!canWrite} onPick={(to) => void patch({ size: to }, { size: to })} />
+                  </Fact>
+                )}
                 <Fact chip={chips} icon="flag" label={FACTS.priority}>
                   <PriorityPick
                     value={task.priority}

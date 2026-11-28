@@ -1,0 +1,272 @@
+import { useState } from 'react'
+import { WORK_MODEL as W, SIZES, SIZE_SAID } from '../words/workModel.js'
+import { api } from '../data/api.js'
+import { type Placed, Button, notALogin } from './kit.jsx'
+import { Icon } from './glyphs.jsx'
+
+/*
+ * The work model on a task's screen (ovsw/ai-business-os#181), Magoris's
+ * own: its size, a request in Triage accepted with a size, split or
+ * rejected, and a task after Triage canceled. Each act is a move through
+ * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting.
+ */
+
+/** Whether a project works by stages: its lists carry them. */
+export const byStages = (lists: { stage?: string | null }[]) => lists.some((l) => l.stage)
+
+/** The list that stands for a stage, in a switched project. */
+export const stageList = (lists: Placed[], stage: string) => lists.find((l) => l.stage === stage) ?? null
+
+/** The stages after Triage a task can still be canceled from. */
+const CANCELABLE = new Set(['planning', 'planned', 'work_started', 'internal_review', 'client_review', 'done'])
+
+/** What a move sends, and what it changes on the screen. */
+export type StageMove = (sent: Record<string, unknown>) => Promise<void>
+
+/** Four sizes on a rail, largest first; the one picked is raised. */
+export function SizePick({
+  value,
+  disabled = false,
+  onPick,
+}: {
+  value: string | null
+  disabled?: boolean
+  onPick: (size: string) => void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={W.size}
+      data-testid="size-pick"
+      className="flex shrink-0 items-center gap-1 rounded-full p-1 bg-track"
+    >
+      {SIZES.map((s) => (
+        <button
+          key={s}
+          type="button"
+          role="radio"
+          data-size={s}
+          aria-checked={value === s}
+          disabled={disabled}
+          onClick={() => onPick(s)}
+          className="h-7 rounded-full px-3 text-sm font-medium transition-colors"
+          style={{
+            background: value === s ? 'var(--track-on)' : 'transparent',
+            boxShadow: value === s ? 'var(--control-shadow)' : undefined,
+            color: value === s ? 'var(--ink)' : 'var(--ink-2)',
+          }}
+        >
+          {SIZE_SAID[s]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A reason asked for in one field, confirmed by a press. */
+function Reason({ label, go, testId, onSay }: { label: string; go: string; testId: string; onSay: (why: string) => void }) {
+  const [text, setText] = useState('')
+  return (
+    <form
+      className="flex items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (text.trim()) onSay(text.trim())
+      }}
+    >
+      <label
+        className="flex h-9 min-w-px flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
+        style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+      >
+        <input
+          {...notALogin}
+          autoFocus
+          data-testid={`${testId}-text`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label={label}
+          placeholder={label}
+          maxLength={2000}
+          className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+        />
+      </label>
+      <Button type="submit" data-testid={`${testId}-confirm`} disabled={!text.trim()}>
+        {go}
+      </Button>
+    </form>
+  )
+}
+
+/**
+ * A request in Triage: accepted into Planning with a size, split into
+ * several tasks there, or rejected with a reason.
+ */
+export function WorkTriage({
+  lists,
+  taskId,
+  size,
+  onMove,
+  onSplit,
+}: {
+  lists: Placed[]
+  taskId: string
+  size: string | null
+  onMove: StageMove
+  /** After a split, for the screen to read the task again. */
+  onSplit: () => void
+}) {
+  const [picked, setPicked] = useState<string | null>(size)
+  const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
+  const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
+  const [trouble, setTrouble] = useState<string | null>(null)
+  const planning = stageList(lists, 'planning')
+  const rejected = stageList(lists, 'rejected')
+
+  async function split() {
+    setTrouble(null)
+    const tasks = parts.filter((p) => p.title.trim())
+    if (!picked || tasks.some((p) => !p.size)) return setTrouble(W.pickSize)
+    if (!tasks.length) return
+    try {
+      await api(`/tasks/${taskId}/split`, {
+        method: 'POST',
+        body: JSON.stringify({ size: picked, tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
+      })
+      onSplit()
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
+    }
+  }
+
+  const open = (which: 'reject' | 'split') => {
+    setAsking(asking === which ? null : which)
+    setTrouble(null)
+  }
+
+  return (
+    <div data-testid="work-triage" className="mt-4 flex flex-col gap-3 overflow-hidden rounded-[16px] px-4 py-3 bg-sunken">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="flex min-w-px flex-1 flex-col">
+          <span className="text-base font-medium text-ink">{W.triageHead}</span>
+          <span className="text-sm text-ink-2">{W.triageWaits}</span>
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <SizePick value={picked} onPick={setPicked} />
+        <span className="flex-1" />
+        {rejected && (
+          <Button data-testid="work-reject" aria-expanded={asking === 'reject'} onClick={() => open('reject')}>
+            <Icon name="close" size={14} />
+            {W.reject}
+          </Button>
+        )}
+        {planning && (
+          <Button data-testid="work-split" aria-expanded={asking === 'split'} onClick={() => open('split')}>
+            <Icon name="list" size={14} />
+            {W.split}
+          </Button>
+        )}
+        {planning && (
+          <Button
+            tone="primary"
+            data-testid="work-accept"
+            disabled={!picked}
+            title={picked ? undefined : W.pickSize}
+            onClick={() => void onMove({ list_id: planning.id, size: picked })}
+          >
+            <Icon name="check" size={14} />
+            {picked ? W.acceptAs(SIZE_SAID[picked]!.toLowerCase()) : W.accept}
+          </Button>
+        )}
+      </div>
+      {asking === 'reject' && rejected && (
+        <Reason
+          label={W.rejectWhy}
+          go={W.reject}
+          testId="work-reject"
+          onSay={(why) => void onMove({ list_id: rejected.id, reason: why })}
+        />
+      )}
+      {asking === 'split' && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void split()
+          }}
+        >
+          <span className="text-sm text-ink-2">{W.splitHint}</span>
+          {parts.map((p, i) => (
+            <div key={i} data-split-row className="flex flex-wrap items-center gap-2">
+              <label
+                className="flex h-9 min-w-[12rem] flex-1 items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+              >
+                <input
+                  {...notALogin}
+                  autoFocus={i === parts.length - 1}
+                  value={p.title}
+                  maxLength={300}
+                  aria-label={W.splitTitle}
+                  placeholder={W.splitTitle}
+                  onChange={(e) => setParts(parts.map((q, j) => (j === i ? { ...q, title: e.target.value } : q)))}
+                  className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                />
+              </label>
+              <SizePick value={p.size} onPick={(s) => setParts(parts.map((q, j) => (j === i ? { ...q, size: s } : q)))} />
+            </div>
+          ))}
+          <div className="flex items-center gap-2">
+            <Button type="button" onClick={() => setParts([...parts, { title: '', size: null }])} disabled={parts.length >= 20}>
+              <Icon name="plus" size={14} />
+              {W.splitAdd}
+            </Button>
+            <span className="flex-1" />
+            <Button type="submit" tone="primary" data-testid="work-split-confirm" disabled={!parts.some((p) => p.title.trim())}>
+              {W.splitGo}
+            </Button>
+          </div>
+        </form>
+      )}
+      {trouble && <span className="text-sm text-danger">{trouble}</span>}
+    </div>
+  )
+}
+
+/** A task after Triage, canceled with a reason. */
+export function CancelTask({ lists, stage, onMove }: { lists: Placed[]; stage: string | null; onMove: StageMove }) {
+  const [asking, setAsking] = useState(false)
+  const canceled = stageList(lists, 'canceled')
+  if (!canceled || !stage || !CANCELABLE.has(stage)) return null
+  return (
+    <div data-testid="work-cancel" className="mt-3 flex flex-col gap-2">
+      {!asking ? (
+        <span>
+          <Button tone="danger" data-testid="work-cancel-open" onClick={() => setAsking(true)}>
+            <Icon name="close" size={14} />
+            {W.cancel}
+          </Button>
+        </span>
+      ) : (
+        <Reason
+          label={W.cancelWhy}
+          go={W.cancelGo}
+          testId="work-cancel"
+          onSay={(why) => void onMove({ list_id: canceled.id, reason: why })}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Why a task ended in Rejected or Canceled, said under its title. */
+export function EndedReason({ stage, rejected, canceled }: { stage: string | null; rejected?: string | null; canceled?: string | null }) {
+  const said =
+    stage === 'rejected' && rejected ? W.rejectedBecause(rejected) : stage === 'canceled' && canceled ? W.canceledBecause(canceled) : null
+  if (!said) return null
+  return (
+    <p data-testid="work-ended" className="mt-3 rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+      {said}
+    </p>
+  )
+}

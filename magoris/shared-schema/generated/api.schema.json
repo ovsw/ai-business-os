@@ -358,6 +358,9 @@
         },
         "sample": {
           "type": "boolean"
+        },
+        "work_model": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -762,6 +765,34 @@
               "type": "null"
             }
           ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -956,6 +987,27 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
             },
             {
               "type": "null"
@@ -2407,6 +2459,9 @@
         "sample": {
           "type": "boolean"
         },
+        "work_model": {
+          "type": "boolean"
+        },
         "icon_url": {
           "type": [
             "string",
@@ -2752,6 +2807,34 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "author_name": {
@@ -4578,6 +4661,27 @@
         "intake": {
           "type": "boolean"
         },
+        "stage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "triage",
+                "planning",
+                "planned",
+                "work_started",
+                "internal_review",
+                "client_review",
+                "done",
+                "rejected",
+                "canceled"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "agent_id": {
           "anyOf": [
             {
@@ -4817,6 +4921,22 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Repeat"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
             },
             {
               "type": "null"
@@ -5573,6 +5693,34 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "large",
+                "medium",
+                "small",
+                "tiny"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rejected_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "canceled_reason": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "author_name": {

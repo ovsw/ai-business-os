@@ -1,5 +1,6 @@
 import { workingAgent, underWay } from '../../data/agentWorking.js'
 import { Status, LabelChip, PriorityPick, DuePick, WhoPick, whoOf, AgentDoing } from '../kit.jsx'
+import { SIZE_SAID } from '../../words/workModel.js'
 import { near } from '../TaskDetail.jsx'
 import { type Task, short, given } from './model.jsx'
 import { soon } from './view.jsx'
@@ -293,6 +294,12 @@ export function rowRenderer({
                    it follows rather than a word to take. */
                 <span className="shrink-0 cursor-default text-sm select-none text-ink-3">+{(t.labels?.length ?? 0) - 2}</span>
               )}
+            </span>
+          )}
+          {/* Its size, in a project working by stages — `ui/workModel.tsx`. */}
+          {t.size && (
+            <span data-size={t.size} className="shrink-0 whitespace-nowrap text-sm text-ink-3">
+              {SIZE_SAID[t.size]}
             </span>
           )}
           {drawn.priority && (
