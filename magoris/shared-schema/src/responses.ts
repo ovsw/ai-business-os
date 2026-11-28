@@ -783,6 +783,43 @@ export const MyTask = z.object({
 })
 export const MyTaskList = z.object({ tasks: z.array(MyTask) })
 
+/** Why something is on the worklist, in the order the worklist puts them (#187). */
+export const WorklistReason = z.enum(['internal_blocker', 'internal_review', 'triage_planning', 'build'])
+export type WorklistReason = z.infer<typeof WorklistReason>
+/** Why somebody built something themselves: it had to be them, or it was only not set up yet. */
+export const WhyMe = z.enum(['had_to_be_me', 'not_set_up_yet'])
+export type WhyMe = z.infer<typeof WhyMe>
+
+/**
+ * A row of the owner's worklist — `GET /api/my/worklist`: a task, or one
+ * issue of a task, assigned to the reader in a project switched to the
+ * work model, with why it is theirs.
+ */
+export const WorklistItem = z.object({
+  kind: z.enum(['task', 'issue']),
+  reason: WorklistReason,
+  task_id: Uuid,
+  task_number: z.number().int(),
+  task_title: z.string(),
+  task_stage: TaskStage.nullable(),
+  task_size: TaskSize.nullable(),
+  issue_id: Uuid.nullable(),
+  issue_title: z.string().nullable(),
+  issue_stage: IssueStage.nullable(),
+  /** The issue's number on GitHub, once GitHub has made it. */
+  issue_number: z.number().int().nullable(),
+  project_id: Uuid,
+  project_name: z.string(),
+  project_key: z.string(),
+  /** The internal blocker it is on the worklist for, when it is. */
+  internal_blocker_id: Uuid.nullable(),
+  why_me: WhyMe.nullable(),
+  /** Whether its task is "Waiting on client": nothing left in it can move. */
+  waits_on_client: z.boolean(),
+})
+export type WorklistItem = z.infer<typeof WorklistItem>
+export const Worklist = z.object({ items: z.array(WorklistItem) })
+
 /** A room as the sidebar reads it — `GET /api/conversations`. */
 export const ConversationInList = z.object({
   id: Uuid,

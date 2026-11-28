@@ -681,6 +681,12 @@ data class Contract (
     @SerialName("Webhooks")
     val webhooks: Webhooks? = null,
 
+    @SerialName("Worklist")
+    val worklist: Worklist? = null,
+
+    @SerialName("WorklistItem")
+    val worklistItem: WorklistItem? = null,
+
     @SerialName("Workspace")
     val workspace: WorkspaceClass? = null,
 
@@ -2566,7 +2572,7 @@ data class IssueOnTask (
 
     val id: String,
     val number: Long? = null,
-    val stage: IssueOnTaskStage,
+    val stage: IssueStageEnum,
 
     @SerialName("task_id")
     val taskID: String,
@@ -2576,7 +2582,7 @@ data class IssueOnTask (
 )
 
 @Serializable
-enum class IssueOnTaskStage(val value: String) {
+enum class IssueStageEnum(val value: String) {
     @SerialName("building") Building("building"),
     @SerialName("built") Built("built"),
     @SerialName("to_build") ToBuild("to_build"),
@@ -2685,12 +2691,12 @@ data class ListInProject (
     @SerialName("sort_key")
     val sortKey: String? = null,
 
-    val stage: ListInProjectStage? = null,
+    val stage: TaskStageEnum? = null,
     val tasks: Count? = null
 )
 
 @Serializable
-enum class ListInProjectStage(val value: String) {
+enum class TaskStageEnum(val value: String) {
     @SerialName("canceled") Canceled("canceled"),
     @SerialName("client_review") ClientReview("client_review"),
     @SerialName("done") Done("done"),
@@ -3072,7 +3078,7 @@ data class Notification (
     @SerialName("read_at")
     val readAt: String? = null,
 
-    val reason: Reason,
+    val reason: NotificationReason,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -3082,7 +3088,7 @@ data class Notification (
 )
 
 @Serializable
-enum class Reason(val value: String) {
+enum class NotificationReason(val value: String) {
     @SerialName("assigned") Assigned("assigned"),
     @SerialName("joined") Joined("joined"),
     @SerialName("mentioned") Mentioned("mentioned"),
@@ -4797,7 +4803,7 @@ data class TaskList (
     @SerialName("sort_key")
     val sortKey: String,
 
-    val stage: ListInProjectStage? = null,
+    val stage: TaskStageEnum? = null,
 
     @SerialName("updated_at")
     val updatedAt: String,
@@ -5167,6 +5173,83 @@ data class WebhookRow (
 data class Webhooks (
     val webhooks: List<WebhookRow>
 )
+
+@Serializable
+data class Worklist (
+    val items: List<WorklistItem>
+)
+
+@Serializable
+data class WorklistItem (
+    @SerialName("internal_blocker_id")
+    val internalBlockerID: String? = null,
+
+    @SerialName("issue_id")
+    val issueID: String? = null,
+
+    @SerialName("issue_number")
+    val issueNumber: Long? = null,
+
+    @SerialName("issue_stage")
+    val issueStage: IssueStageEnum? = null,
+
+    @SerialName("issue_title")
+    val issueTitle: String? = null,
+
+    val kind: Kind,
+
+    @SerialName("project_id")
+    val projectID: String,
+
+    @SerialName("project_key")
+    val projectKey: String,
+
+    @SerialName("project_name")
+    val projectName: String,
+
+    val reason: WorklistItemReason,
+
+    @SerialName("task_id")
+    val taskID: String,
+
+    @SerialName("task_number")
+    val taskNumber: Long,
+
+    @SerialName("task_size")
+    val taskSize: Size? = null,
+
+    @SerialName("task_stage")
+    val taskStage: TaskStageEnum? = null,
+
+    @SerialName("task_title")
+    val taskTitle: String,
+
+    @SerialName("waits_on_client")
+    val waitsOnClient: Boolean,
+
+    @SerialName("why_me")
+    val whyMe: WhyMe? = null
+)
+
+@Serializable
+enum class Kind(val value: String) {
+    @SerialName("issue") Issue("issue"),
+    @SerialName("task") Task("task");
+}
+
+@Serializable
+enum class WorklistItemReason(val value: String) {
+    @SerialName("build") Build("build"),
+    @SerialName("internal_blocker") InternalBlocker("internal_blocker"),
+    @SerialName("internal_review") InternalReview("internal_review"),
+    @SerialName("triage_planning") TriagePlanning("triage_planning");
+}
+
+@Serializable
+enum class WhyMe(val value: String) {
+    @SerialName("had_to_be_me") HadToBeMe("had_to_be_me"),
+    @SerialName("not_set_up_yet") NotSetUpYet("not_set_up_yet");
+}
 
 @Serializable
 data class WorkspaceClass (

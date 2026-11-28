@@ -13,6 +13,8 @@ import { PLACES, dayMonth } from '../data/words.js'
 import { MY_TASKS as W } from '../words/myTasks.js'
 import { REMIND } from '../words/remind.js'
 import { today as todayHere } from '../data/calendar.js'
+import { Worklist } from './worklist.jsx'
+import { WORKLIST } from '../words/worklist.js'
 
 type Mine = {
   id: string
@@ -41,8 +43,10 @@ type Mine = {
  * One list with four sources rather than four screens: the row, the keys and
  * where a task opens are the same whichever way it came to be mine.
  */
-export type MyTab = 'assigned' | 'created' | 'subscribed' | 'activity'
-const TABS: { key: MyTab; label: string }[] = [
+export type MyTab = 'assigned' | 'created' | 'subscribed' | 'activity' | 'worklist'
+/** The tabs read from `/api/my/tasks`: all but the worklist, which reads its own. */
+type TaskTab = Exclude<MyTab, 'worklist'>
+const TABS: { key: TaskTab; label: string }[] = [
   { key: 'assigned', label: W.assigned },
   { key: 'created', label: W.created },
   { key: 'subscribed', label: W.subscribed },
@@ -51,17 +55,24 @@ const TABS: { key: MyTab; label: string }[] = [
      An old link to it opens Assigned. */
 ]
 /**
+ * The owner's worklist (ovsw/ai-business-os#187), last: a tab only for
+ * somebody with a project that works by stages, so My tasks is as it was
+ * for everybody else — `ui/worklist.tsx`.
+ */
+const WORKLIST_TAB = { key: 'worklist' as const, label: WORKLIST.tab }
+/**
  * The tab an address asks for, if it is one that exists and one you may see.
  *
  * Anything else is the default rather than an error: a link to Activity sent
  * to somebody who cannot read the log should still open on their own work.
  */
-export function myTab(asked: string | undefined, canActivity: boolean): MyTab {
+export function myTab(asked: string | undefined, canActivity: boolean, worklist = false): MyTab {
+  if (asked === 'worklist' && worklist) return 'worklist'
   const known = TABS.find((t) => t.key === asked)?.key
   if (!known || (known === 'activity' && !canActivity)) return 'assigned'
   return known
 }
-const EMPTY: Record<MyTab, { title: string; body: string }> = {
+const EMPTY: Record<TaskTab, { title: string; body: string }> = {
   assigned: { title: W.noneAssigned, body: W.noneAssignedBody },
   created: { title: W.noneCreated, body: W.noneCreatedBody },
   subscribed: { title: W.noneSubscribed, body: W.noneSubscribedBody },
@@ -87,8 +98,8 @@ export function short(iso: string): string {
 /**
  * One tab's list from the server, kept for the next time it is drawn.
  */
-const asking = new Map<MyTab, Promise<Mine[]>>()
-function readTab(tab: MyTab): Promise<Mine[]> {
+const asking = new Map<TaskTab, Promise<Mine[]>>()
+function readTab(tab: TaskTab): Promise<Mine[]> {
   /* A tab pressed while it is still being read ahead waits for that answer
      rather than asking twice. */
   const already = asking.get(tab)
@@ -97,7 +108,7 @@ function readTab(tab: MyTab): Promise<Mine[]> {
   asking.set(tab, p)
   return p
 }
-async function readTabNow(tab: MyTab): Promise<Mine[]> {
+async function readTabNow(tab: TaskTab): Promise<Mine[]> {
   const { tasks } = await api<{ tasks: Mine[] }>(`/my/tasks?tab=${tab}`)
   // The address says the number.
   /* Each row says which project it is in, so the way back from a number
@@ -132,6 +143,7 @@ export function MyTasks({
   tab,
   meId,
   canActivity,
+  worklist = [],
   onTab,
   onOpen,
 }: {
@@ -140,6 +152,8 @@ export function MyTasks({
   meId: string
   /** The tab is built from the activity log, and asks what the log asks. */
   canActivity: boolean
+  /** The projects that work by stages: with any, the worklist is a tab. */
+  worklist?: { id: string; name: string }[]
   onTab: (tab: MyTab) => void
   /**
    * Open the task itself.
@@ -168,6 +182,8 @@ export function MyTasks({
      refreshes, rather than showing an empty list while it asks. */
   const load = useCallback(
     async (signal: { stale: boolean }) => {
+      /* The worklist reads its own. */
+      if (tab === 'worklist') return
       const tasks = await readTab(tab)
       // An answer for the tab you have already left is not this tab's answer.
       if (!signal.stale) setMine(tasks)
@@ -226,7 +242,7 @@ export function MyTasks({
      do, and count the finished rather than list it. */
   const everything = tab === 'activity'
   const open = (mine ?? []).filter((t) => everything || !t.completed_at)
-  const tabs = TABS
+  const tabs: { key: MyTab; label: string }[] = worklist.length > 0 ? [...TABS, WORKLIST_TAB] : TABS
   const today = todayHere()
   /*
    * Opened when it can be drawn: the press waits for the task's read — up
@@ -297,7 +313,12 @@ export function MyTasks({
         {/* Drawn with the numbers or not at all: the list arriving first
             and then pushed down by them is the screen moving under the
             reader. Remembered from the last time, it is at once. */}
-        <div className="mx-auto max-w-[800px] pt-5" hidden={tab === 'assigned' && !settled}>
+        {tab === 'worklist' && (
+          <div className="mx-auto max-w-[800px] pt-5">
+            <Worklist projects={worklist} onOpen={onOpen} />
+          </div>
+        )}
+        <div className="mx-auto max-w-[800px] pt-5" hidden={(tab === 'assigned' && !settled) || tab === 'worklist'}>
           {/* How your weeks have gone, over what is on you — on Assigned,
                 the tab that is about you. Only when there is something to
                 count: three zeros and an empty year read as a broken
@@ -307,7 +328,7 @@ export function MyTasks({
               <Stats open={mineRead.open} weeks={mineRead.weeks} days={mineRead.days ?? []} />
             </div>
           )}
-          {mine && open.length === 0 && (
+          {mine && open.length === 0 && tab !== 'worklist' && (
             <EmptyState art="inbox" title={EMPTY[tab].title}>
               {EMPTY[tab].body}
             </EmptyState>
