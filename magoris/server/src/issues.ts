@@ -4,6 +4,7 @@ import type { Tx } from './db.js'
 import type { AuthContext } from './auth/context.js'
 import { record } from './http/activity.js'
 import { handlesIn } from './github.js'
+import { taskHolder } from './blockers.js'
 
 /*
  * Issues in the work model (ovsw/ai-business-os#183, the third part of
@@ -15,7 +16,7 @@ import { handlesIn } from './github.js'
  * a pull request names the issue; Built when that pull request is merged
  * into the task's branch, the one branch a task has, named for its handle.
  * Magoris works out the task's stage from its issues here, in the one place
- * every change to an issue's stage calls.
+ * every change to an issue's stage, and every blocker closed, calls.
  */
 
 /** The stages a person or an agent sets; the other two are GitHub's. */
@@ -26,7 +27,8 @@ export const ISSUE_RANK: Record<IssueStage, number> = { to_spec: 0, to_build: 1,
 
 /**
  * The task's stage, worked out from its issues: Work Started once its first
- * issue starts building, Internal Review once all of them are Built. Only
+ * issue starts building, Internal Review once all of them are Built and no
+ * external blocker holds it. Only
  * forwards, only from Planned or Work Started, and only for a task (not a
  * subtask) of a switched project with at least one issue. Every other move
  * is a person's or the PM agent's act. Moved inside the transaction that
@@ -46,7 +48,9 @@ export async function taskStageFromIssues(tx: Tx, ctx: AuthContext, taskId: stri
   if (!issues.length) return null
   const built = issues.every((i) => i.stage === 'built')
   const started = issues.some((i) => i.stage === 'building' || i.stage === 'built')
-  const to: TaskStage | null = built ? 'internal_review' : started && t.stage === 'planned' ? 'work_started' : null
+  let to: TaskStage | null = built ? 'internal_review' : started && t.stage === 'planned' ? 'work_started' : null
+  /* Not to Internal Review while an external blocker holds it (#184). */
+  if (to === 'internal_review' && (await taskHolder(tx, taskId))) to = t.stage === 'planned' ? 'work_started' : null
   if (!to) return null
   const [list] = await tx<{ id: string; name: string }[]>`
     select id, name from task_list where project_id = ${t.project_id} and stage = ${to} and deleted_at is null`

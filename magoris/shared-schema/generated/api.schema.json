@@ -361,6 +361,11 @@
         },
         "work_model": {
           "type": "boolean"
+        },
+        "sent_limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -2461,6 +2466,11 @@
         },
         "work_model": {
           "type": "boolean"
+        },
+        "sent_limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         },
         "icon_url": {
           "type": [
@@ -4942,6 +4952,9 @@
               "type": "null"
             }
           ]
+        },
+        "waits_on_client": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -5498,6 +5511,152 @@
         "created_at"
       ]
     },
+    "BlockerOnTask": {
+      "title": "BlockerOnTask",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "needed": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "reach": {
+          "type": "string",
+          "enum": [
+            "call",
+            "async"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "to_spec",
+            "ready_to_send",
+            "scheduled",
+            "sent",
+            "solved",
+            "dropped"
+          ]
+        },
+        "assignee_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asked_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "chased_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "last_asked_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dropped_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "closed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "holds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "task_id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string"
+              },
+              "whole": {
+                "type": "boolean"
+              },
+              "issue_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "task_id",
+              "number",
+              "title",
+              "whole",
+              "issue_ids"
+            ]
+          }
+        },
+        "work": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "needed",
+        "from",
+        "reach",
+        "stage",
+        "assignee_id",
+        "asked_on",
+        "chased_on",
+        "last_asked_on",
+        "dropped_reason",
+        "closed_at",
+        "created_at",
+        "holds",
+        "work"
+      ]
+    },
     "Step": {
       "title": "Step",
       "type": "object",
@@ -6022,6 +6181,15 @@
           "items": {
             "$ref": "#/$defs/IssueOnTask"
           }
+        },
+        "blockers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BlockerOnTask"
+          }
+        },
+        "waits_on_client": {
+          "type": "boolean"
         }
       },
       "required": [

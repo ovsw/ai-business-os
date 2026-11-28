@@ -1,5 +1,6 @@
 import type { TaskSize, TaskStage } from '@tracker/shared-schema'
 import type { Tx } from './db.js'
+import { heldBy, taskHolder } from './blockers.js'
 
 /*
  * The stage rules of the work model (ovsw/ai-business-os#179, #181): which
@@ -112,6 +113,11 @@ export async function stageMove(
       from task_issue where task_id = ${move.taskId}`
     if ((n?.to_spec ?? 0) > 0) throw new StageRefused(STAGE_WORDS.issueToSpec)
     if (!n?.issues && move.size !== 'tiny') throw new StageRefused(STAGE_WORDS.needsIssue)
+  }
+  /* Not to Internal Review while an external blocker holds it (#184). */
+  if (to.stage === 'internal_review') {
+    const holder = await taskHolder(tx, move.taskId)
+    if (holder) throw new StageRefused(heldBy(holder))
   }
   if (move.reason !== undefined) throw new StageRefused(STAGE_WORDS.reasonWithoutEnd)
   return null
