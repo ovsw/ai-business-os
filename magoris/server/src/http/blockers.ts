@@ -6,7 +6,7 @@ import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { blockersOf, clientReviewOf, heldNow, ordered, sayOnTasks, wakeFreed, type BlockerRow } from '../blockers.js'
 import { taskStageFromIssues } from '../issues.js'
-import { clientApproved, reopen, reviewed } from '../reviews.js'
+import { backToOwner, clientApproved, reopen, reviewed } from '../reviews.js'
 import { forbidden, isInProject, mayEdit, missing } from './objects.js'
 
 /*
@@ -267,7 +267,10 @@ blockers.patch('/blockers/:id', async (c) => {
       await tx`update external_blocker set stage = 'solved', outcome = ${d.outcome}, closed_at = now() where id = ${id}`
       await sayOnTasks(tx, ctx, b.project_id, [t.id], { blocker_solved: b.needed, client_review: true, outcome: d.outcome })
       if (d.outcome === 'approved') await clientApproved(tx, ctx, t)
-      else await reopen(tx, ctx, t, d.fix!, { client_answer: 'changes' })
+      else {
+        await reopen(tx, ctx, t, d.fix!, { client_answer: 'changes' })
+        await backToOwner(tx, ctx, t)
+      }
       const [row] = await blockersOf(tx, { blocker: id })
       return { blocker: row! }
     }

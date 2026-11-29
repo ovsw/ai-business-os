@@ -130,7 +130,7 @@ export function issueOfBranch(ref: string): number | null {
 }
 
 /** Whether a branch is the task's own, named for its handle — `red-12`,
-    `RED-12-sign-in` — and not one of its issues' (`red-12/34-fix`). */
+    `RED-12-sign-in` — and not one of its issues' (`34-fix`). */
 export function isTaskBranch(ref: string, key: string, number: number): boolean {
   return handlesIn(ref.slice(0, 300), key).named.includes(number) && issueOfBranch(ref) === null
 }

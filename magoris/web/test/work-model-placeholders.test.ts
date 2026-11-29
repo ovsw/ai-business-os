@@ -35,3 +35,25 @@ test('every placeholder on the work model’s screens is an example, starting �
   }
   assert.ok(seen >= 9, `only ${seen} placeholders found: the check is reading the wrong thing`)
 })
+
+/*
+ * No field of the work model's screens is taken for a login (#200): Proton
+ * Pass offered "Log in as…" on the title of a task in the split form and on
+ * the title of an issue. Every text field and every form there carries
+ * `notALogin`, whose marks include the one each password manager reads.
+ */
+test('every field and form on the work model’s screens says it is not a login', () => {
+  const kit = read('ui/kit/fields.tsx')
+  for (const mark of ['data-1p-ignore', 'data-lpignore', 'data-bwignore', 'data-protonpass-ignore']) {
+    assert.match(kit, new RegExp(`'${mark}': 'true'`), `notALogin has no ${mark}`)
+  }
+  let seen = 0
+  for (const [screen] of SCREENS) {
+    for (const [, tag, rest] of read(screen).matchAll(/<(input|textarea|form)\b([^>]*)/g)) {
+      if (/type="(checkbox|radio|file|hidden)"/.test(rest ?? '')) continue
+      seen++
+      assert.match(rest ?? '', /\{\.\.\.notALogin\}/, `${screen}: a <${tag}> without notALogin`)
+    }
+  }
+  assert.ok(seen >= 10, `only ${seen} fields found: the check is reading the wrong thing`)
+})

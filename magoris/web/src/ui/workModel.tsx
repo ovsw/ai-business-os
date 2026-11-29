@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
 import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
+import { format, goTo, type Route } from '../data/route.js'
 import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { Labelled } from './blockers.jsx'
@@ -9,8 +10,9 @@ import { Labelled } from './blockers.jsx'
 /*
  * The work model on a task's screen (ovsw/ai-business-os#181), Magoris's
  * own: its size, a request in Triage accepted with a size, split or
- * rejected, and a task after Triage canceled. Each act is a move through
- * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting.
+ * rejected, a task in Planning split, and a task after Triage canceled. Each act is a move through
+ * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting,
+ * which closes the original in Canceled and makes new tasks in its place.
  */
 
 /** Whether a project works by stages: its lists carry them. */
@@ -97,6 +99,7 @@ function Reason({
   const [text, setText] = useState('')
   return (
     <form
+      {...notALogin}
       className="flex items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
@@ -131,8 +134,8 @@ function Reason({
 }
 
 /**
- * A request in Triage: accepted into Planning with a size, split into
- * several tasks there, or rejected with a reason.
+ * A request in Triage: accepted into Planning with a size, split into new
+ * tasks there — which closes it — or rejected with a reason.
  */
 export function WorkTriage({
   lists,
@@ -145,47 +148,17 @@ export function WorkTriage({
   taskId: string
   size: string | null
   onMove: StageMove
-  /** After a split, for the screen to read the task again. */
-  onSplit: () => void
+  /** After a split, with the rows it changed and made, for the screen to read the task again and the list behind to take them. */
+  onSplit: (rows: unknown[]) => void
 }) {
   const [picked, setPicked] = useState<string | null>(size)
   /* The size set on the task itself is the one Accept sends. */
   useEffect(() => setPicked(size), [size])
   const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
-  const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
-  const [trouble, setTrouble] = useState<string | null>(null)
-  /* Sent once: a second press while the first is on its way would make every task twice. */
-  const [splitting, setSplitting] = useState(false)
-  const sending = useRef(false)
   const planning = stageList(lists, 'planning')
   const rejected = stageList(lists, 'rejected')
 
-  async function split() {
-    if (sending.current) return
-    setTrouble(null)
-    const tasks = parts.filter((p) => p.title.trim())
-    if (!picked || tasks.some((p) => !p.size)) return setTrouble(W.pickSize)
-    if (!tasks.length) return
-    sending.current = true
-    setSplitting(true)
-    try {
-      await api(`/tasks/${taskId}/split`, {
-        method: 'POST',
-        body: JSON.stringify({ size: picked, tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
-      })
-      onSplit()
-    } catch (e) {
-      setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
-    } finally {
-      sending.current = false
-      setSplitting(false)
-    }
-  }
-
-  const open = (which: 'reject' | 'split') => {
-    setAsking(asking === which ? null : which)
-    setTrouble(null)
-  }
+  const open = (which: 'reject' | 'split') => setAsking(asking === which ? null : which)
 
   return (
     <div data-testid="work-triage" className="mt-4 flex flex-col gap-3 overflow-hidden rounded-[16px] px-4 py-3 bg-sunken">
@@ -233,57 +206,167 @@ export function WorkTriage({
           onSay={(why) => void onMove({ list_id: rejected.id, reason: why })}
         />
       )}
-      {asking === 'split' && (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void split()
-          }}
-        >
-          <span className="text-sm text-ink-2">{W.splitHint}</span>
-          {parts.map((p, i) => (
-            <div key={i} data-split-row className="flex flex-wrap items-end gap-2">
-              <span className="flex min-w-[12rem] flex-1 flex-col">
-                <Labelled label={W.splitTitle} tip={W.splitTip}>
-                  <span
-                    className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
-                    style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
-                  >
-                    <input
-                      {...notALogin}
-                      autoFocus={i === parts.length - 1}
-                      value={p.title}
-                      maxLength={300}
-                      aria-label={W.splitTitle}
-                      placeholder={W.splitExample}
-                      onChange={(e) => setParts(parts.map((q, j) => (j === i ? { ...q, title: e.target.value } : q)))}
-                      className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
-                    />
-                  </span>
-                </Labelled>
-              </span>
-              <SizePick value={p.size} onPick={(s) => setParts(parts.map((q, j) => (j === i ? { ...q, size: s } : q)))} />
-            </div>
-          ))}
-          <div className="flex items-center gap-2">
-            <Button type="button" onClick={() => setParts([...parts, { title: '', size: null }])} disabled={parts.length >= 20}>
-              <Icon name="plus" size={14} />
-              {W.splitAdd}
-            </Button>
-            <span className="flex-1" />
-            <Button
-              type="submit"
-              tone="primary"
-              data-testid="work-split-confirm"
-              disabled={splitting || !parts.some((p) => p.title.trim())}
-            >
-              {W.splitGo}
-            </Button>
+      {asking === 'split' && <SplitForm taskId={taskId} hint={W.splitHint} onSplit={onSplit} />}
+    </div>
+  )
+}
+
+/**
+ * One request or task replaced by new tasks in Planning: their titles, each
+ * with its size. The original is closed in Canceled, so it needs no size of
+ * its own (#200).
+ */
+function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; onSplit: (rows: unknown[]) => void }) {
+  /* Each row by a number of its own, so one taken away leaves the others,
+     and the caret in them, where they were. */
+  const [parts, setParts] = useState<{ id: number; title: string; size: string | null }[]>([
+    { id: 0, title: '', size: 'medium' },
+    { id: 1, title: '', size: 'medium' },
+  ])
+  const nextId = useRef(2)
+  /* The row the caret goes to: the first when the form opens, a row Enter
+     or Add a task just reached after. */
+  const [at, setAt] = useState(0)
+  const titles = useRef(new Map<number, HTMLInputElement>())
+  useEffect(() => {
+    titles.current.get(at)?.focus()
+  }, [at])
+  /* Two at least: one task in place of one is a rename, not a split. */
+  const enough = parts.filter((p) => p.title.trim()).length >= 2
+  function addRow() {
+    /* An empty last row is the one to write in, not a reason for another. */
+    const last = parts[parts.length - 1]
+    if (last && !last.title.trim()) return titles.current.get(last.id)?.focus()
+    if (parts.length >= 20) return
+    const id = nextId.current++
+    setParts([...parts, { id, title: '', size: 'medium' }])
+    setAt(id)
+  }
+  const [trouble, setTrouble] = useState<string | null>(null)
+  /* Sent once: a second press while the first is on its way would make every task twice. */
+  const [splitting, setSplitting] = useState(false)
+  const sending = useRef(false)
+
+  async function split() {
+    if (sending.current) return
+    setTrouble(null)
+    const tasks = parts.filter((p) => p.title.trim())
+    if (tasks.length < 2) return
+    if (tasks.some((p) => !p.size)) return setTrouble(W.pickSizes)
+    sending.current = true
+    setSplitting(true)
+    try {
+      const made = await api<{ rows?: unknown[] }>(`/tasks/${taskId}/split`, {
+        method: 'POST',
+        body: JSON.stringify({ tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
+      })
+      onSplit(made.rows ?? [])
+    } catch (e) {
+      setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
+    } finally {
+      sending.current = false
+      setSplitting(false)
+    }
+  }
+
+  return (
+    <>
+      <form
+        {...notALogin}
+        className="flex flex-col gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void split()
+        }}
+      >
+        <span className="text-sm text-ink-2">{hint}</span>
+        {parts.map((p, i) => (
+          <div
+            key={p.id}
+            data-split-row
+            className="flex flex-wrap items-end gap-2"
+            /* Left empty, a row past the first two goes: there is no other
+               way to take one back. Not while the caret stays in the row
+               (its size), nor on the way to the buttons under the rows,
+               which would move from under the press. */
+            onBlur={(e) => {
+              if (p.title.trim()) return
+              const to = e.relatedTarget as HTMLElement | null
+              if (to && (e.currentTarget.contains(to) || to.closest('[data-split-foot]'))) return
+              setParts((now) => (now.length > 2 ? now.filter((q) => q.id !== p.id) : now))
+            }}
+          >
+            <span className="flex min-w-[12rem] flex-1 flex-col">
+              <Labelled label={W.splitTitle} tip={W.splitTip}>
+                <span
+                  className="flex h-9 min-w-px items-center rounded-[var(--r-tile)] px-3 bg-surface"
+                  style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}
+                >
+                  <input
+                    {...notALogin}
+                    ref={(el) => {
+                      if (el) titles.current.set(p.id, el)
+                      else titles.current.delete(p.id)
+                    }}
+                    /* Enter goes on to the next title, making one after the
+                       last; only the button confirms the split. */
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                      e.preventDefault()
+                      const next = parts[i + 1]
+                      if (next) titles.current.get(next.id)?.focus()
+                      else if (p.title.trim()) addRow()
+                    }}
+                    value={p.title}
+                    maxLength={300}
+                    aria-label={W.splitTitle}
+                    placeholder={W.splitExample}
+                    onChange={(e) => setParts(parts.map((q) => (q.id === p.id ? { ...q, title: e.target.value } : q)))}
+                    className="h-full min-w-px flex-1 bg-transparent text-base outline-none text-ink placeholder:text-[var(--ink-3)]"
+                  />
+                </span>
+              </Labelled>
+            </span>
+            <SizePick value={p.size} onPick={(s) => setParts(parts.map((q) => (q.id === p.id ? { ...q, size: s } : q)))} />
           </div>
-        </form>
-      )}
+        ))}
+        <div data-split-foot className="flex items-center gap-2">
+          <Button type="button" onClick={addRow} disabled={parts.length >= 20}>
+            <Icon name="plus" size={14} />
+            {W.splitAdd}
+          </Button>
+          <span className="flex-1" />
+          <Button type="submit" tone="primary" data-testid="work-split-confirm" disabled={splitting || !enough}>
+            {W.splitGo}
+          </Button>
+        </div>
+      </form>
       {trouble && <span className="text-sm text-danger">{trouble}</span>}
+    </>
+  )
+}
+
+/** A task in Planning, split into new tasks there, as a request in Triage can be (#200). */
+export function WorkPlanning({ taskId, onSplit }: { taskId: string; onSplit: (rows: unknown[]) => void }) {
+  const [asking, setAsking] = useState(false)
+  return (
+    <div data-testid="work-planning" className="mt-3 flex flex-col gap-2">
+      <span>
+        <Button data-testid="work-split" aria-expanded={asking} onClick={() => setAsking(!asking)}>
+          <Icon name="list" size={14} />
+          {W.split}
+        </Button>
+      </span>
+      {asking && (
+        <SplitForm
+          taskId={taskId}
+          hint={W.splitHintPlanning}
+          onSplit={(rows) => {
+            setAsking(false)
+            onSplit(rows)
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -316,8 +399,58 @@ export function CancelTask({ lists, stage, onMove }: { lists: Placed[]; stage: s
   )
 }
 
-/** Why a task ended in Rejected or Canceled, said under its title. */
-export function EndedReason({ stage, rejected, canceled }: { stage: string | null; rejected?: string | null; canceled?: string | null }) {
+/** The reason a split writes on what it closed: "Split into STU-17, STU-18" (`http/workModel.ts`). */
+const SPLIT_INTO = /^Split into ([A-Za-z0-9]+-\d+(?:, [A-Za-z0-9]+-\d+)*)$/
+
+/** A task's handle, as a link to it: opened here, or in a new tab as any link. */
+function HandleLink({ handle, projectId, projectKey }: { handle: string; projectId: string; projectKey: string }) {
+  const [key, n] = [handle.slice(0, handle.lastIndexOf('-')), Number(handle.slice(handle.lastIndexOf('-') + 1))]
+  if (key.toLowerCase() !== projectKey.toLowerCase()) return <>{handle}</>
+  const to: Route = { view: 'projects', projectId, tool: 'tasks', at: n }
+  return (
+    <a
+      href={format(to)}
+      data-split-into={handle}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        goTo(to)
+      }}
+      className="font-medium text-ink underline decoration-[var(--line)] underline-offset-2 mouse:hover:decoration-current"
+    >
+      {handle}
+    </a>
+  )
+}
+
+/** Why a task ended in Rejected or Canceled, said under its title. Split, it names what replaced it, each a link. */
+export function EndedReason({
+  stage,
+  rejected,
+  canceled,
+  projectId,
+  projectKey,
+}: {
+  stage: string | null
+  rejected?: string | null
+  canceled?: string | null
+  projectId: string
+  projectKey: string
+}) {
+  const into = stage === 'canceled' && canceled ? SPLIT_INTO.exec(canceled)?.[1]?.split(', ') : undefined
+  if (into) {
+    return (
+      <p data-testid="work-ended" data-split className="mt-3 rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+        {W.splitInto}{' '}
+        {into.map((h, i) => (
+          <span key={h}>
+            {i > 0 && (i === into.length - 1 ? ` ${W.and} ` : ', ')}
+            <HandleLink handle={h} projectId={projectId} projectKey={projectKey} />
+          </span>
+        ))}
+      </p>
+    )
+  }
   const said =
     stage === 'rejected' && rejected ? W.rejectedBecause(rejected) : stage === 'canceled' && canceled ? W.canceledBecause(canceled) : null
   if (!said) return null
@@ -401,6 +534,7 @@ export function ReviewTask({
           </div>
           {backing && (
             <form
+              {...notALogin}
               className="flex flex-col gap-1"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -569,6 +703,7 @@ export function IssuesOnTask({
           <>
             {issues.length > 0 && <Hairline inset={16} />}
             <form
+              {...notALogin}
               className="flex items-end gap-2 px-4 py-2"
               onSubmit={(e) => {
                 e.preventDefault()

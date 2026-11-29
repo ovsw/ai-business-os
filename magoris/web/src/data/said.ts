@@ -110,6 +110,7 @@ function which(e: Event): string {
     if (m.reordered) return 'reordered'
     /* A task's issues, in a project working by stages (#183). */
     if (said1(m.issue_added)) return 'addedIssue'
+    if (said1(m.held_by)) return 'heldIssue'
     if (said1(m.issue)) return 'changedIssue'
     if (said1(m.issue_removed)) return 'removedIssue'
     /* The external blockers that hold it (#184). */
@@ -181,6 +182,7 @@ export function alsoSaid(e: Event): string | null {
     const issue = said(m.issue_added) ?? said(m.issue) ?? said(m.issue_removed)!
     parts.push(DETAIL.issueNamed(issue))
     if (said(m.issue_stage)) parts.push(DETAIL.movedTo(ISSUE_STAGE_SAID[said(m.issue_stage)!] ?? said(m.issue_stage)!))
+    if (said(m.held_by)) parts.push(DETAIL.heldBy(said(m.held_by)!))
   }
   if (said(m.blocker_raised) || said(m.blocker_solved) || said(m.blocker_dropped)) {
     parts.push(DETAIL.issueNamed(said(m.blocker_raised) ?? said(m.blocker_solved) ?? said(m.blocker_dropped)!))

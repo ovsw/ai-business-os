@@ -186,8 +186,12 @@ test('a held task cannot go to Internal Review, and the refusal names the blocke
   assert.match(refused, /Acme/)
   assert.equal((await read(me.token, chore.id)).task.list_id, at.planned)
 
-  // Solved: it goes.
+  // Solved: it goes, its result linked.
   await move(me.token, logo.id, { stage: 'solved' })
+  const said = await call('POST', `/tasks/${chore.id}/comments`, me.token, {
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Swapped: https://example.com' }] }] },
+  })
+  assert.equal(said.status, 201)
   assert.equal((await call('PATCH', `/tasks/${chore.id}`, me.token, { list_id: at.internal_review })).status, 200)
 })
 

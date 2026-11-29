@@ -208,6 +208,7 @@ function BlockerRow({
       </div>
       {canWrite && open && review && changing && (
         <form
+          {...notALogin}
           className="flex flex-col gap-1"
           onSubmit={(e) => {
             e.preventDefault()
@@ -236,6 +237,7 @@ function BlockerRow({
       )}
       {canWrite && open && dropping && (
         <form
+          {...notALogin}
           className="flex items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault()
@@ -395,6 +397,7 @@ export function BlockersOnTask({
             {blockers.length > 0 && <Hairline inset={16} />}
             {joining ? (
               <form
+                {...notALogin}
                 data-testid="blocker-join"
                 className="flex flex-col gap-3 px-4 py-3"
                 onSubmit={(e) => {
@@ -460,6 +463,7 @@ export function BlockersOnTask({
               </div>
             ) : (
               <form
+                {...notALogin}
                 data-testid="blocker-raise"
                 className="flex flex-col gap-3 px-4 py-3"
                 onSubmit={(e) => {
@@ -634,6 +638,7 @@ export function ProjectBlockers({ projectId, may }: { projectId: string; may: bo
       )}
       {may && (
         <form
+          {...notALogin}
           className="flex items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault()

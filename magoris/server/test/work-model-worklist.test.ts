@@ -70,6 +70,9 @@ const issueOn = async (token: string, task: string, body: Record<string, unknown
   assert.equal(r.status, 201, await r.clone().text())
   return ((await r.json()) as { issue: { id: string } }).issue.id
 }
+/** The comment a task with no issues needs to go to Internal Review: one that links its result. */
+const linked = async (token: string, task: string) =>
+  assert.equal((await call('POST', `/tasks/${task}/comments`, token, { body: doc('Done: https://example.com/result') })).status, 201)
 const raise = async (token: string, task: string, body: Record<string, unknown>) => {
   const r = await call('POST', `/tasks/${task}/internal-blockers`, token, body)
   assert.equal(r.status, 201, await r.clone().text())
@@ -122,6 +125,7 @@ test('the worklist groups what is on the owner: internal blockers, Internal Revi
   const review = await make(me.token, alpha, { title: 'Contact form' })
   await move(me.token, review, { list_id: at.planning, size: 'tiny' })
   await move(me.token, review, { list_id: at.planned, assignee_ids: [pm.id] })
+  await linked(me.token, review)
   await move(me.token, review, { list_id: at.internal_review })
   const plan = await make(me.token, alpha, { title: 'Blog' })
   await move(me.token, plan, { list_id: at.planning, size: 'large' })
@@ -182,7 +186,10 @@ test('the worklist is filtered and sorted by project and by reason', async () =>
     const id = await make(me.token, p, { title })
     await move(me.token, id, { list_id: at.planning, size: 'tiny' })
     if (to !== 'planning') await move(me.token, id, { list_id: at.planned })
-    if (to === 'internal_review') await move(me.token, id, { list_id: at.internal_review })
+    if (to === 'internal_review') {
+      await linked(me.token, id)
+      await move(me.token, id, { list_id: at.internal_review })
+    }
     return id
   }
   await tiny(beta, b, 'Beta review', 'internal_review')

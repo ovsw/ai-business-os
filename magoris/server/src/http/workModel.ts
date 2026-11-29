@@ -6,7 +6,10 @@ import { TaskSize, WORK_MODEL_LISTS, type TaskStage } from '@tracker/shared-sche
 import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
+import { dropWithTask } from '../blockers.js'
+import { linkMentionedObjects } from '../notify.js'
 import { forbidden, isInProject, mayEdit, missing, subscribe } from './objects.js'
+import { listRows } from './tasks.js'
 
 /*
  * The work model's own endpoints (ovsw/ai-business-os#179, #181, #182), Magoris's
@@ -178,17 +181,29 @@ workModel.patch('/projects/:projectId/work-model', async (c) => {
   return c.json(done)
 })
 
-/** Words as a body. */
-const said = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+/** "Split from STU-17.", the handle drawn as the task it names. */
+const splitFrom = (from: { id: string; projectId: string; number: number; key: string; title: string }) => ({
+  type: 'doc',
+  content: [
+    {
+      type: 'paragraph',
+      content: [
+        { type: 'text', text: 'Split from ' },
+        { type: 'taskref', attrs: { id: from.id, projectId: from.projectId, number: from.number, key: from.key, title: from.title } },
+        { type: 'text', text: '.' },
+      ],
+    },
+  ],
+})
 
+/* The tasks that replace it, each with its size. Its own size is not asked:
+   it is closed, not accepted. An older screen that still sends one has it
+   dropped, as any field this does not name. */
 const Split = z.object({
-  /* Its own size: needed when it is still a request in Triage, which this
-     accepts into Planning. */
-  size: TaskSize.optional(),
-  /* The tasks made beside it, each with its size. */
   tasks: z
     .array(z.object({ title: z.string().trim().min(1).max(300), size: TaskSize }))
-    .min(1)
+    /* Two at least: one task in place of one is a rename, not a split. */
+    .min(2)
     .max(20),
 })
 
@@ -196,15 +211,15 @@ const SPLIT_WORDS = {
   notSwitched: 'Only a task in a project that works by stages can be split.',
   notHere: 'Only a request in Triage or a task in Planning can be split.',
   subtask: 'A subtask can’t be split.',
-  needsSize: 'Give it a size — large, medium, small or tiny — to accept it.',
 } as const
 
 /**
- * One request turned into several tasks in Planning. The request itself
- * is one of them: accepted into Planning with its size when it is still in
- * Triage, or left where it is in Planning. The others are made beside it,
- * at the top of Planning in the order given, each with its size and a line
- * saying what it was split from.
+ * One request or task replaced by new tasks in Planning (#200). The new
+ * tasks are made at the top of Planning in the order given, each with its
+ * size and a line saying what it was split from. The original is closed:
+ * moved to Canceled with the reason "Split into STU-17, STU-18", from
+ * Triage too — the split's own move, not one by hand, which Triage would
+ * refuse. A single new task is allowed: it replaces the original.
  */
 workModel.post('/tasks/:id/split', async (c) => {
   const ctx = c.get('ctx')
@@ -219,14 +234,14 @@ workModel.post('/tasks/:id/split', async (c) => {
         list_id: string | null
         parent_id: string | null
         number: number
-        size: string | null
+        title: string
         key: string
         work_model: boolean
         stage: TaskStage | null
         list_name: string | null
       }[]
     >`
-      select t.author_id, t.project_id, t.list_id, t.parent_id, t.number, t.size, p.key::text as key, p.work_model,
+      select t.author_id, t.project_id, t.list_id, t.parent_id, t.number, t.title, p.key::text as key, p.work_model,
              l.stage, l.name as list_name
       from task t join project p on p.id = t.project_id left join task_list l on l.id = t.list_id
       where t.id = ${id} and t.deleted_at is null
@@ -236,35 +251,19 @@ workModel.post('/tasks/:id/split', async (c) => {
     if (!t.work_model) return SPLIT_WORDS.notSwitched
     if (t.parent_id) return SPLIT_WORDS.subtask
     if (t.stage !== 'triage' && t.stage !== 'planning') return SPLIT_WORDS.notHere
-    /* The size given now, or the one the request already carries. */
-    const size = body.data.size ?? t.size
-    if (t.stage === 'triage' && !size) return SPLIT_WORDS.needsSize
-    const [planning] = await tx<{ id: string; name: string }[]>`
-      select id, name from task_list where project_id = ${t.project_id} and stage = 'planning' and deleted_at is null`
-    if (!planning) return 'missing' as const
+    const ends = await tx<{ id: string; name: string; stage: TaskStage }[]>`
+      select id, name, stage from task_list
+      where project_id = ${t.project_id} and stage in ('planning', 'canceled') and deleted_at is null`
+    const planning = ends.find((l) => l.stage === 'planning')
+    const canceled = ends.find((l) => l.stage === 'canceled')
+    if (!planning || !canceled) return 'missing' as const
     const [top] = await tx<{ sort_key: string }[]>`
       select sort_key from task
       where project_id = ${t.project_id} and deleted_at is null and parent_id is null and list_id = ${planning.id}
       order by sort_key asc limit 1`
-    /* The request first, then its parts in the order given, all above what
-       Planning already holds. */
-    const keys = generateNKeysBetween(null, top?.sort_key ?? null, body.data.tasks.length + 1)
-    if (t.stage === 'triage') {
-      await tx`
-        update task set list_id = ${planning.id}, size = ${size!}, sort_key = ${keys[0]!},
-                        decided_at = now(), updated_at = now()
-        where id = ${id}`
-      await tx`update task set list_id = ${planning.id} where parent_id = ${id} and deleted_at is null`
-      await record(tx, ctx, 'task.update', {
-        projectId: t.project_id,
-        objectType: 'task',
-        objectId: id,
-        meta: { moved_to: planning.name, moved_from: t.list_name, size },
-      })
-    } else if (body.data.size && body.data.size !== t.size) {
-      await tx`update task set size = ${body.data.size}, updated_at = now() where id = ${id}`
-      await record(tx, ctx, 'task.update', { projectId: t.project_id, objectType: 'task', objectId: id, meta: { size: body.data.size } })
-    }
+    /* The new tasks in the order given, all above what Planning already holds. */
+    const keys = generateNKeysBetween(null, top?.sort_key ?? null, body.data.tasks.length)
+    const from = splitFrom({ id, projectId: t.project_id, number: t.number, key: t.key, title: t.title })
     const made: { id: string; number: number }[] = []
     for (const [i, part] of body.data.tasks.entries()) {
       const partId = uuidv7()
@@ -273,9 +272,10 @@ workModel.post('/tasks/:id/split', async (c) => {
       await tx`
         insert into task (id, workspace_id, project_id, author_id, title, body, assignee_ids, sort_key)
         values (${partId}, ${ctx.workspaceId}, ${t.project_id}, ${ctx.actorId}, ${part.title},
-                ${tx.json(said(`Split from ${t.key}-${t.number}.`) as never)}, ${[]}::uuid[], ${keys[i + 1]!})`
+                ${tx.json(from as never)}, ${[]}::uuid[], ${keys[i]!})`
       await tx`update task set list_id = ${planning.id}, size = ${part.size} where id = ${partId}`
       await subscribe(tx, ctx, 'task', partId)
+      await linkMentionedObjects(tx, ctx, { type: 'task', id: partId }, from)
       await record(tx, ctx, 'task.create', {
         projectId: t.project_id,
         objectType: 'task',
@@ -285,10 +285,35 @@ workModel.post('/tasks/:id/split', async (c) => {
       const [n] = await tx<{ number: number }[]>`select number from task where id = ${partId}`
       made.push({ id: partId, number: n!.number })
     }
-    return { tasks: made }
+    /* The original, closed: to the top of Canceled with the handles of what
+       replaced it, as a cancel by hand writes it (`PATCH /api/tasks/:id`).
+       The trigger stamps it finished; its subtasks go where it goes. */
+    const reason = `Split into ${made.map((m) => `${t.key}-${m.number}`).join(', ')}`
+    const [first] = await tx<{ sort_key: string }[]>`
+      select sort_key from task
+      where project_id = ${t.project_id} and deleted_at is null and parent_id is null and list_id = ${canceled.id}
+      order by sort_key asc limit 1`
+    await tx`
+      update task set list_id = ${canceled.id}, sort_key = ${generateKeyBetween(null, first?.sort_key ?? null)},
+                      canceled_reason = ${reason}, decided_at = now(), updated_at = now()
+      where id = ${id}`
+    const parts = await tx<{ id: string }[]>`
+      update task set list_id = ${canceled.id} where parent_id = ${id} and deleted_at is null returning id`
+    await dropWithTask(tx, ctx, t.project_id, id)
+    await record(tx, ctx, 'task.update', {
+      projectId: t.project_id,
+      objectType: 'task',
+      objectId: id,
+      meta: { moved_to: canceled.name, moved_from: t.list_name, reason },
+    })
+    /* The original, its subtasks and the new tasks as the list draws them,
+       so the screen that asked puts them in place rather than reading the
+       project again. */
+    const rows = await listRows(tx, ctx.actorId, { ids: [id, ...parts.map((s) => s.id), ...made.map((m) => m.id)] })
+    return { tasks: made, rows, reason }
   })
   if (done === 'missing') return c.json(missing, 404)
   if (done === 'forbidden') return c.json(forbidden, 403)
   if (typeof done === 'string') return c.json({ error: { code: 'conflict', message: done } }, 409)
-  return c.json({ id, tasks: done.tasks }, 201)
+  return c.json({ id, tasks: done.tasks, rows: done.rows, canceled_reason: done.reason }, 201)
 })

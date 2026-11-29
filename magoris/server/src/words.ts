@@ -491,8 +491,6 @@ export const ERRORS_FR: Record<string, string> = {
   'Only a request in Triage or a task in Planning can be split.':
     'Seule une demande au triage ou une tâche en planification peut être découpée.',
   'A subtask can’t be split.': 'Une sous-tâche ne peut pas être découpée.',
-  'Give it a size — large, medium, small or tiny — to accept it.':
-    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour l’accepter.',
   /* `http/blockers.ts` and `http/workModel.ts`: external blockers (#184). */
   'Only a task in a project that works by stages has external blockers.':
     'Seule une tâche d’un projet qui travaille par étapes a des blocages externes.',
@@ -540,6 +538,8 @@ export const ERRORS_FR: Record<string, string> = {
     'Un ticket de cette tâche n’est pas encore « Construit ». Magoris passe la tâche en revue interne une fois tous ses tickets construits.',
   'This task has issues, so Magoris moves it from them: to Work Started once one is Building, and to Internal Review once all are Built.':
     'Cette tâche a des tickets, Magoris la déplace donc d’après eux : en « Travail commencé » dès que l’un est en construction, et en revue interne une fois tous construits.',
+  'Before it goes to Internal Review, write a comment that says what was done and links to the result: a web address, a Magoris doc or task, or an uploaded file. For something that goes out to a client, link the draft. The latest comment on this task has no link.':
+    'Avant qu’elle passe en revue interne, écrivez un commentaire qui dit ce qui a été fait et qui renvoie au résultat : une adresse web, un document ou une tâche Magoris, ou un fichier importé. Pour ce qui part chez un client, mettez le lien du brouillon. Le dernier commentaire de cette tâche n’a pas de lien.',
   'This task is in review. A fix gets its issue when the task is sent back or the client wants changes.':
     'Cette tâche est en revue. Une correction reçoit son ticket quand la tâche est renvoyée ou que le client demande des changements.',
   'A task goes to Client Review when its owner approves it in Internal Review.':

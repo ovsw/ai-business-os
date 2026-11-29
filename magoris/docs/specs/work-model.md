@@ -47,6 +47,11 @@ Triage → Planning → Planned → Work Started → Internal Review → Client 
 - **Planning** is the work of finding out what the request involves: the
   goal, what it takes to reach it, and the path. It takes hours or days.
   One request can become several tasks.
+- **A split closes the original.** A request in Triage or a task in
+  Planning split into new tasks goes to Canceled, with the reason "Split
+  into STU-17, STU-18", and needs no size of its own. Every piece is a new
+  task in Planning with its own size, saying "Split from" the original. A
+  split makes two tasks at least, and a piece can be split again.
 - **A task leaves Planning only when every one of its issues is specced.**
 - **Internal Review is mandatory**, whoever did the work. The one exception
   is a tiny chore Ovi did himself.
@@ -152,7 +157,8 @@ needs something from Ovi: a decision, a file, a login.
   The comment stays pinned to the top while the marker is on.
 - **Clearing it:** Ovi provides what was missing and writes a closing
   comment with one line on what planning missed. Magoris hands that task or
-  issue back to the agent that raised it and wakes it.
+  issue back to the agent that raised it and wakes it. Any person who can
+  change the task may clear it, not only Ovi (decided in #200).
 - **Two at once do not interfere.** Each marker sits on its own issue and
   moves only that issue, so two stuck issues in one task are two entries on
   Ovi's worklist, and clearing one leaves the other with him.

@@ -18,7 +18,8 @@ import { clientReviewOf, heldBy, taskHolder } from './blockers.js'
  * from a tiny task its owner did, which may skip Internal Review. A task
  * with issues is moved into Work Started and Internal Review by Magoris,
  * worked out from its issues (`issues.ts`), never by hand; a task with none
- * is moved by whoever does it.
+ * is moved by whoever does it, to Internal Review once its latest comment
+ * links the result (#200).
  */
 
 /** A move the rules refuse, said as the person reads it. Thrown, so whatever
@@ -51,6 +52,8 @@ export const STAGE_WORDS = {
     'This task has issues, so Magoris moves it from them: to Work Started once one is Building, and to Internal Review once all are Built.',
   toClientReview: 'A task goes to Client Review when its owner approves it in Internal Review.',
   needsClientReview: 'A task needs a client review blocker to go to Client Review. Add one first.',
+  needsResult:
+    'Before it goes to Internal Review, write a comment that says what was done and links to the result: a web address, a Magoris doc or task, or an uploaded file. For something that goes out to a client, link the draft. The latest comment on this task has no link.',
   blockedByNotUsed:
     'This project works by stages, so a task there isn’t blocked by another task. If it waits on a client or another contractor, raise an external blocker.',
 } as const
@@ -67,6 +70,25 @@ export async function assigneesFit(tx: Tx, projectId: string, assignees: readonl
   if (!assignees || assignees.length <= 1) return true
   const [p] = await tx<{ work_model: boolean }[]>`select work_model from project where id = ${projectId}`
   return p?.work_model !== true
+}
+
+/**
+ * Whether a comment's body links to a result: a web address, a Magoris doc
+ * or task, or an uploaded file (#200). A bare address written as text
+ * counts as one, as it reads.
+ */
+export function linksResult(body: unknown, depth = 0): boolean {
+  if (!body || typeof body !== 'object' || depth > 200) return false
+  const n = body as { type?: unknown; text?: unknown; attrs?: { fileId?: unknown }; marks?: unknown; content?: unknown }
+  if (n.type === 'taskref' || n.type === 'docref') return true
+  if (typeof n.attrs?.fileId === 'string' && n.attrs.fileId) return true
+  if (typeof n.text === 'string' && /https?:\/\/\S/i.test(n.text)) return true
+  const linked = (m: unknown) => {
+    const mark = m as { type?: unknown; attrs?: { href?: unknown } } | null
+    return mark?.type === 'link' && typeof mark.attrs?.href === 'string' && /^(https?:\/\/\S|\/(?!\/))/i.test(mark.attrs.href)
+  }
+  if (Array.isArray(n.marks) && n.marks.some(linked)) return true
+  return Array.isArray(n.content) && n.content.some((k) => linksResult(k, depth + 1))
 }
 
 type Placed = { stage: TaskStage | null; work_model: boolean }
@@ -175,6 +197,16 @@ export async function stageMove(
   if (to.stage === 'work_started' || to.stage === 'internal_review') {
     const [n] = await tx<{ issues: number }[]>`select count(*)::int as issues from task_issue where task_id = ${move.taskId}`
     if ((n?.issues ?? 0) > 0) throw new StageRefused(STAGE_WORDS.fromIssues)
+  }
+  /* A task with no issues — a tiny one — has no pull request to review:
+     what is reviewed is its result, linked in the comment that says what
+     was done, its latest (#200). */
+  if (to.stage === 'internal_review') {
+    const [c] = await tx<{ body: unknown }[]>`
+      select body from comment
+      where object_type = 'task' and object_id = ${move.taskId} and deleted_at is null
+      order by created_at desc, id desc limit 1`
+    if (!c || !linksResult(c.body)) throw new StageRefused(STAGE_WORDS.needsResult)
   }
   if (move.reason !== undefined) throw new StageRefused(STAGE_WORDS.reasonWithoutEnd)
   return null

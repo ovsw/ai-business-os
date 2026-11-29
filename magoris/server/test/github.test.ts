@@ -2321,6 +2321,74 @@ test('a switched project: an issue an external blocker holds does not start buil
   assert.equal((await w.read(task)).task.list_id, w.at.internal_review)
 })
 
+test('a switched project: a merge goes through a hold, a start the hold refuses is said once on the task, and an issue’s pull request is listed there', async () => {
+  // #200: a refused merge was lost — nothing replays it once the blocker closes — and a refused start showed only in the worker's log.
+  const w = await byStages('Held merge')
+  const { id: task, handle } = await w.planned('Shop')
+  await w.issue(task, 'Payments', { stage: 'to_build' })
+  await drain()
+  const [payments] = (await w.read(task)).issues
+  assert.equal((await w.call('PATCH', `/tasks/${task}`, { list_id: w.at.planned })).status, 200)
+  const raised = await w.call('POST', `/tasks/${task}/blockers`, {
+    needed: 'Stripe account',
+    from: 'Client',
+    reach: 'async',
+    issue_ids: [payments!.id],
+  })
+  assert.equal(raised.status, 201, await raised.clone().text())
+  const blocker = ((await raised.json()) as { blocker: { id: string } }).blocker
+  const stage = async () => (await w.read(task)).issues[0]!.stage
+  const held = async () => {
+    const r = await w.call('GET', `/activity?object=${task}`)
+    const events = ((await r.json()) as { events: { meta: Record<string, unknown>; origin?: string }[] }).events
+    return events.filter((e) => e.meta.held_by !== undefined).map((e) => [e.meta.issue, e.meta.held_by])
+  }
+
+  // A branch naming it, twice: it doesn't start, and the task says why — once.
+  await w.github('push', { ref: `refs/heads/${payments!.number}-payments`, created: true, commits: [] })
+  await w.github('push', { ref: `refs/heads/${payments!.number}-payments-2`, created: true, commits: [] })
+  await githubWork(20, '0')
+  assert.equal(await stage(), 'to_build')
+  assert.deepEqual(await held(), [['Payments', 'Stripe account']])
+
+  // Its pull request merged into the task's branch: Built all the same, and
+  // listed on the task. The task waits in Work Started while the blocker holds it.
+  const into = handle.toLowerCase()
+  await w.github('pull_request', {
+    action: 'closed',
+    pull_request: {
+      number: 70,
+      title: 'Payments',
+      body: `Closes #${payments!.number}`,
+      html_url: `https://github.com/${w.repo.full_name}/pull/70`,
+      state: 'closed',
+      draft: false,
+      merged: true,
+      merged_at: new Date().toISOString(),
+      user: { login: 'yuri' },
+      head: { ref: `${payments!.number}-payments`, sha: 's70', repo: { id: w.repo.id } },
+      base: { ref: into },
+      author_association: 'MEMBER',
+    },
+  })
+  await githubWork(20, '0')
+  assert.equal(await stage(), 'built')
+  const read = (await (await w.call('GET', `/tasks/${task}`)).json()) as {
+    task: { list_id: string }
+    github: { pulls: { number: number; state: string }[] }
+  }
+  assert.equal(read.task.list_id, w.at.work_started)
+  assert.deepEqual(
+    read.github.pulls.map((p) => [p.number, p.state]),
+    [[70, 'merged']],
+  )
+  assert.deepEqual(await held(), [['Payments', 'Stripe account']])
+
+  // The blocker solved: nothing holds it, Internal Review.
+  assert.equal((await w.call('PATCH', `/blockers/${blocker.id}`, { stage: 'solved' })).status, 200)
+  assert.equal((await w.read(task)).task.list_id, w.at.internal_review)
+})
+
 /*
  * #186: the reviews and merging, as GitHub meets them. Whether the site is
  * launched decides when the task's own pull request — from its branch,
@@ -2453,12 +2521,17 @@ test('a switched site: a late word that an earlier pull request merged does not 
   const first = new Date(Date.now() - 60_000).toISOString()
   await w.merged(shown.handle)
   assert.ok((await w.task(shown.id)).merged_at)
-  // The client wants changes: reopened, its merge forgotten.
+  // The PM agent had it, for the merge to main.
+  assert.deepEqual((await w.task(shown.id)).assignee_ids, [w.agent])
+  // The client wants changes: reopened, its merge forgotten, and the owner's again, as its fix is (#200).
   const changes = await w.call('PATCH', `/blockers/${asked}`, { outcome: 'changes', fix: 'A bigger map' })
   assert.equal(changes.status, 200, await changes.clone().text())
   let t = await w.task(shown.id)
   assert.equal(t.list_id, w.at.work_started)
   assert.equal(t.merged_at, null)
+  assert.deepEqual(t.assignee_ids, [w.ctx.actorId])
+  const fix = (await w.read(shown.id)).issues.find((i) => i.title === 'A bigger map')
+  assert.equal(fix?.assignee_id, w.ctx.actorId)
   // GitHub's word about the first pull request, arriving late: not the fix's merge.
   await w.merged(shown.handle, first)
   t = await w.task(shown.id)

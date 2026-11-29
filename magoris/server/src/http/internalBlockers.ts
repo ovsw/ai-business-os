@@ -21,9 +21,11 @@ import { assigneesBelong } from './tasks.js'
  * one issue of a task, with a comment saying what is missing: that task or
  * issue is given to the project's owner, and the comment is pinned to the
  * top of the task while the marker is on. A person clears it with a
- * closing comment saying what planning missed: the task or issue goes back
- * to the agent that raised it, and the agent is woken — a person's act, so
- * the agent chain starts again (`notify`). Raising and clearing each write
+ * closing comment saying what planning missed — any person who may change
+ * the task, not only the project's owner (decided in #200). The task or
+ * issue goes back to the agent that raised it, and the agent is woken — a
+ * person's act, so the agent chain starts again (`notify`). Raising and
+ * clearing each write
  * an entry in the task's thread, in the same transaction.
  *
  * `POST /api/tasks/:id/internal-blockers` raises one, `POST

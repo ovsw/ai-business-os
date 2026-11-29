@@ -114,8 +114,12 @@ async function pull(r: Linked, p: Record<string, any>, byStages = false): Promis
   const inside = pr.head?.repo?.id === p.repository?.id || ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(pr.author_association)
   if (!inside) return
   const found = handlesIn(`${pr.title ?? ''}\n${pr.body ?? ''}\n${pr.head?.ref ?? ''}`, r.project_key)
-  /* And a handful of tasks, not a list: a pull request is about a few. */
-  const named = found.named.slice(0, 10)
+  /* And a handful of tasks, not a list: a pull request is about a few. In a
+     switched project, an issue's pull request into a task's own branch is
+     that task's too, and listed on it (#200). */
+  const base = String(pr.base?.ref ?? '').slice(0, 300)
+  const into = byStages ? handlesIn(base, r.project_key).named.find((n) => isTaskBranch(base, r.project_key, n)) : undefined
+  const named = [...new Set([...(into === undefined ? [] : [into]), ...found.named])].slice(0, 10)
   const closes = found.closes.filter((n) => named.includes(n))
 
   const tasks = await asLinker(r, async (tx) => {

@@ -77,6 +77,7 @@ import {
   IssuesOnTask,
   ReviewTask,
   SizePick,
+  WorkPlanning,
   WorkTriage,
   type StageMove,
 } from './workModel.jsx'
@@ -1254,6 +1255,23 @@ export function TaskDetail({
               </div>
             </Toolbar>
 
+            {/* Its internal blockers, pinned to the very top of the task
+            while they are on, above its title, issues and blockers (#200) —
+            `ui/internalBlockers.tsx`. */}
+            {internalBlockers.length > 0 && (
+              <InternalBlockersOnTask
+                key={`internal-blockers-${taskId}`}
+                blockers={internalBlockers}
+                canWrite={canWrite}
+                onChanged={() => {
+                  /* A read that set off before the clear answers with the
+                     blocker still on; only the one after it counts. */
+                  editedAt.set(taskId, Date.now())
+                  return load()
+                }}
+              />
+            )}
+
             {/*
           The title and what it is about, as one block.
 
@@ -1321,14 +1339,38 @@ export function TaskDetail({
                   taskId={taskId}
                   size={task.size ?? null}
                   onMove={stageMoveTo}
-                  onSplit={() => void load()}
+                  onSplit={(rows) => {
+                    editedAt.set(taskId, Date.now())
+                    /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
+                    behind.lay(rows as Row[])
+                    void load()
+                  }}
+                />
+              )}
+              {/* In Planning, a task can still be split into new tasks, which closes it (#200). */}
+              {canWrite && !(task.ancestors ?? []).length && byStages(lists) && stageNow === 'planning' && (
+                <WorkPlanning
+                  key={`planning-${task.id}`}
+                  taskId={taskId}
+                  onSplit={(rows) => {
+                    editedAt.set(taskId, Date.now())
+                    /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
+                    behind.lay(rows as Row[])
+                    void load()
+                  }}
                 />
               )}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
                 <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
               )}
               {byStages(lists) && (
-                <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />
+                <EndedReason
+                  stage={stageNow}
+                  rejected={task.rejected_reason ?? null}
+                  canceled={task.canceled_reason ?? null}
+                  projectId={projectId}
+                  projectKey={projectKey}
+                />
               )}
               {/* Internal Review: the owner's verdict, and the merge an
               approval waits for (#186) — `ui/workModel.tsx`. */}
@@ -1599,7 +1641,10 @@ export function TaskDetail({
                 {steps.length > 0 && (
                   <div className="flex items-center justify-between">
                     <SectionHead>{MORE.subTasks}</SectionHead>
-                    {canWrite && (
+                    {/* Not where the project works by stages: a task is broken
+                        down into issues there, so the parts it already has
+                        stay and no more are offered (#200). */}
+                    {canWrite && !byStages(lists) && (
                       <Round icon="plusThin" label={MORE.addSubTask} testId="add-subtask" on={adding} onPress={() => setAdding(!adding)} />
                     )}
                   </div>
@@ -1672,7 +1717,7 @@ export function TaskDetail({
                     there sit side by side, one row, not one above the other. */}
                 {/* Not "Add a blocker" where the project works by stages:
                     what holds a task there is an external blocker (#179). */}
-                {canWrite && steps.length === 0 && (!adding || (!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking)) && (
+                {canWrite && !byStages(lists) && steps.length === 0 && (!adding || ((task.blocked_by ?? []).length === 0 && !blocking)) && (
                   <div className="flex flex-wrap gap-2">
                     {!adding && (
                       <button
@@ -1817,22 +1862,6 @@ export function TaskDetail({
 
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} />
-
-            {/* Its internal blockers, pinned to the top of the thread while
-            they are on — `ui/internalBlockers.tsx`. */}
-            {internalBlockers.length > 0 && (
-              <InternalBlockersOnTask
-                key={`internal-blockers-${taskId}`}
-                blockers={internalBlockers}
-                canWrite={canWrite}
-                onChanged={() => {
-                  /* A read that set off before the clear answers with the
-                     blocker still on; only the one after it counts. */
-                  editedAt.set(taskId, Date.now())
-                  return load()
-                }}
-              />
-            )}
 
             <Discussion
               title={HEADS.comments}

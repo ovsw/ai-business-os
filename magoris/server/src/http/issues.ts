@@ -6,7 +6,7 @@ import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { LINES, doer, notify } from '../notify.js'
 import { ISSUE_RANK, SET_HERE, issuesOf, taskStageFromIssues } from '../issues.js'
-import { heldBy, issueHolder } from '../blockers.js'
+import { type Holder, heldBy, issueHolder } from '../blockers.js'
 import { record } from './activity.js'
 import { forbidden, mayEdit, missing } from './objects.js'
 import { assigneesBelong } from './tasks.js'
@@ -188,10 +188,15 @@ issues.patch('/issues/:id', async (c) => {
       }
     }
     /* Not started while an external blocker holds it — named, or its whole
-       task held (#184). The refusal names the blocker. */
-    if (ISSUE_RANK[stage] >= ISSUE_RANK.building && ISSUE_RANK[i.stage] < ISSUE_RANK.building) {
+       task held (#184). The refusal names the blocker. A merge is let
+       through: Built is work already done, and a refused one was lost,
+       since nothing replays it once the blocker closes (#200). */
+    if (stage === 'building' && ISSUE_RANK[i.stage] < ISSUE_RANK.building) {
       const holder = await issueHolder(tx, id)
-      if (holder) return heldBy(holder)
+      if (holder) {
+        if (ctx.viaGithub) await heldOnTask(tx, ctx, { ...i, id }, holder)
+        return heldBy(holder)
+      }
     }
     const assignee = d.assignee_id !== undefined ? d.assignee_id : i.assignee_id
     const newly = assignee !== i.assignee_id
@@ -224,6 +229,32 @@ issues.patch('/issues/:id', async (c) => {
   if (typeof done === 'string') return c.json({ error: { code: 'conflict', message: done } }, 409)
   return c.json(done)
 })
+
+/**
+ * A branch or pull request that names a held issue, refused: said in the
+ * task's thread, as GitHub's moves are, so whoever reads the task sees why
+ * the issue did not start (#200). Once for each issue and blocker — every
+ * push and edit to the pull request asks again.
+ */
+async function heldOnTask(
+  tx: Tx,
+  ctx: AuthContext,
+  i: { id: string; task_id: string; project_id: string; title: string },
+  holder: Holder,
+): Promise<void> {
+  const [said] = await tx`
+    select 1 from activity_event
+    where workspace_id = ${ctx.workspaceId} and object_id = ${i.task_id} and object_type = 'task'
+      and meta->>'issue_id' = ${i.id} and meta->>'blocker_id' = ${holder.id}
+    limit 1`
+  if (said) return
+  await record(tx, ctx, 'task.update', {
+    projectId: i.project_id,
+    objectType: 'task',
+    objectId: i.task_id,
+    meta: { issue: i.title, held_by: holder.needed, issue_id: i.id, blocker_id: holder.id },
+  })
+}
 
 /**
  * An issue deleted or transferred away on GitHub leaves its task: GitHub's

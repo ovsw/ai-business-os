@@ -279,6 +279,12 @@ test('a task with issues is moved into Work Started and Internal Review by Magor
   // Not straight from Planning: said as what is wrong, that it has not been started.
   assert.match(await refusal(await move(chore, at.done)), /still in Planning, so it hasn’t been started/)
   for (const to of [at.planned, at.work_started, at.internal_review]) {
+    if (to === at.internal_review) {
+      const said = await call('POST', `/tasks/${chore}/comments`, me.token, {
+        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Renewed: https://example.com' }] }] },
+      })
+      assert.equal(said.status, 201)
+    }
     assert.equal((await move(chore, to)).status, 200, `to ${to}`)
   }
   const other = await planning(me.token, p, at, 'Update the footer year', 'tiny')

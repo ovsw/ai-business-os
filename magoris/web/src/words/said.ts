@@ -135,6 +135,8 @@ export const VERBS = say({
   /* A task's issues, in a project working by stages (#183). */
   addedIssue: ['added an issue to', 'a ajouté un ticket à'],
   changedIssue: ['changed an issue of', 'a modifié un ticket de'],
+  /* A branch or pull request naming an issue a blocker holds (#200). */
+  heldIssue: ['couldn’t start an issue of', 'n’a pas pu démarrer un ticket de'],
   removedIssue: ['removed an issue from', 'a retiré un ticket de'],
   /* The external blockers that hold a task (#184). */
   addedBlocker: ['added a blocker to', 'a ajouté un blocage à'],
@@ -185,6 +187,7 @@ export const ALONE = say<Record<string, readonly [string, string]>>({
   labelled: [both('labelled it'), ['l’a étiqueté', 'l’a étiquetée']],
   addedIssue: [both('added an issue'), both('a ajouté un ticket')],
   changedIssue: [both('changed an issue'), both('a modifié un ticket')],
+  heldIssue: [both('couldn’t start an issue'), both('n’a pas pu démarrer un ticket')],
   removedIssue: [both('removed an issue'), both('a retiré un ticket')],
   addedBlocker: [both('added a blocker'), both('a ajouté un blocage')],
   solvedBlocker: [both('solved a blocker'), both('a résolu un blocage')],
@@ -236,6 +239,8 @@ export const DETAIL = say({
   movedTo: [(to: string) => `to ${to}`, (to: string) => `vers ${to}`],
   /* An issue of a task, by its title, and the stage it went to (#183). */
   issueNamed: [(title: string) => `“${title}”`, (title: string) => `« ${title} »`],
+  /* The external blocker that kept an issue from starting (#200). */
+  heldBy: [(needed: string) => `held by “${needed}”`, (needed: string) => `bloqué par « ${needed} »`],
   /* Why a blocker was dropped (#184). */
   because: [(why: string) => `because ${why}`, (why: string) => `car ${why}`],
   /* The reviews (#186): Client Review skipped, the fix asked for, the

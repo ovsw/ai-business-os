@@ -144,6 +144,8 @@ test('Triage, Planning and Internal Review give the task to the project’s owne
 
   // Into Internal Review, by the agent that did the work: the owner's, and
   // the history says who it was given to.
+  const done = await tool(pm.token, 'comment', { object_type: 'task', object_id: byMember, body: 'Done: https://example.com/result' })
+  assert.ok(!done.refused, done.text)
   const moved = await tool(pm.token, 'update_task', { task_id: byMember, list_id: at.internal_review })
   assert.ok(!moved.refused, moved.text)
   assert.deepEqual(await whoOn(me.token, byMember), [me.ctx.actorId])
@@ -152,12 +154,18 @@ test('Triage, Planning and Internal Review give the task to the project’s owne
     feed.events.some((e) => e.meta.moved_to === 'Internal Review' && (e.meta.given_ids as string[] | undefined)?.[0] === me.ctx.actorId),
   )
 
-  // Split from a request: the request and each new task are the owner's in Planning.
+  // Split from a request: each new task is the owner's in Planning.
   const ask = await make(me.token, p, { title: 'A whole site' })
   const split = await json<{ tasks: { id: string }[] }>(
-    call('POST', `/tasks/${ask}/split`, me.token, { size: 'large', tasks: [{ title: 'Home', size: 'small' }] }),
+    call('POST', `/tasks/${ask}/split`, me.token, {
+      tasks: [
+        { title: 'Home', size: 'small' },
+        { title: 'Shop', size: 'medium' },
+      ],
+    }),
   )
-  for (const id of [ask, ...split.tasks.map((x) => x.id)]) assert.deepEqual(await whoOn(me.token, id), [me.ctx.actorId])
+  assert.equal(split.tasks.length, 2)
+  for (const { id } of split.tasks) assert.deepEqual(await whoOn(me.token, id), [me.ctx.actorId])
 
   // A copy arrives in Triage, the owner's, keeping one assignee.
   const copied = await json<{ id: string }>(call('POST', `/tasks/${byMember}/duplicate`, me.token, {}))
