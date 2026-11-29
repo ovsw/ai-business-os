@@ -47,6 +47,11 @@ Triage → Planning → Planned → Work Started → Internal Review → Client 
 - **Planning** is the work of finding out what the request involves: the
   goal, what it takes to reach it, and the path. It takes hours or days.
   One request can become several tasks.
+- **A split closes the original.** A request in Triage or a task in
+  Planning split into new tasks goes to Canceled, with the reason "Split
+  into STU-17, STU-18", and needs no size of its own. Every piece is a new
+  task in Planning with its own size, saying "Split from" the original. A
+  split into one task replaces the original.
 - **A task leaves Planning only when every one of its issues is specced.**
 - **Internal Review is mandatory**, whoever did the work. The one exception
   is a tiny chore Ovi did himself.

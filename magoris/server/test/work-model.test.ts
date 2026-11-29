@@ -234,45 +234,84 @@ test('the stage lists cannot be deleted or change whether they finish, and Triag
   assert.equal(lists.length, 9)
 })
 
-test('one request is turned into several tasks in Planning, each with its size', async () => {
+test('a split closes the request in Canceled and makes every piece a new task in Planning, each with its size', async () => {
   const me = await makeOwner()
   const { p, at } = await switched(me.token, 'Splitting')
+  const key = (await json<{ key: string }>(call('GET', `/projects/${p}`, me.token))).key
   const ask = await make(me.token, p, { title: 'A whole new site' })
+  const sub = await make(me.token, p, { title: 'A part of it', parent_id: ask })
+  const waiting = await make(me.token, p, { title: 'Already planned' })
+  await call('PATCH', `/tasks/${waiting}`, me.token, { list_id: at.planning, size: 'small' })
   const parts = [
     { title: 'Home page', size: 'medium' },
     { title: 'Contact form', size: 'small' },
   ]
-  // Still a request, it needs its own size to be accepted.
-  assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /size/)
+  // No size is asked of the request: it is closed, not accepted. One sent by
+  // an older screen is ignored.
   const r = await call('POST', `/tasks/${ask}/split`, me.token, { size: 'large', tasks: parts })
   assert.equal(r.status, 201)
-  const { tasks, rows } = (await r.json()) as { tasks: { id: string; number: number }[]; rows: { id: string; list_id: string }[] }
-  assert.equal(tasks.length, 2)
-  // The request and its parts as the list draws them, for the screen that asked to put in place.
-  assert.deepEqual(rows.map((x) => x.id).sort(), [ask, ...tasks.map((t) => t.id)].sort())
-  assert.ok(rows.every((x) => x.list_id === at.planning))
-  const request = await taskOf(me.token, ask)
-  assert.equal(request.list_id, at.planning)
-  assert.equal(request.size, 'large')
-  for (const [i, made] of tasks.entries()) {
-    const t = await taskOf(me.token, made.id)
-    assert.equal(t.list_id, at.planning)
-    assert.equal(t.title, parts[i]!.title)
-    assert.equal(t.size, parts[i]!.size)
+  const { tasks, rows, canceled_reason } = (await r.json()) as {
+    tasks: { id: string; number: number }[]
+    rows: { id: string; list_id: string }[]
+    canceled_reason: string
   }
-  // From Planning again, more of them; from anywhere later, refused.
-  assert.equal((await call('POST', `/tasks/${ask}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] })).status, 201)
-  // Tiny, it leaves Planning without an issue (#183).
-  assert.equal((await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planned, size: 'tiny' })).status, 200)
+  assert.equal(tasks.length, 2)
+  const handles = tasks.map((t) => `${key}-${t.number}`)
+  assert.equal(canceled_reason, `Split into ${handles.join(', ')}`)
+
+  // The request: in Canceled, with the reason naming what replaced it, finished, its size untouched.
+  const request = await taskOf(me.token, ask)
+  assert.equal(request.list_id, at.canceled)
+  assert.equal(request.canceled_reason, `Split into ${handles.join(', ')}`)
+  assert.ok(request.completed_at)
+  assert.equal(request.size, null)
+  // Its subtask follows it.
+  assert.equal((await taskOf(me.token, sub)).list_id, at.canceled)
+  // Its history says where it went and why.
+  const feed = await json<{ events: { meta: Record<string, unknown> }[] }>(call('GET', `/activity?object=${ask}`, me.token))
+  assert.ok(feed.events.some((e) => e.meta.moved_to === 'Canceled' && e.meta.moved_from === 'Triage' && e.meta.reason === canceled_reason))
+
+  // The new tasks: in Planning at the top, in the order given, each with its size and a link back.
+  for (const [i, made] of tasks.entries()) {
+    const t = await json<{ task: Task & { body: unknown } }>(call('GET', `/tasks/${made.id}`, me.token))
+    assert.equal(t.task.list_id, at.planning)
+    assert.equal(t.task.title, parts[i]!.title)
+    assert.equal(t.task.size, parts[i]!.size)
+    const body = JSON.stringify(t.task.body)
+    assert.ok(body.includes('"taskref"') && body.includes(ask), body)
+  }
+  const planning = await json<{ tasks: { id: string; list_id: string; parent_id: string | null }[] }>(
+    call('GET', `/projects/${p}/tasks?list=${at.planning}`, me.token),
+  )
+  const order = planning.tasks.filter((x) => !x.parent_id).map((x) => x.id)
+  assert.deepEqual(order.slice(0, 3), [...tasks.map((t) => t.id), waiting])
+
+  // The original, its subtask and the new tasks as the list draws them, for the screen that asked to put in place.
+  assert.deepEqual(rows.map((x) => x.id).sort(), [ask, sub, ...tasks.map((t) => t.id)].sort())
+  for (const x of rows) assert.equal(x.list_id, x.id === ask || x.id === sub ? at.canceled : at.planning)
+
+  // Closed, it is not split again.
   assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /Triage or a task in Planning/)
 
-  // A request already given a size is split with that size.
-  const sized = await make(me.token, p, { title: 'A shop' })
-  assert.equal((await call('PATCH', `/tasks/${sized}`, me.token, { size: 'small' })).status, 200)
-  assert.equal((await call('POST', `/tasks/${sized}/split`, me.token, { tasks: parts })).status, 201)
-  const kept = await taskOf(me.token, sized)
-  assert.equal(kept.list_id, at.planning)
-  assert.equal(kept.size, 'small')
+  // From Planning too, into a single task, which replaces it.
+  const one = tasks[0]!.id
+  const again = await json<{ tasks: { number: number }[] }>(
+    call('POST', `/tasks/${one}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] }),
+  )
+  const replaced = await taskOf(me.token, one)
+  assert.equal(replaced.list_id, at.canceled)
+  assert.equal(replaced.canceled_reason, `Split into ${key}-${again.tasks[0]!.number}`)
+  const feedTwo = await json<{ events: { meta: Record<string, unknown> }[] }>(call('GET', `/activity?object=${one}`, me.token))
+  assert.ok(feedTwo.events.some((e) => e.meta.moved_to === 'Canceled' && e.meta.moved_from === 'Planning'))
+
+  // From anywhere later, refused; and at least one new task is asked.
+  assert.equal((await call('PATCH', `/tasks/${waiting}`, me.token, { list_id: at.planned, size: 'tiny' })).status, 200)
+  assert.match(await refusal(await call('POST', `/tasks/${waiting}/split`, me.token, { tasks: parts })), /Triage or a task in Planning/)
+  const empty = await make(me.token, p, { title: 'Nothing in it' })
+  assert.equal((await call('POST', `/tasks/${empty}/split`, me.token, { tasks: [] })).status, 400)
+  assert.equal((await taskOf(me.token, empty)).list_id, at.triage)
+  // A subtask is not split.
+  assert.match(await refusal(await call('POST', `/tasks/${sub}/split`, me.token, { tasks: parts })), /subtask/)
 })
 
 test('a project that has not been switched behaves as before', async () => {

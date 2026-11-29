@@ -53,24 +53,28 @@ export const WORK_MODEL = say({
     'Affiché sur la tâche sous son titre, pour que quiconque l’ouvre sache pourquoi.',
   ],
   split: ['Split', 'Découper'],
+  /* A split closes the request or task: the new tasks replace it (#200). */
   splitHint: [
-    'This request becomes one task in Planning, with the tasks below beside it.',
-    'Cette demande devient une tâche en planification, avec les tâches ci-dessous à côté.',
+    'Splitting closes this request: it moves to Canceled, and the tasks below replace it in Planning, each with its own size.',
+    'Découper ferme cette demande : elle passe dans « Annulée », et les tâches ci-dessous la remplacent en planification, chacune avec sa taille.',
   ],
-  /* A task in Planning, split: it stays where it is (#200). */
   splitHintPlanning: [
-    'This task stays in Planning, with the tasks below beside it.',
-    'Cette tâche reste en planification, avec les tâches ci-dessous à côté.',
+    'Splitting closes this task: it moves to Canceled, and the tasks below replace it in Planning, each with its own size.',
+    'Découper ferme cette tâche : elle passe dans « Annulée », et les tâches ci-dessous la remplacent en planification, chacune avec sa taille.',
   ],
   splitTitle: ['Title of a task', 'Titre d’une tâche'],
   splitExample: ['e.g. Contact form', 'ex. Formulaire de contact'],
   splitTip: [
-    'Each title becomes a task of its own in Planning, with the size beside it.',
-    'Chaque titre devient une tâche à part en planification, avec la taille à côté.',
+    'Each title becomes a new task in Planning, with the size beside it.',
+    'Chaque titre devient une nouvelle tâche en planification, avec la taille à côté.',
   ],
   splitAdd: ['Add a task', 'Ajouter une tâche'],
   splitGo: ['Split into tasks', 'Découper en tâches'],
   pickSize: ['Pick a size first.', 'Choisissez d’abord une taille.'],
+  pickSizes: ['Pick a size for each task.', 'Choisissez une taille pour chaque tâche.'],
+  /* Under the title of what was split, before the handles of what replaced it. */
+  splitInto: ['Split into', 'Découpée en'],
+  and: ['and', 'et'],
 
   /* A task after Triage. */
   cancel: ['Cancel task', 'Annuler la tâche'],

@@ -491,8 +491,6 @@ export const ERRORS_FR: Record<string, string> = {
   'Only a request in Triage or a task in Planning can be split.':
     'Seule une demande au triage ou une tâche en planification peut être découpée.',
   'A subtask can’t be split.': 'Une sous-tâche ne peut pas être découpée.',
-  'Give it a size — large, medium, small or tiny — to accept it.':
-    'Donnez-lui une taille — grande, moyenne, petite ou minuscule — pour l’accepter.',
   /* `http/blockers.ts` and `http/workModel.ts`: external blockers (#184). */
   'Only a task in a project that works by stages has external blockers.':
     'Seule une tâche d’un projet qui travaille par étapes a des blocages externes.',

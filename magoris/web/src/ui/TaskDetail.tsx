@@ -1340,20 +1340,19 @@ export function TaskDetail({
                   size={task.size ?? null}
                   onMove={stageMoveTo}
                   onSplit={(rows) => {
-                    /* The request and its parts join the list behind from the answer. */
+                    /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
                     behind.lay(rows as Row[])
                     void load()
                   }}
                 />
               )}
-              {/* In Planning, a task can still be split into several (#200). */}
+              {/* In Planning, a task can still be split into new tasks, which closes it (#200). */}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && stageNow === 'planning' && (
                 <WorkPlanning
                   key={`planning-${task.id}`}
                   taskId={taskId}
-                  size={task.size ?? null}
                   onSplit={(rows) => {
-                    /* The request and its parts join the list behind from the answer. */
+                    /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
                     behind.lay(rows as Row[])
                     void load()
                   }}
@@ -1363,7 +1362,13 @@ export function TaskDetail({
                 <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
               )}
               {byStages(lists) && (
-                <EndedReason stage={stageNow} rejected={task.rejected_reason ?? null} canceled={task.canceled_reason ?? null} />
+                <EndedReason
+                  stage={stageNow}
+                  rejected={task.rejected_reason ?? null}
+                  canceled={task.canceled_reason ?? null}
+                  projectId={projectId}
+                  projectKey={projectKey}
+                />
               )}
               {/* Internal Review: the owner's verdict, and the merge an
               approval waits for (#186) — `ui/workModel.tsx`. */}

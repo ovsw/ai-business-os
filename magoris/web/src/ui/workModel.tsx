@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
 import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
+import { format, goTo, type Route } from '../data/route.js'
 import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
 import { Icon } from './glyphs.jsx'
 import { Labelled } from './blockers.jsx'
@@ -10,7 +11,8 @@ import { Labelled } from './blockers.jsx'
  * The work model on a task's screen (ovsw/ai-business-os#181), Magoris's
  * own: its size, a request in Triage accepted with a size, split or
  * rejected, a task in Planning split, and a task after Triage canceled. Each act is a move through
- * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting.
+ * the same door a drag uses, `PATCH /api/tasks/:id`, apart from splitting,
+ * which closes the original in Canceled and makes new tasks in its place.
  */
 
 /** Whether a project works by stages: its lists carry them. */
@@ -97,6 +99,7 @@ function Reason({
   const [text, setText] = useState('')
   return (
     <form
+      {...notALogin}
       className="flex items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
@@ -131,8 +134,8 @@ function Reason({
 }
 
 /**
- * A request in Triage: accepted into Planning with a size, split into
- * several tasks there, or rejected with a reason.
+ * A request in Triage: accepted into Planning with a size, split into new
+ * tasks there — which closes it — or rejected with a reason.
  */
 export function WorkTriage({
   lists,
@@ -145,7 +148,7 @@ export function WorkTriage({
   taskId: string
   size: string | null
   onMove: StageMove
-  /** After a split, with the rows it made, for the screen to read the task again and the list behind to take them. */
+  /** After a split, with the rows it changed and made, for the screen to read the task again and the list behind to take them. */
   onSplit: (rows: unknown[]) => void
 }) {
   const [picked, setPicked] = useState<string | null>(size)
@@ -203,28 +206,17 @@ export function WorkTriage({
           onSay={(why) => void onMove({ list_id: rejected.id, reason: why })}
         />
       )}
-      {asking === 'split' && <SplitForm taskId={taskId} size={picked} hint={W.splitHint} onSplit={onSplit} />}
+      {asking === 'split' && <SplitForm taskId={taskId} hint={W.splitHint} onSplit={onSplit} />}
     </div>
   )
 }
 
 /**
- * One request or task split into several tasks in Planning: their titles,
- * each with its size. In Triage it carries the size the request is accepted
- * with; in Planning the task keeps its own (#200).
+ * One request or task replaced by new tasks in Planning: their titles, each
+ * with its size. The original is closed in Canceled, so it needs no size of
+ * its own (#200).
  */
-function SplitForm({
-  taskId,
-  size,
-  hint,
-  onSplit,
-}: {
-  taskId: string
-  /** The request's own size, sent with the split; null in Triage before one is picked. */
-  size: string | null
-  hint: string
-  onSplit: (rows: unknown[]) => void
-}) {
+function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; onSplit: (rows: unknown[]) => void }) {
   const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
   const [trouble, setTrouble] = useState<string | null>(null)
   /* Sent once: a second press while the first is on its way would make every task twice. */
@@ -235,14 +227,14 @@ function SplitForm({
     if (sending.current) return
     setTrouble(null)
     const tasks = parts.filter((p) => p.title.trim())
-    if (!size || tasks.some((p) => !p.size)) return setTrouble(W.pickSize)
     if (!tasks.length) return
+    if (tasks.some((p) => !p.size)) return setTrouble(W.pickSizes)
     sending.current = true
     setSplitting(true)
     try {
       const made = await api<{ rows?: unknown[] }>(`/tasks/${taskId}/split`, {
         method: 'POST',
-        body: JSON.stringify({ size, tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
+        body: JSON.stringify({ tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
       })
       onSplit(made.rows ?? [])
     } catch (e) {
@@ -256,6 +248,7 @@ function SplitForm({
   return (
     <>
       <form
+        {...notALogin}
         className="flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault()
@@ -303,8 +296,8 @@ function SplitForm({
   )
 }
 
-/** A task in Planning, split into several there, as a request in Triage can be (#200). */
-export function WorkPlanning({ taskId, size, onSplit }: { taskId: string; size: string | null; onSplit: (rows: unknown[]) => void }) {
+/** A task in Planning, split into new tasks there, as a request in Triage can be (#200). */
+export function WorkPlanning({ taskId, onSplit }: { taskId: string; onSplit: (rows: unknown[]) => void }) {
   const [asking, setAsking] = useState(false)
   return (
     <div data-testid="work-planning" className="mt-3 flex flex-col gap-2">
@@ -317,7 +310,6 @@ export function WorkPlanning({ taskId, size, onSplit }: { taskId: string; size: 
       {asking && (
         <SplitForm
           taskId={taskId}
-          size={size}
           hint={W.splitHintPlanning}
           onSplit={(rows) => {
             setAsking(false)
@@ -357,8 +349,58 @@ export function CancelTask({ lists, stage, onMove }: { lists: Placed[]; stage: s
   )
 }
 
-/** Why a task ended in Rejected or Canceled, said under its title. */
-export function EndedReason({ stage, rejected, canceled }: { stage: string | null; rejected?: string | null; canceled?: string | null }) {
+/** The reason a split writes on what it closed: "Split into STU-17, STU-18" (`http/workModel.ts`). */
+const SPLIT_INTO = /^Split into ([A-Za-z0-9]+-\d+(?:, [A-Za-z0-9]+-\d+)*)$/
+
+/** A task's handle, as a link to it: opened here, or in a new tab as any link. */
+function HandleLink({ handle, projectId, projectKey }: { handle: string; projectId: string; projectKey: string }) {
+  const [key, n] = [handle.slice(0, handle.lastIndexOf('-')), Number(handle.slice(handle.lastIndexOf('-') + 1))]
+  if (key.toLowerCase() !== projectKey.toLowerCase()) return <>{handle}</>
+  const to: Route = { view: 'projects', projectId, tool: 'tasks', at: n }
+  return (
+    <a
+      href={format(to)}
+      data-split-into={handle}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        goTo(to)
+      }}
+      className="font-medium text-ink underline decoration-[var(--line)] underline-offset-2 mouse:hover:decoration-current"
+    >
+      {handle}
+    </a>
+  )
+}
+
+/** Why a task ended in Rejected or Canceled, said under its title. Split, it names what replaced it, each a link. */
+export function EndedReason({
+  stage,
+  rejected,
+  canceled,
+  projectId,
+  projectKey,
+}: {
+  stage: string | null
+  rejected?: string | null
+  canceled?: string | null
+  projectId: string
+  projectKey: string
+}) {
+  const into = stage === 'canceled' && canceled ? SPLIT_INTO.exec(canceled)?.[1]?.split(', ') : undefined
+  if (into) {
+    return (
+      <p data-testid="work-ended" data-split className="mt-3 rounded-[12px] px-4 py-2 text-sm text-ink-2 bg-sunken">
+        {W.splitInto}{' '}
+        {into.map((h, i) => (
+          <span key={h}>
+            {i > 0 && (i === into.length - 1 ? ` ${W.and} ` : ', ')}
+            <HandleLink handle={h} projectId={projectId} projectKey={projectKey} />
+          </span>
+        ))}
+      </p>
+    )
+  }
   const said =
     stage === 'rejected' && rejected ? W.rejectedBecause(rejected) : stage === 'canceled' && canceled ? W.canceledBecause(canceled) : null
   if (!said) return null
@@ -442,6 +484,7 @@ export function ReviewTask({
           </div>
           {backing && (
             <form
+              {...notALogin}
               className="flex flex-col gap-1"
               onSubmit={(e) => {
                 e.preventDefault()
@@ -610,6 +653,7 @@ export function IssuesOnTask({
           <>
             {issues.length > 0 && <Hairline inset={16} />}
             <form
+              {...notALogin}
               className="flex items-end gap-2 px-4 py-2"
               onSubmit={(e) => {
                 e.preventDefault()
