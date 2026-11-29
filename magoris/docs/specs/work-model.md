@@ -152,7 +152,8 @@ needs something from Ovi: a decision, a file, a login.
   The comment stays pinned to the top while the marker is on.
 - **Clearing it:** Ovi provides what was missing and writes a closing
   comment with one line on what planning missed. Magoris hands that task or
-  issue back to the agent that raised it and wakes it.
+  issue back to the agent that raised it and wakes it. Any person who can
+  change the task may clear it, not only Ovi (decided in #200).
 - **Two at once do not interfere.** Each marker sits on its own issue and
   moves only that issue, so two stuck issues in one task are two entries on
   Ovi's worklist, and clearing one leaves the other with him.
