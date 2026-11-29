@@ -12,6 +12,7 @@ import { BlockerReach, IssueStage, lineForTask, Priority, Repeat, TaskSize } fro
 import { z } from 'zod'
 import { readMarkdown } from './markdownPool.js'
 import { lineAt, nameTask, splitLines, titleOf } from './taskLines.js'
+import { readAddress } from '../magorisAddress.js'
 import { markdown } from '../prompt.js'
 import { VERSION } from '../version.js'
 import { namesAsMentions, typesAt, type Nameable } from '../naming.js'
@@ -44,7 +45,7 @@ type Doc = { type: string; attrs?: Record<string, unknown>; content?: Doc[] }
  */
 const INSTRUCTIONS = `Magoris is a project manager: projects hold tasks, Docs, announcements and chat.
 
-Links: every project, task, document and announcement in an answer carries a \`url\`, the address it opens at in Magoris. Link to things with that url, exactly as given. Never build or guess an address.
+Links: every project, task, document and announcement in an answer carries a \`url\`, the address it opens at in Magoris. Link to things with that url, exactly as given. Never build or guess an address. A tool that takes a task, a document, a file or an announcement takes that url too.
 
 Where things go: a brief, a spec or notes are documents in Docs (create_doc). What a task is for, what it needs and how to know it is done go in the task's description (create_task or update_task), not in a comment. An announcement (create_post) is news or a decision for everyone on the project. Comments are for talking about something.
 
@@ -607,13 +608,50 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    * search, which puts a task named by its handle first, and is taken only
    * when the number is the one asked for: a near miss is not the task.
    */
-  /* A task by its id or its handle, like ACM-41 — found through search and
-     taken only when the number matches. */
+  /*
+   * A thing by its address — `…/{workspace}/{project}/tasks/15` — as Magoris
+   * gives it in every answer's `url` and a person copies it from the browser
+   * (ovsw/ai-business-os#203). Only this site's and this workspace's: a
+   * connection is one workspace's. A query, a fragment and anything after
+   * the number are not part of it. What it opens is then asked for as the
+   * person, so an address opens nothing their rights would not.
+   */
+  type Kind = 'task' | 'post' | 'file'
+  const WHAT: Record<Kind, string> = { task: 'task', post: 'announcement', file: 'document or file' }
+  const TASK_NAMED = 'Name a task by its id, its handle like ACM-41, or its address in this workspace.'
+  const isAddress = (said: string) => /^https?:\/\//i.test(said.trim())
+  let slugs: Promise<Map<string, string>> | null = null
+  const projectBySlug = async (slug: string) => {
+    slugs ??= (call('/api/projects?limit=200') as Promise<{ projects: { id: string; slug: string }[] }>).then(
+      (said) => new Map(said.projects.map((p) => [p.slug.toLowerCase(), p.id])),
+    )
+    return (await slugs).get(slug.toLowerCase()) ?? null
+  }
+  const atAddress = async (said: string, kinds: Kind[], refusal: string): Promise<string> => {
+    const a = readAddress(said, site, { loose: true })
+    if (!a || a.kind === 'project' || !kinds.includes(a.kind) || a.ws.toLowerCase() !== (await workspace()).toLowerCase()) {
+      throw new Error(refusal)
+    }
+    if (a.id) return a.id
+    const gone = new Error(`No ${WHAT[a.kind]} at ${said.trim()} that you can see.`)
+    const project = await projectBySlug(a.project)
+    if (!project) throw gone
+    try {
+      return ((await call(`/api/projects/${project}/at/${a.number}?kind=${a.kind}`)) as { id: string }).id
+    } catch (e) {
+      throw /^not_found:/.test((e as Error).message) ? gone : e
+    }
+  }
+
+  /* A task by its id, its handle like ACM-41 or its address. The handle goes
+     through search and is taken only when the number matches. Written as
+     search reads it (`http/search.ts`): `ACM41` is ACM and 41. */
   const taskNamed = async (task: string): Promise<string> => {
     const id = task.trim()
     if (z.uuid().safeParse(id).success) return id
-    const asked = /^([a-z0-9]+)-?(\d+)$/i.exec(id)
-    if (!asked) throw new Error('Name a task by its id or its handle, like ACM-41.')
+    if (isAddress(id)) return atAddress(id, ['task'], TASK_NAMED)
+    const asked = /^([a-z]{1,3}\d*)-(\d{1,9})$/i.exec(id) ?? /^([a-z]{1,3})(\d{1,9})$/i.exec(id)
+    if (!asked) throw new Error(TASK_NAMED)
     const { results } = (await call(`/api/search?${new URLSearchParams({ q: id, type: 'task' })}`)) as {
       results: { id: string; number: number | null }[]
     }
@@ -621,10 +659,31 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     if (!found) throw new Error(`No task ${id.toUpperCase()} that you can see.`)
     return found.id
   }
+  /* An announcement, or a document or file, by its id or its address. */
+  const postNamed = async (post: string): Promise<string> => {
+    const id = post.trim()
+    if (z.uuid().safeParse(id).success) return id
+    return atAddress(id, ['post'], 'Name an announcement by its id or its address in this workspace.')
+  }
+  const fileNamed = async (file: string): Promise<string> => {
+    const id = file.trim()
+    if (z.uuid().safeParse(id).success) return id
+    return atAddress(id, ['file'], 'Name a document or file by its id or its address in this workspace.')
+  }
+  /* A task, an announcement or a document by its id or its address, or a task by its handle. */
+  const anyNamed = async (thing: string): Promise<string> => {
+    const id = thing.trim()
+    if (z.uuid().safeParse(id).success) return id
+    if (isAddress(id)) {
+      return atAddress(id, ['task', 'post', 'file'], 'Name it by its id, a task’s handle like ACM-41, or its address in this workspace.')
+    }
+    return taskNamed(id)
+  }
+  const TASK = 'The task’s id, its handle like ACM-41, or its address.'
 
   made.read_task = server.tool(
     'read_task',
-    'One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. In a project that works by stages, also its stage, its issues with their stages, the external blockers that hold it, its internal blockers and whether it is waiting on the client. Takes the task id or its handle, like ACM-41.',
+    'One task with its description, subtasks, comments and labels, plus the lists of its project and its instructions for agents when it has them. In a project that works by stages, also its stage, its issues with their stages, the external blockers that hold it, its internal blockers and whether it is waiting on the client. Takes the task’s id, its handle like ACM-41, or its address (the url Magoris gives it).',
     { task: z.string() },
     async ({ task }) => {
       const id = await taskNamed(task)
@@ -712,7 +771,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     'update_task',
     'Change a task or a subtask: its title, its description (Markdown, replaces the old one), its list, who has it, its date, priority, labels, sprint, how it repeats, whether it is done, and what it is blocked by. Finishing a task that repeats makes the next one. In a project that works by stages, its list is its stage, with its size and the reason for rejecting or canceling it; a move the stages do not allow is refused with the reason, and what holds a task there is an external blocker (add_external_blocker), not blocked_by.',
     {
-      task_id: z.uuid(),
+      task_id: z.string().describe(TASK),
       title: z.string().optional(),
       /** Its body, whole, in Markdown — what it says, not a comment on it. */
       description: z.string().optional(),
@@ -738,7 +797,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
       cycle_id: z.uuid().nullish(),
       /** Files from upload_file, put at the end of it — or write `![caption](file:<id>)` on a line of its own. */
       attachments: z.array(z.uuid()).optional(),
-      /** Tasks it now waits on, by id or handle like ACM-41. */
+      /** Tasks it now waits on, by id, handle like ACM-41, or address. */
       blocked_by_add: z.array(z.string()).max(50).optional(),
       /** Tasks it no longer waits on, by id or handle. */
       blocked_by_remove: z.array(z.string()).max(50).optional(),
@@ -748,7 +807,8 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
       /** In a project that works by stages: why it is rejected or canceled, sent with that move. */
       reason: z.string().optional(),
     },
-    async ({ task_id, description, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
+    async ({ task_id: named_, description, label_ids, attachments, blocked_by_add, blocked_by_remove, ...patch }) => {
+      const task_id = await taskNamed(named_)
       /* "Blocked by" is not used in a project that works by stages: what
          holds a task there is an external blocker (#179, #188). Said before
          anything is written, so a refused call changes nothing. */
@@ -835,7 +895,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   made.raise_internal_blocker = server.tool(
     'raise_internal_blocker',
-    'Say you are stuck on a task, or on one issue of it, because you need something from a person — in a project that works by stages. comment says exactly what is missing (Markdown); it is pinned to the top of the task, and the task or issue is given to the project’s owner. When they clear it, it comes back to you and you are woken. Takes the task id or its handle, like ACM-41.',
+    'Say you are stuck on a task, or on one issue of it, because you need something from a person — in a project that works by stages. comment says exactly what is missing (Markdown); it is pinned to the top of the task, and the task or issue is given to the project’s owner. When they clear it, it comes back to you and you are woken. Takes the task’s id, its handle like ACM-41, or its address (the url Magoris gives it).',
     {
       task: z.string(),
       /** What is missing, in Markdown: what you need, and from whom if you know. */
@@ -859,7 +919,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   made.add_external_blocker = server.tool(
     'add_external_blocker',
-    'Record that a task waits on a client or another contractor — something they owe us, found mid-build — in a project that works by stages. Name the issues of the task it holds, or none to hold the whole task: held work cannot start, and the task cannot go to Internal Review. It goes to the project’s owner, who asks for it; you are woken when the last blocker holding your work is solved or dropped. Takes the task id or its handle, like ACM-41.',
+    'Record that a task waits on a client or another contractor — something they owe us, found mid-build — in a project that works by stages. Name the issues of the task it holds, or none to hold the whole task: held work cannot start, and the task cannot go to Internal Review. It goes to the project’s owner, who asks for it; you are woken when the last blocker holding your work is solved or dropped. Takes the task’s id, its handle like ACM-41, or its address (the url Magoris gives it).',
     {
       task: z.string(),
       /** What we need from them, in a line. */
@@ -891,7 +951,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    */
   made.copy_task = server.tool(
     'copy_task',
-    'Copy a task — by its id or its handle, like ACM-41 — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues and makes one for each new task, the copy opens an issue there. Lists come back from read_project.',
+    'Copy a task — by its id, its handle like ACM-41, or its address — with its subtasks and dates into a project (the same one makes a duplicate). The original stays as it is. Files put into it in its own project are copied as files of the new one; any other file it shows keeps opening only for whoever could open it. Comments, history, time and the sprint are not copied; labels the project does not have and people not on it are left off, and the answer says which. Into a project that keeps its tasks as GitHub issues and makes one for each new task, the copy opens an issue there. Lists come back from read_project.',
     {
       task_id: z.string(),
       project_id: z.uuid(),
@@ -921,7 +981,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    */
   made.record_spend = server.tool(
     'record_spend',
-    'Record the AI tokens spent on a task, and their cost if known — by its id or its handle, like ACM-41. client is what spent them as a person reads it (Claude Code, Cursor, ChatGPT); tokens counts everything read and written, cache reads included; cost_usd in US dollars. Give session (your own id for the run) to report a running total: a later report with the same session replaces the earlier one instead of adding to it.',
+    'Record the AI tokens spent on a task, and their cost if known — by its id, its handle like ACM-41, or its address. client is what spent them as a person reads it (Claude Code, Cursor, ChatGPT); tokens counts everything read and written, cache reads included; cost_usd in US dollars. Give session (your own id for the run) to report a running total: a later report with the same session replaces the earlier one instead of adding to it.',
     {
       task: z.string(),
       client: z.string().min(1).max(60),
@@ -945,7 +1005,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    */
   made.remind_me = server.tool(
     'remind_me',
-    'Remind the person you act for about a task — by its id or its handle, like ACM-41 — at a moment: a preset (later_today is three hours from now, tomorrow is 9:00 tomorrow, next_week is Monday 9:00) or at, an ISO time (with no offset it is read in their own time zone). One reminder per task: setting it again moves it; clear: true removes it. Only they see it; it arrives in their notifications and on their phone.',
+    'Remind the person you act for about a task — by its id, its handle like ACM-41, or its address — at a moment: a preset (later_today is three hours from now, tomorrow is 9:00 tomorrow, next_week is Monday 9:00) or at, an ISO time (with no offset it is read in their own time zone). One reminder per task: setting it again moves it; clear: true removes it. Only they see it; it arrives in their notifications and on their phone.',
     {
       task: z.string(),
       preset: z.enum(['later_today', 'tomorrow', 'next_week']).optional(),
@@ -1022,9 +1082,10 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   made.read_doc = server.tool(
     'read_doc',
-    'One document from Docs, with its body and comments. Its id comes from read_project or search.',
-    { doc_id: z.uuid() },
-    async ({ doc_id }) => {
+    'One document from Docs, with its body and comments. Takes its id, from read_project or search, or its address (the url Magoris gives it).',
+    { doc_id: z.string().describe('The document’s id or its address.') },
+    async ({ doc_id: named_ }) => {
+      const doc_id = await fileNamed(named_)
       const read = (await docAt(doc_id)) as { file: { upload?: boolean } }
       /* An uploaded file read here is linked itself, beside what its comments show. */
       const shown = await attachmentsOf(read, read.file.upload ? [doc_id] : [])
@@ -1038,8 +1099,9 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
   made.tasks_from_doc = server.tool(
     'tasks_from_doc',
     "Make a task of each of these lines of a document, as the Make a task button does: each line is the exact words of one line in it (a paragraph, a heading, a list item, or one line of several joined by line breaks), or a part of one, a mention in it written @Name. A line with a line break in it is that many lines and that many tasks. The whole line is the task's title and becomes the task in the document; only a line longer than 300 characters has its title cut, with the whole line in the task's description. Each task goes in the document's project, in its first list, and points back at the document; the line in the document becomes the task, shown with its status. Answers each task's id, handle and url.",
-    { doc_id: z.uuid(), lines: z.array(z.string().min(1).max(2000)).min(1).max(50) },
-    async ({ doc_id, lines: asked }) => {
+    { doc_id: z.string().describe('The document’s id or its address.'), lines: z.array(z.string().min(1).max(2000)).min(1).max(50) },
+    async ({ doc_id: named_, lines: asked }) => {
+      const doc_id = await fileNamed(named_)
       /* A task's title is one line: a line sent with breaks in it is that many lines. */
       const lines = splitLines(asked)
       if (lines.length === 0) throw new Error('Every line was empty.')
@@ -1102,8 +1164,14 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
   made.update_doc = server.tool(
     'update_doc',
     'Rename a document or replace its body (Markdown, the whole of it). Pass base_rev, the rev read_doc gave, so the change merges with what people wrote since. Answers the new version and rev (the base_rev for a next change) and conflicts, the places people changed too and kept; refused as stale when that rev is too old, and then read the document again.',
-    { doc_id: z.uuid(), title: z.string().optional(), body: z.string().optional(), base_rev: z.number().int().nonnegative().optional() },
-    async ({ doc_id, title, body, base_rev }) => {
+    {
+      doc_id: z.string().describe('The document’s id or its address.'),
+      title: z.string().optional(),
+      body: z.string().optional(),
+      base_rev: z.number().int().nonnegative().optional(),
+    },
+    async ({ doc_id: named_, title, body, base_rev }) => {
+      const doc_id = await fileNamed(named_)
       const { version, rev, conflicts } = (await call(`/api/files/${doc_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1121,12 +1189,13 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   made.comment = server.tool(
     'comment',
-    'Comment on a post, task or file. reply_to answers a comment in its thread: the id of a comment on the same object, as read_task, read_post or my_mentions give it. On a document, quote puts the comment on those exact words of it, which are marked for the people reading it; a reply has no quote.',
+    'Comment on a post, task or file, named by its id or its address (a task also by its handle, like ACM-41). reply_to answers a comment in its thread: the id of a comment on the same object, as read_task, read_post or my_mentions give it. On a document, quote puts the comment on those exact words of it, which are marked for the people reading it; a reply has no quote.',
     {
       /* Either spelling: every other tool says "task", and an agent wrote it
          that way first and was refused. */
       object_type: z.enum(['posts', 'tasks', 'files', 'post', 'task', 'file']),
-      object_id: z.uuid(),
+      /** Its id or its address; a task also by its handle, like ACM-41. */
+      object_id: z.string(),
       body: z.string(),
       attachments: z.array(z.uuid()).optional(),
       /* An agent asked something in a comment answered beside it rather than
@@ -1136,7 +1205,12 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
       /* On words of a document. */
       quote: z.string().min(1).max(500).optional(),
     },
-    async ({ object_type, object_id, body, attachments, reply_to, quote }) => {
+    async ({ object_type, object_id: named_, body, attachments, reply_to, quote }) => {
+      const object_id = object_type.startsWith('task')
+        ? await taskNamed(named_)
+        : object_type.startsWith('post')
+          ? await postNamed(named_)
+          : await fileNamed(named_)
       const { id } = (await call(`/api/${object_type.endsWith('s') ? object_type : `${object_type}s`}/${object_id}/comments`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1161,7 +1235,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     'ask',
     'Ask the people on a task a question they answer with one press, when you need a decision to go on. Give 2 to 4 short choices; mark at most one recommended. It goes to the people the task is given to (or, with to, the people you name from list_people), lands in their inbox under Needs you, and is pushed to their phone. Then wait for the answer with get_answer.',
     {
-      task: z.string().describe('The task id or its handle, like ACM-41.'),
+      task: z.string().describe(TASK),
       question: z.string().min(1).describe('The question, in Markdown: say what you need decided and why.'),
       choices: z
         .array(z.object({ label: z.string().min(1).max(80), recommended: z.boolean().optional() }))
@@ -1231,7 +1305,7 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     'set_status',
     'Say what you are doing right now, in a few words, and on which task — "reading server/src/http/tasks.ts", "running the tests". People see it on the task and on your page as "Working · 14 min · …". Called in a conversation, name it too (conversation_id, and thread_id when you were asked in a thread): the people there see "<you> · reading the triage…" under the message box until you answer there. Call it when you start and whenever what you are doing changes, and at least every two minutes while you work: it disappears three minutes after your last call. doing null clears it; finishing the task or writing your answer in the conversation clears it there.',
     {
-      task: z.string().optional().describe('The task id or its handle, like ACM-41. Left out, the status names no task.'),
+      task: z.string().optional().describe(`${TASK} Left out, the status names no task.`),
       conversation_id: z.uuid().optional().describe('The conversation you are working for, when you were asked in one.'),
       thread_id: z.uuid().optional().describe('The thread in it you were asked in — its first message id.'),
       doing: z.string().max(2000).nullable().describe('A few words, up to 120 characters. null when you stop.'),
@@ -1439,14 +1513,16 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   made.read_activity = server.tool(
     'read_activity',
-    'What happened, newest first: for a project, a person, or one task, document or post. before is the next_cursor of the last page.',
+    'What happened, newest first: for a project, a person, or one task, document or post (object_id: its id or its address, a task also by its handle). before is the next_cursor of the last page.',
     {
       project_id: z.uuid().optional(),
       person_id: z.uuid().optional(),
-      object_id: z.uuid().optional(),
+      /** Its id or its address; a task also by its handle, like ACM-41. */
+      object_id: z.string().optional(),
       before: z.string().optional(),
     },
-    async ({ project_id, person_id, object_id, before }) => {
+    async ({ project_id, person_id, object_id: named_, before }) => {
+      const object_id = named_ ? await anyNamed(named_) : undefined
       const q = new URLSearchParams({ limit: '50' })
       if (project_id) q.set('project', project_id)
       if (person_id) q.set('actor', person_id)
@@ -1464,14 +1540,15 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
     'create_subtask',
     'Add a subtask under a task. It is a task itself: read it with read_task and change or finish it with update_task.',
     {
-      task_id: z.uuid(),
+      task_id: z.string().describe(TASK),
       title: z.string(),
       description: z.string().optional(),
       assignee_ids: z.array(z.uuid()).max(10).optional(),
       due_on: z.string().optional(),
       priority: Priority.nullish(),
     },
-    async ({ task_id, description, ...part }) => {
+    async ({ task_id: named_, description, ...part }) => {
+      const task_id = await taskNamed(named_)
       const { id } = (await call(`/api/tasks/${task_id}/steps`, {
         method: 'POST',
         body: JSON.stringify({ ...part, ...(description !== undefined ? { body: await text(description, [], ofTask(task_id)) } : {}) }),
@@ -1528,17 +1605,24 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   /* ---------------------------------------------------- posts and comments */
 
-  made.read_post = server.tool('read_post', 'One announcement with its body and comments.', { post_id: z.uuid() }, async ({ post_id }) => {
-    const read = (await call(`/api/posts/${post_id}`)) as { post: { project_id: string; number: number } }
-    const post = { ...read.post, url: await url(read.post.project_id, 'posts', read.post.number) }
-    return { content: [{ type: 'text' as const, text: asData('post', { ...read, post, ...(await attachmentsOf(read)) }) }] }
-  })
+  made.read_post = server.tool(
+    'read_post',
+    'One announcement with its body and comments. Takes its id or its address (the url Magoris gives it).',
+    { post_id: z.string().describe('The announcement’s id or its address.') },
+    async ({ post_id: named_ }) => {
+      const post_id = await postNamed(named_)
+      const read = (await call(`/api/posts/${post_id}`)) as { post: { project_id: string; number: number } }
+      const post = { ...read.post, url: await url(read.post.project_id, 'posts', read.post.number) }
+      return { content: [{ type: 'text' as const, text: asData('post', { ...read, post, ...(await attachmentsOf(read)) }) }] }
+    },
+  )
 
   made.update_post = server.tool(
     'update_post',
     "Change the title of an announcement you wrote, or replace its body (Markdown). Somebody else's is not changed through a tool.",
-    { post_id: z.uuid(), title: z.string().optional(), body: z.string().optional() },
-    async ({ post_id, title, body }) => {
+    { post_id: z.string().describe('The announcement’s id or its address.'), title: z.string().optional(), body: z.string().optional() },
+    async ({ post_id: named_, title, body }) => {
+      const post_id = await postNamed(named_)
       await call(`/api/posts/${post_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -1609,9 +1693,10 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
    */
   made.read_file = server.tool(
     'read_file',
-    'Look at an uploaded file by its id: a picture comes as an image, a short text file as text, anything else as a link that opens for up to an hour.',
-    { file_id: z.uuid() },
-    async ({ file_id }) => {
+    'Look at an uploaded file by its id or its address: a picture comes as an image, a short text file as text, anything else as a link that opens for up to an hour.',
+    { file_id: z.string().describe('The file’s id or its address.') },
+    async ({ file_id: named_ }) => {
+      const file_id = await fileNamed(named_)
       const f = (await call(`/api/files/${file_id}/content`)) as {
         id: string
         name: string
