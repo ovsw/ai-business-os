@@ -202,7 +202,8 @@ const splitFrom = (from: { id: string; projectId: string; number: number; key: s
 const Split = z.object({
   tasks: z
     .array(z.object({ title: z.string().trim().min(1).max(300), size: TaskSize }))
-    .min(1)
+    /* Two at least: one task in place of one is a rename, not a split. */
+    .min(2)
     .max(20),
 })
 

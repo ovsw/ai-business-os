@@ -51,7 +51,7 @@ Triage → Planning → Planned → Work Started → Internal Review → Client 
   Planning split into new tasks goes to Canceled, with the reason "Split
   into STU-17, STU-18", and needs no size of its own. Every piece is a new
   task in Planning with its own size, saying "Split from" the original. A
-  split into one task replaces the original.
+  split makes two tasks at least, and a piece can be split again.
 - **A task leaves Planning only when every one of its issues is specced.**
 - **Internal Review is mandatory**, whoever did the work. The one exception
   is a tiny chore Ovi did himself.

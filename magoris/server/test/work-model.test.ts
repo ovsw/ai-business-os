@@ -293,14 +293,20 @@ test('a split closes the request in Canceled and makes every piece a new task in
   // Closed, it is not split again.
   assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /Triage or a task in Planning/)
 
-  // From Planning too, into a single task, which replaces it.
+  // From Planning too — a piece of a split is split again — and never into one task.
   const one = tasks[0]!.id
+  assert.equal((await call('POST', `/tasks/${one}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] })).status, 400)
   const again = await json<{ tasks: { number: number }[] }>(
-    call('POST', `/tasks/${one}/split`, me.token, { tasks: [{ title: 'Blog', size: 'tiny' }] }),
+    call('POST', `/tasks/${one}/split`, me.token, {
+      tasks: [
+        { title: 'Blog', size: 'tiny' },
+        { title: 'News', size: 'tiny' },
+      ],
+    }),
   )
   const replaced = await taskOf(me.token, one)
   assert.equal(replaced.list_id, at.canceled)
-  assert.equal(replaced.canceled_reason, `Split into ${key}-${again.tasks[0]!.number}`)
+  assert.equal(replaced.canceled_reason, `Split into ${key}-${again.tasks[0]!.number}, ${key}-${again.tasks[1]!.number}`)
   const feedTwo = await json<{ events: { meta: Record<string, unknown> }[] }>(call('GET', `/activity?object=${one}`, me.token))
   assert.ok(feedTwo.events.some((e) => e.meta.moved_to === 'Canceled' && e.meta.moved_from === 'Planning'))
 
@@ -328,7 +334,17 @@ test('a project that has not been switched behaves as before', async () => {
   assert.equal((await call('PATCH', `/tasks/${t}`, me.token, { list_id: done.id })).status, 200)
   assert.equal((await taskOf(me.token, t)).size, null)
   // No split, and its lists go as they always did.
-  assert.equal((await call('POST', `/tasks/${t}/split`, me.token, { size: 'small', tasks: [{ title: 'A', size: 'tiny' }] })).status, 409)
+  assert.equal(
+    (
+      await call('POST', `/tasks/${t}/split`, me.token, {
+        tasks: [
+          { title: 'A', size: 'tiny' },
+          { title: 'B', size: 'tiny' },
+        ],
+      })
+    ).status,
+    409,
+  )
   assert.equal((await call('DELETE', `/lists/${backlog.id}?into=nowhere`, me.token)).status, 200)
   assert.equal((await call('PUT', `/projects/${p}/triage`, me.token, { on: true })).status, 200)
   assert.equal((await call('PUT', `/projects/${p}/triage`, me.token, { on: false })).status, 200)

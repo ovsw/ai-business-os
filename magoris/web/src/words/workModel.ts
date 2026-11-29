@@ -69,7 +69,7 @@ export const WORK_MODEL = say({
     'Chaque titre devient une nouvelle tâche en planification, avec la taille à côté.',
   ],
   splitAdd: ['Add a task', 'Ajouter une tâche'],
-  splitGo: ['Split into tasks', 'Découper en tâches'],
+  splitGo: ['Confirm split', 'Confirmer le découpage'],
   pickSize: ['Pick a size first.', 'Choisissez d’abord une taille.'],
   pickSizes: ['Pick a size for each task.', 'Choisissez une taille pour chaque tâche.'],
   /* Under the title of what was split, before the handles of what replaced it. */

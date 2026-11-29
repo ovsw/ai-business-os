@@ -217,7 +217,24 @@ export function WorkTriage({
  * its own (#200).
  */
 function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; onSplit: (rows: unknown[]) => void }) {
-  const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
+  const [parts, setParts] = useState<{ title: string; size: string | null }[]>([
+    { title: '', size: null },
+    { title: '', size: null },
+  ])
+  /* The row the caret goes to: the first when the form opens, a row Enter
+     or Add a task just reached after. */
+  const [at, setAt] = useState(0)
+  const titles = useRef<(HTMLInputElement | null)[]>([])
+  useEffect(() => {
+    titles.current[at]?.focus()
+  }, [at])
+  /* Two at least: one task in place of one is a rename, not a split. */
+  const enough = parts.filter((p) => p.title.trim()).length >= 2
+  function addRow() {
+    if (parts.length >= 20) return
+    setParts([...parts, { title: '', size: null }])
+    setAt(parts.length)
+  }
   const [trouble, setTrouble] = useState<string | null>(null)
   /* Sent once: a second press while the first is on its way would make every task twice. */
   const [splitting, setSplitting] = useState(false)
@@ -227,7 +244,7 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
     if (sending.current) return
     setTrouble(null)
     const tasks = parts.filter((p) => p.title.trim())
-    if (!tasks.length) return
+    if (tasks.length < 2) return
     if (tasks.some((p) => !p.size)) return setTrouble(W.pickSizes)
     sending.current = true
     setSplitting(true)
@@ -266,7 +283,17 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
                 >
                   <input
                     {...notALogin}
-                    autoFocus={i === parts.length - 1}
+                    ref={(el) => {
+                      titles.current[i] = el
+                    }}
+                    /* Enter goes on to the next title, making one after the
+                       last; only the button confirms the split. */
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                      e.preventDefault()
+                      if (i < parts.length - 1) setAt(i + 1)
+                      else if (p.title.trim()) addRow()
+                    }}
                     value={p.title}
                     maxLength={300}
                     aria-label={W.splitTitle}
@@ -281,12 +308,12 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
           </div>
         ))}
         <div className="flex items-center gap-2">
-          <Button type="button" onClick={() => setParts([...parts, { title: '', size: null }])} disabled={parts.length >= 20}>
+          <Button type="button" onClick={addRow} disabled={parts.length >= 20}>
             <Icon name="plus" size={14} />
             {W.splitAdd}
           </Button>
           <span className="flex-1" />
-          <Button type="submit" tone="primary" data-testid="work-split-confirm" disabled={splitting || !parts.some((p) => p.title.trim())}>
+          <Button type="submit" tone="primary" data-testid="work-split-confirm" disabled={splitting || !enough}>
             {W.splitGo}
           </Button>
         </div>
