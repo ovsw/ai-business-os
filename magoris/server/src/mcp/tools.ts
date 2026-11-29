@@ -620,12 +620,37 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
   const WHAT: Record<Kind, string> = { task: 'task', post: 'announcement', file: 'document or file' }
   const TASK_NAMED = 'Name a task by its id, its handle like ACM-41, or its address in this workspace.'
   const isAddress = (said: string) => /^https?:\/\//i.test(said.trim())
+  /* The projects the person is on, by slug: every page, read once and
+     again on a miss, so a project made since is found; a failed read is
+     not kept. */
   let slugs: Promise<Map<string, string>> | null = null
-  const projectBySlug = async (slug: string) => {
-    slugs ??= (call('/api/projects?limit=200') as Promise<{ projects: { id: string; slug: string }[] }>).then(
-      (said) => new Map(said.projects.map((p) => [p.slug.toLowerCase(), p.id])),
-    )
-    return (await slugs).get(slug.toLowerCase()) ?? null
+  const readSlugs = async () => {
+    const all = new Map<string, string>()
+    let cursor: string | null = null
+    for (let page = 0; page < 50; page++) {
+      const said = (await call(`/api/projects?${new URLSearchParams({ limit: '200', ...(cursor ? { cursor } : {}) })}`)) as {
+        projects: { id: string; slug: string }[]
+        next_cursor?: string | null
+      }
+      for (const p of said.projects) all.set(p.slug.toLowerCase(), p.id)
+      cursor = said.next_cursor ?? null
+      if (!cursor) break
+    }
+    return all
+  }
+  const projectBySlug = async (slug: string, again = true): Promise<string | null> => {
+    const read = (slugs ??= readSlugs())
+    let map: Map<string, string>
+    try {
+      map = await read
+    } catch (e) {
+      if (slugs === read) slugs = null
+      throw e
+    }
+    const id = map.get(slug.toLowerCase())
+    if (id || !again) return id ?? null
+    if (slugs === read) slugs = null
+    return projectBySlug(slug, false)
   }
   const atAddress = async (said: string, kinds: Kind[], refusal: string): Promise<string> => {
     const a = readAddress(said, site, { loose: true })
