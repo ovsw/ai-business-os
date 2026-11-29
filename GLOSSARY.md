@@ -39,5 +39,5 @@ Terms of the AI Business OS. Shape only; no implementation detail.
 
 ## Magoris
 
-- **Address**: where a project, task, document or announcement opens in Magoris: the workspace, the project, then the thing and its number, as the browser shows it (for example `…/ovi-s-workspace/os/tasks/15`). In Magoris, "address" alone always means this, never an email address. _Avoid_: URL, link (except when quoting a tool's `url` field).
+- **Address**: where a project, task, document or announcement opens in Magoris, as the browser shows it: the workspace and the project (a project's address ends there), then, for a task, document or announcement, its kind and number (for example `…/ovi-s-workspace/os/tasks/15`). In Magoris, "address" alone always means this, never an email address. _Avoid_: URL, link (except when quoting a tool's `url` field).
 - **Handle**: a task's short name, its project's key and its number, like OS-15. The number is the same one the task's address ends with. _Avoid_: task ID, ticket number.
