@@ -1639,7 +1639,10 @@ export function TaskDetail({
                 {steps.length > 0 && (
                   <div className="flex items-center justify-between">
                     <SectionHead>{MORE.subTasks}</SectionHead>
-                    {canWrite && (
+                    {/* Not where the project works by stages: a task is broken
+                        down into issues there, so the parts it already has
+                        stay and no more are offered (#200). */}
+                    {canWrite && !byStages(lists) && (
                       <Round icon="plusThin" label={MORE.addSubTask} testId="add-subtask" on={adding} onPress={() => setAdding(!adding)} />
                     )}
                   </div>
@@ -1712,7 +1715,7 @@ export function TaskDetail({
                     there sit side by side, one row, not one above the other. */}
                 {/* Not "Add a blocker" where the project works by stages:
                     what holds a task there is an external blocker (#179). */}
-                {canWrite && steps.length === 0 && (!adding || (!byStages(lists) && (task.blocked_by ?? []).length === 0 && !blocking)) && (
+                {canWrite && !byStages(lists) && steps.length === 0 && (!adding || ((task.blocked_by ?? []).length === 0 && !blocking)) && (
                   <div className="flex flex-wrap gap-2">
                     {!adding && (
                       <button
