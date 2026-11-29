@@ -3075,10 +3075,24 @@ has no window to read them in first.
 
 `my_tasks` is what is assigned to the person across every project, open
 ones unless `include_done`, each with its handle and `list_name`.
-`read_task` takes an id or a handle (`ACM-41`, found through search and
-taken only when the number matches) and answers the task with its parts,
+`read_task` takes an id, a handle (`ACM-41` or `acm41`, found through search
+and taken only when the number matches) or an address (OS-15,
+ovsw/ai-business-os#203) and answers the task with its parts,
 comments and labels and the lists of its project — what an agent needs to
 do it and to move it, without the signed links to its pictures.
+
+Every tool that takes a task takes it the same three ways, and every tool
+that takes a document, a file or an announcement takes its id or its
+address: the `url` the tools answer with, as a person copies it from the
+browser. Only this site's host (`www.` before it too), http or https, and
+only the connection's own workspace; a query, a fragment, a trailing slash
+and segments after the number are not part of it, and an id may stand
+where the number goes. The project's slug and the number are then asked
+for as the person (`GET /api/projects/:id/at/:number?kind=`), so an
+address opens nothing they could not; another site, another workspace or
+an address of the wrong kind is refused naming the three ways. Read by the
+same code as Slack's previews (`magorisAddress.ts`). Project addresses are
+not taken.
 
 In a project that works by stages (ovsw/ai-business-os#188, part of #179),
 `read_task` also says the task's `stage` — its list's — and carries what

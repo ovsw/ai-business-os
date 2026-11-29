@@ -7,6 +7,7 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { env } from './env.js'
+import { type Address, readAddress } from './magorisAddress.js'
 import { publicUrl } from './publicUrl.js'
 
 /* And an address of its own to send Slack back to and to link to: on your
@@ -246,11 +247,7 @@ export function signedBySlack(raw: string, ts: string | undefined, sig: string |
   return want.length === got.length && timingSafeEqual(want, got)
 }
 
-export type Address = { ws: string; project: string; kind: 'project' | 'task' | 'post' | 'file'; number: number | null }
-
-const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/i
-const TABS = new Set(['tasks', 'posts', 'files', 'messages', 'activity', 'settings'])
-const NUMBERED: Record<string, Address['kind']> = { tasks: 'task', posts: 'post', files: 'file' }
+export type { Address }
 
 /**
  * What a pasted address points at, if it is one of ours: a project, or a
@@ -258,24 +255,7 @@ const NUMBERED: Record<string, Address['kind']> = { tasks: 'task', posts: 'post'
  * person, a room, a sub-task's page, another host — is not previewed.
  */
 export function addressOf(raw: string): Address | null {
-  let u: URL
-  try {
-    u = new URL(raw)
-  } catch {
-    return null
-  }
-  const site = publicUrl()
-  if (!site) return null
-  const home = new URL(site).hostname.toLowerCase()
-  const host = u.hostname.toLowerCase()
-  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || (host !== home && host !== `www.${home}`)) return null
-  const parts = u.pathname.split('/').filter(Boolean)
-  const [ws, project, tab, n, more] = parts
-  if (!ws || !project || !SLUG.test(ws) || !SLUG.test(project) || more !== undefined) return null
-  if (tab === undefined) return { ws, project, kind: 'project', number: null }
-  if (n === undefined) return TABS.has(tab) ? { ws, project, kind: 'project', number: null } : null
-  const kind = NUMBERED[tab]
-  return kind && /^\d{1,9}$/.test(n) ? { ws, project, kind, number: Number(n) } : null
+  return readAddress(raw, publicUrl())
 }
 
 export type Preview = {
