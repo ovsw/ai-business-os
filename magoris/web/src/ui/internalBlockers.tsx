@@ -3,7 +3,7 @@ import type { InternalBlockerOnTask } from '@tracker/shared-schema'
 import { INTERNAL_BLOCKERS as W } from '../words/internalBlockers.js'
 import { api } from '../data/api.js'
 import { dayAndClock } from '../data/said.js'
-import { Button, Panel, SectionHead } from './kit.jsx'
+import { Button, Panel, SectionHead, notALogin } from './kit.jsx'
 import { Doc } from './Doc.jsx'
 import { Icon } from './glyphs.jsx'
 
@@ -111,6 +111,7 @@ function Pinned({
         )}
         {canWrite && clearing && (
           <form
+            {...notALogin}
             className="flex flex-col gap-2"
             onSubmit={(e) => {
               e.preventDefault()
@@ -124,6 +125,7 @@ function Pinned({
               </span>
             </span>
             <textarea
+              {...notALogin}
               id={`missed-${b.id}`}
               data-testid="internal-blocker-missed"
               autoFocus

@@ -12,14 +12,18 @@
  * re-asking of one are logins here; everything else says it is not one.
  *
  * `autocomplete="off"` is what the browser itself reads; the `data-` marks
- * are what 1Password, LastPass, Bitwarden and Dashlane read, because each
- * of them ignores the first.
+ * are what 1Password, LastPass, Bitwarden, Dashlane and Proton Pass read,
+ * because each of them ignores the first. Proton Pass offered "Log in as…"
+ * on the title of a task in the split form and on the title of an issue,
+ * until its own mark was here (#200). Set on a `<form>` too, for the
+ * managers that judge a whole form.
  */
 export const notALogin = {
   autoComplete: 'off',
   'data-1p-ignore': 'true',
   'data-lpignore': 'true',
   'data-bwignore': 'true',
+  'data-protonpass-ignore': 'true',
   'data-form-type': 'other',
 } as const
 
