@@ -7,6 +7,7 @@ import { withActor, type Tx } from '../db.js'
 import { allowIn, type AuthContext } from '../auth/context.js'
 import { record } from './activity.js'
 import { forbidden, isInProject, mayEdit, missing, subscribe } from './objects.js'
+import { listRows } from './tasks.js'
 
 /*
  * The work model's own endpoints (ovsw/ai-business-os#179, #181, #182), Magoris's
@@ -285,10 +286,13 @@ workModel.post('/tasks/:id/split', async (c) => {
       const [n] = await tx<{ number: number }[]>`select number from task where id = ${partId}`
       made.push({ id: partId, number: n!.number })
     }
-    return { tasks: made }
+    /* The request and its parts as the list draws them, so the screen that
+       asked puts them in place rather than reading the project again. */
+    const rows = await listRows(tx, ctx.actorId, { ids: [id, ...made.map((m) => m.id)] })
+    return { tasks: made, rows }
   })
   if (done === 'missing') return c.json(missing, 404)
   if (done === 'forbidden') return c.json(forbidden, 403)
   if (typeof done === 'string') return c.json({ error: { code: 'conflict', message: done } }, 409)
-  return c.json({ id, tasks: done.tasks }, 201)
+  return c.json({ id, tasks: done.tasks, rows: done.rows }, 201)
 })

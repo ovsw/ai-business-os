@@ -145,8 +145,8 @@ export function WorkTriage({
   taskId: string
   size: string | null
   onMove: StageMove
-  /** After a split, for the screen to read the task again. */
-  onSplit: () => void
+  /** After a split, with the rows it made, for the screen to read the task again and the list behind to take them. */
+  onSplit: (rows: unknown[]) => void
 }) {
   const [picked, setPicked] = useState<string | null>(size)
   /* The size set on the task itself is the one Accept sends. */
@@ -223,7 +223,7 @@ function SplitForm({
   /** The request's own size, sent with the split; null in Triage before one is picked. */
   size: string | null
   hint: string
-  onSplit: () => void
+  onSplit: (rows: unknown[]) => void
 }) {
   const [parts, setParts] = useState<{ title: string; size: string | null }[]>([{ title: '', size: null }])
   const [trouble, setTrouble] = useState<string | null>(null)
@@ -240,11 +240,11 @@ function SplitForm({
     sending.current = true
     setSplitting(true)
     try {
-      await api(`/tasks/${taskId}/split`, {
+      const made = await api<{ rows?: unknown[] }>(`/tasks/${taskId}/split`, {
         method: 'POST',
         body: JSON.stringify({ size, tasks: tasks.map((p) => ({ title: p.title.trim(), size: p.size })) }),
       })
-      onSplit()
+      onSplit(made.rows ?? [])
     } catch (e) {
       setTrouble(e instanceof Error && e.message ? e.message : W.notMoved)
     } finally {
@@ -304,7 +304,7 @@ function SplitForm({
 }
 
 /** A task in Planning, split into several there, as a request in Triage can be (#200). */
-export function WorkPlanning({ taskId, size, onSplit }: { taskId: string; size: string | null; onSplit: () => void }) {
+export function WorkPlanning({ taskId, size, onSplit }: { taskId: string; size: string | null; onSplit: (rows: unknown[]) => void }) {
   const [asking, setAsking] = useState(false)
   return (
     <div data-testid="work-planning" className="mt-3 flex flex-col gap-2">
@@ -319,9 +319,9 @@ export function WorkPlanning({ taskId, size, onSplit }: { taskId: string; size: 
           taskId={taskId}
           size={size}
           hint={W.splitHintPlanning}
-          onSplit={() => {
+          onSplit={(rows) => {
             setAsking(false)
-            onSplit()
+            onSplit(rows)
           }}
         />
       )}

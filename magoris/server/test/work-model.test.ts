@@ -246,8 +246,11 @@ test('one request is turned into several tasks in Planning, each with its size',
   assert.match(await refusal(await call('POST', `/tasks/${ask}/split`, me.token, { tasks: parts })), /size/)
   const r = await call('POST', `/tasks/${ask}/split`, me.token, { size: 'large', tasks: parts })
   assert.equal(r.status, 201)
-  const { tasks } = (await r.json()) as { tasks: { id: string; number: number }[] }
+  const { tasks, rows } = (await r.json()) as { tasks: { id: string; number: number }[]; rows: { id: string; list_id: string }[] }
   assert.equal(tasks.length, 2)
+  // The request and its parts as the list draws them, for the screen that asked to put in place.
+  assert.deepEqual(rows.map((x) => x.id).sort(), [ask, ...tasks.map((t) => t.id)].sort())
+  assert.ok(rows.every((x) => x.list_id === at.planning))
   const request = await taskOf(me.token, ask)
   assert.equal(request.list_id, at.planning)
   assert.equal(request.size, 'large')

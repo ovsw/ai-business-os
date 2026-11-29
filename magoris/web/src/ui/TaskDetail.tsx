@@ -1339,12 +1339,25 @@ export function TaskDetail({
                   taskId={taskId}
                   size={task.size ?? null}
                   onMove={stageMoveTo}
-                  onSplit={() => void load()}
+                  onSplit={(rows) => {
+                    /* The request and its parts join the list behind from the answer. */
+                    behind.lay(rows as Row[])
+                    void load()
+                  }}
                 />
               )}
               {/* In Planning, a task can still be split into several (#200). */}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && stageNow === 'planning' && (
-                <WorkPlanning key={`planning-${task.id}`} taskId={taskId} size={task.size ?? null} onSplit={() => void load()} />
+                <WorkPlanning
+                  key={`planning-${task.id}`}
+                  taskId={taskId}
+                  size={task.size ?? null}
+                  onSplit={(rows) => {
+                    /* The request and its parts join the list behind from the answer. */
+                    behind.lay(rows as Row[])
+                    void load()
+                  }}
+                />
               )}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
                 <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
