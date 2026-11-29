@@ -220,8 +220,8 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
   /* Each row by a number of its own, so one taken away leaves the others,
      and the caret in them, where they were. */
   const [parts, setParts] = useState<{ id: number; title: string; size: string | null }[]>([
-    { id: 0, title: '', size: null },
-    { id: 1, title: '', size: null },
+    { id: 0, title: '', size: 'medium' },
+    { id: 1, title: '', size: 'medium' },
   ])
   const nextId = useRef(2)
   /* The row the caret goes to: the first when the form opens, a row Enter
@@ -239,7 +239,7 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
     if (last && !last.title.trim()) return titles.current.get(last.id)?.focus()
     if (parts.length >= 20) return
     const id = nextId.current++
-    setParts([...parts, { id, title: '', size: null }])
+    setParts([...parts, { id, title: '', size: 'medium' }])
     setAt(id)
   }
   const [trouble, setTrouble] = useState<string | null>(null)
