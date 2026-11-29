@@ -281,7 +281,21 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
       >
         <span className="text-sm text-ink-2">{hint}</span>
         {parts.map((p, i) => (
-          <div key={p.id} data-split-row className="flex flex-wrap items-end gap-2">
+          <div
+            key={p.id}
+            data-split-row
+            className="flex flex-wrap items-end gap-2"
+            /* Left empty, a row past the first two goes: there is no other
+               way to take one back. Not while the caret stays in the row
+               (its size), nor on the way to the buttons under the rows,
+               which would move from under the press. */
+            onBlur={(e) => {
+              if (p.title.trim()) return
+              const to = e.relatedTarget as HTMLElement | null
+              if (to && (e.currentTarget.contains(to) || to.closest('[data-split-foot]'))) return
+              setParts((now) => (now.length > 2 ? now.filter((q) => q.id !== p.id) : now))
+            }}
+          >
             <span className="flex min-w-[12rem] flex-1 flex-col">
               <Labelled label={W.splitTitle} tip={W.splitTip}>
                 <span
@@ -294,23 +308,13 @@ function SplitForm({ taskId, hint, onSplit }: { taskId: string; hint: string; on
                       if (el) titles.current.set(p.id, el)
                       else titles.current.delete(p.id)
                     }}
-                    /* Left empty, a row past the first two goes: there is no
-                       other way to take one back. Not while the caret stays
-                       in the row (its size), nor on the way to the buttons
-                       under the rows, which would move from under the press. */
-                    onBlur={(e) => {
-                      if (e.target.value.trim()) return
-                      const to = e.relatedTarget as HTMLElement | null
-                      if (to && (e.currentTarget.closest('[data-split-row]')?.contains(to) || to.closest('[data-split-foot]'))) return
-                      setParts((now) => (now.length > 2 ? now.filter((q) => q.id !== p.id) : now))
-                    }}
                     /* Enter goes on to the next title, making one after the
                        last; only the button confirms the split. */
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
                       e.preventDefault()
                       const next = parts[i + 1]
-                      if (next) setAt(next.id)
+                      if (next) titles.current.get(next.id)?.focus()
                       else if (p.title.trim()) addRow()
                     }}
                     value={p.title}

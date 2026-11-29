@@ -242,6 +242,9 @@ async function approvedResult(tx: Tx, ctx: AuthContext, t: Reviewed): Promise<vo
       and action = 'task.update' and meta ? 'moved_to'
     order by at desc, id desc limit 1`
   if (!moved) return
+  /* Told only while they can still read the task: they may have left the project since. */
+  const [may] = await tx<{ ok: boolean }[]>`select may_read(${moved.actor_id}::uuid, 'task'::object_kind, ${t.id}) as ok`
+  if (!may?.ok) return
   await notify(tx, ctx, {
     objectType: 'task',
     objectId: t.id,

@@ -1340,6 +1340,7 @@ export function TaskDetail({
                   size={task.size ?? null}
                   onMove={stageMoveTo}
                   onSplit={(rows) => {
+                    editedAt.set(taskId, Date.now())
                     /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
                     behind.lay(rows as Row[])
                     void load()
@@ -1352,6 +1353,7 @@ export function TaskDetail({
                   key={`planning-${task.id}`}
                   taskId={taskId}
                   onSplit={(rows) => {
+                    editedAt.set(taskId, Date.now())
                     /* The request, closed in Canceled, and the new tasks in Planning, laid in the list behind from the answer. */
                     behind.lay(rows as Row[])
                     void load()
