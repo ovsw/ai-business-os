@@ -36,3 +36,8 @@ Terms of the AI Business OS. Shape only; no implementation detail.
 - **Calibration table**: the record of Calibration: one row per compared decision (date, class, item, the Chief's answer, Ovi's answer, match or mismatch, lesson), appended by the Chief only, never edited, read by Ovi before any delegation decision.
 - **Daily batch check**: Ovi's one visual review per day over a list of pages, replacing a check before each merge.
 - **Deterministic test first**: a repeated mistake becomes an automated test the agent runs itself before any stochastic (agent or human) review.
+
+## Magoris
+
+- **Address**: where a project, task, document or announcement opens in Magoris, as the browser shows it: the workspace and the project (a project's address ends there), then, for a task, document or announcement, its kind and number (for example `…/ovi-s-workspace/os/tasks/15`). In Magoris, "address" alone always means this, never an email address. _Avoid_: URL, link (except when quoting a tool's `url` field).
+- **Handle**: a task's short name, its project's key and its number, like OS-15. The number is the same one the task's address ends with. _Avoid_: task ID, ticket number.
