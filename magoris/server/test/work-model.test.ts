@@ -199,6 +199,12 @@ test('a task is canceled with a reason from any stage after Triage, and only the
   // Client Review is entered only through the owner's approval (#186), and
   // canceling from there is in `work-model-reviews.test.ts`.
   for (const stage of ['planned', 'work_started', 'internal_review']) {
+    if (stage === 'internal_review') {
+      const said = await call('POST', `/tasks/${t}/comments`, me.token, {
+        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'The banner: https://example.com' }] }] },
+      })
+      assert.equal(said.status, 201)
+    }
     assert.equal((await call('PATCH', `/tasks/${t}`, me.token, { list_id: at[stage] })).status, 200)
   }
   assert.match(await refusal(await call('PATCH', `/tasks/${t}`, me.token, { list_id: at.canceled })), /why/)

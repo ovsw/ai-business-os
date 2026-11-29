@@ -31,7 +31,9 @@ import { say, type Language } from './words.js'
  *
  * The client's answer is recorded on the client review blocker: approved
  * makes the task Done, or wakes the PM agent to merge it on a launched
- * site; changes wanted reopens it, as sending it back does.
+ * site; changes wanted reopens it, as sending it back does, and gives it
+ * back to the owner. A task with no issues approved tells whoever moved it
+ * to Internal Review, to send a draft that waited for the approval.
  */
 
 /** The merge a task waits for once approved. */
@@ -75,6 +77,8 @@ const LINES = (language: Language) =>
             ? 'Approuvée. Fusionnez sa pull request en production.'
             : 'Approuvée. Fusionnez sa pull request dans main.',
       ],
+      clientChanges: ['The client wants changes. It is yours again.', 'Le client veut des modifications. Elle est de nouveau à vous.'],
+      approvedResult: ['Approved. If it was a draft, send it now.', 'Approuvée. Si c’était un brouillon, envoyez-le maintenant.'],
     },
     language,
   )
@@ -194,6 +198,61 @@ export async function reopen(tx: Tx, ctx: AuthContext, t: Reviewed, fix: string,
 }
 
 /**
+ * Given back to the project's owner, with the changes the client wants
+ * (#200): the task's next step is the owner's, as its fix issue is. Said in
+ * its history and told as a task given to them is; nothing changes when it
+ * is already theirs, or when they can't be given work on it.
+ */
+export async function backToOwner(tx: Tx, ctx: AuthContext, t: Reviewed): Promise<void> {
+  const owner = t.owner_id
+  if (!owner || !(await assigneesBelong(tx, ctx, t.project_id, [owner]))) return
+  const [now] = await tx<{ assignee_ids: string[] }[]>`select assignee_ids from task where id = ${t.id}`
+  if (now?.assignee_ids.length === 1 && now.assignee_ids[0] === owner) return
+  await tx`update task set assignee_ids = array[${owner}]::uuid[], updated_at = now() where id = ${t.id}`
+  const [a] = await tx<{ name: string }[]>`select name from actor where id = ${owner}`
+  await record(tx, ctx, 'task.update', {
+    projectId: t.project_id,
+    objectType: 'task',
+    objectId: t.id,
+    meta: { given_to: a?.name ?? null, given_ids: [owner] },
+  })
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: t.id,
+    assignees: [owner],
+    watchers: false,
+    kind: 'gave',
+    whatFor: { assigned: (l) => LINES(l).clientChanges },
+  })
+}
+
+/**
+ * A task with no issues — a tiny one — approved: whoever moved it to
+ * Internal Review is told, through the same delivery as "assigned", so the
+ * PM agent is woken to send a draft that waited for this (#200). Who has
+ * the task, and where it goes, follow the approval as for any task.
+ */
+async function approvedResult(tx: Tx, ctx: AuthContext, t: Reviewed): Promise<void> {
+  const [n] = await tx<{ issues: number }[]>`select count(*)::int as issues from task_issue where task_id = ${t.id}`
+  if ((n?.issues ?? 0) > 0) return
+  /* The latest move is the one into Internal Review: out of it is only by a review. */
+  const [moved] = await tx<{ actor_id: string }[]>`
+    select actor_id from activity_event
+    where workspace_id = ${ctx.workspaceId} and object_id = ${t.id} and object_type = 'task'
+      and action = 'task.update' and meta ? 'moved_to'
+    order by at desc, id desc limit 1`
+  if (!moved) return
+  await notify(tx, ctx, {
+    objectType: 'task',
+    objectId: t.id,
+    also: { ids: [moved.actor_id], reason: 'assigned' },
+    watchers: false,
+    kind: 'moved',
+    whatFor: { assigned: (l) => LINES(l).approvedResult },
+  })
+}
+
+/**
  * Approved in Internal Review. To Client Review — its client review blocker
  * already raised, which the caller has checked — or Client Review skipped.
  * Not launched, the task's pull request merges to main either way, and a
@@ -203,6 +262,7 @@ export async function reopen(tx: Tx, ctx: AuthContext, t: Reviewed, fix: string,
  * nothing to wait for.
  */
 export async function approve(tx: Tx, ctx: AuthContext, t: Reviewed, clientReview: boolean): Promise<void> {
+  await approvedResult(tx, ctx, t)
   const pull = (await hasPull(tx, t)) && t.merged_at === null
   if (clientReview) {
     await toStage(tx, ctx, t, 'client_review', { approved: true, client_review: true })

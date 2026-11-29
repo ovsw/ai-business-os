@@ -144,6 +144,8 @@ test('Triage, Planning and Internal Review give the task to the project’s owne
 
   // Into Internal Review, by the agent that did the work: the owner's, and
   // the history says who it was given to.
+  const done = await tool(pm.token, 'comment', { object_type: 'task', object_id: byMember, body: 'Done: https://example.com/result' })
+  assert.ok(!done.refused, done.text)
   const moved = await tool(pm.token, 'update_task', { task_id: byMember, list_id: at.internal_review })
   assert.ok(!moved.refused, moved.text)
   assert.deepEqual(await whoOn(me.token, byMember), [me.ctx.actorId])

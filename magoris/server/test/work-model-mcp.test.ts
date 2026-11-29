@@ -293,6 +293,25 @@ test('an agent raises an internal blocker through MCP: the task goes to the owne
   assert.match(await refused(pm.token, 'raise_internal_blocker', { task, issue_id: form.id, comment: 'Again' }), /already/)
 })
 
+test('an agent moves a tiny task to Internal Review only after a comment that links the result', async () => {
+  // #200: refused through MCP as through the screen, with the same words.
+  const me = await makeOwner()
+  const { p, at } = await switched(me.token, 'Chores through MCP')
+  const pm = await agentOn(me.token, p, 'PM')
+  const task = await make(me.token, p, { title: 'File the logo files' })
+  await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.planning, size: 'tiny' })
+  await call('PATCH', `/tasks/${task}`, me.token, { list_id: at.planned, assignee_ids: [pm.id] })
+  await done(pm.token, 'update_task', { task_id: task, list_id: at.work_started })
+  assert.match(await refused(pm.token, 'update_task', { task_id: task, list_id: at.internal_review }), /links to the result/)
+  await done(pm.token, 'comment', {
+    object_type: 'task',
+    object_id: task,
+    body: 'Filed them in [the brand folder](https://example.com/brand).',
+  })
+  await done(pm.token, 'update_task', { task_id: task, list_id: at.internal_review })
+  assert.equal((await read(me.token, task)).task.list_id, at.internal_review)
+})
+
 test('a project that has not been switched reads and moves as before through MCP', async () => {
   const me = await makeOwner()
   const r = await call('POST', '/projects', me.token, { name: 'As before' })

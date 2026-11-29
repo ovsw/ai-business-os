@@ -4,6 +4,7 @@ import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
 import { closeRealtime } from '../src/realtime.js'
 import { issueAccessToken } from '../src/auth/tokens.js'
+import { linksResult } from '../src/stages.js'
 import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
 
 /*
@@ -71,6 +72,11 @@ const refusal = async (r: Response) => {
 const thread = async (token: string, task: string) =>
   (await json<{ events: { meta: Record<string, unknown> }[] }>(call('GET', `/activity?object=${task}`, token))).events.map((e) => e.meta)
 const review = (token: string, task: string, body: Record<string, unknown>) => call('POST', `/tasks/${task}/review`, token, body)
+/** A comment on a task, of a paragraph's words, or of the nodes given. */
+const comment = (token: string, task: string, words: string | unknown[]) =>
+  call('POST', `/tasks/${task}/comments`, token, {
+    body: { type: 'doc', content: [{ type: 'paragraph', content: typeof words === 'string' ? [{ type: 'text', text: words }] : words }] },
+  })
 /** An issue moved as GitHub moves it — the token the worker uses, as the person who linked the repository. */
 const byGithub = async (me: { ctx: { actorId: string }; workspaceId: string }, issue: string, stage: 'building' | 'built') =>
   ok(
@@ -116,6 +122,7 @@ async function inReview(
   } else {
     await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.planned }))
     await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.work_started }))
+    await ok(comment(token, id, 'Done: https://example.com/result'))
     await ok(call('PATCH', `/tasks/${id}`, token, { list_id: at.internal_review }))
   }
   assert.equal((await read(token, id)).task.list_id, at.internal_review)
@@ -319,6 +326,82 @@ test('the client’s answer on its client review: approved makes the task Done, 
   const dropped = (await read(me.token, gone)).blockers.find((b) => b.id === third.id)
   assert.equal(dropped?.stage, 'dropped')
   assert.equal(dropped?.dropped_reason, 'task canceled')
+})
+
+test('a task with no issues goes to Internal Review only once its latest comment links the result; approved, whoever moved it there is told to send the draft', async () => {
+  // #200: what is reviewed on a tiny task is its result, linked in the comment saying what was done.
+  const me = await makeOwner()
+  const { p, at } = await switched(me.token, 'Chores')
+  const made = await call('POST', '/agents', me.token, {
+    name: 'PM',
+    project_ids: [p],
+    reach: 'webhook',
+    url: 'https://93.184.215.14/hook',
+  })
+  assert.equal(made.status, 201, await made.clone().text())
+  const pm = (await made.json()) as { agent_id: string; token: string }
+  const id = await make(me.token, p, { title: 'Send the March invoice' })
+  await ok(call('PATCH', `/tasks/${id}`, me.token, { list_id: at.planning, size: 'tiny' }))
+  await ok(call('PATCH', `/tasks/${id}`, me.token, { list_id: at.planned, assignee_ids: [pm.agent_id] }))
+  await ok(call('PATCH', `/tasks/${id}`, pm.token, { list_id: at.work_started }))
+  const toReview = () => call('PATCH', `/tasks/${id}`, pm.token, { list_id: at.internal_review })
+
+  // No comment, then one with no link, then a link followed by a newer comment without one: refused, saying why.
+  assert.match(await refusal(await toReview()), /links to the result: a web address, a Magoris doc or task, or an uploaded file/)
+  await ok(comment(pm.token, id, 'Drafted the invoice.'))
+  assert.match(await refusal(await toReview()), /latest comment on this task has no link/)
+  await ok(
+    comment(pm.token, id, [{ type: 'text', text: 'the draft', marks: [{ type: 'link', attrs: { href: 'https://example.com/invoice' } }] }]),
+  )
+  await ok(comment(pm.token, id, 'Waiting for your look.'))
+  assert.match(await refusal(await toReview()), /no link/)
+  assert.equal((await read(me.token, id)).task.list_id, at.work_started)
+
+  // Its latest links the draft: Internal Review, the owner's.
+  await ok(comment(pm.token, id, 'The draft invoice: https://example.com/invoice'))
+  await ok(toReview())
+  assert.deepEqual((await read(me.token, id)).task.assignee_ids, [me.ctx.actorId])
+
+  // Approved: the agent that moved it there is told, and woken, to send the draft now.
+  await ok(review(me.token, id, { verdict: 'approved', client_review: false }))
+  const r = await call('GET', '/inbox?limit=100', pm.token)
+  const notes = ((await r.json()) as { notifications: { object_id: string; reason: string; what: string | null }[] }).notifications
+  assert.deepEqual(
+    notes.filter((n) => n.object_id === id && n.what?.startsWith('Approved')).map((n) => [n.reason, n.what]),
+    [['assigned', 'Approved. If it was a draft, send it now.']],
+  )
+  const t = (await read(me.token, id)).task
+  assert.equal(t.list_id, at.done)
+  assert.deepEqual(t.assignee_ids, [me.ctx.actorId])
+
+  // A task with issues approved tells nobody that.
+  const built = await inReview(me, p, at, 'Pricing page', 'medium')
+  await ok(review(me.token, built, { verdict: 'approved', client_review: false }))
+  const after = await json<{ notifications: { object_id: string }[] }>(call('GET', '/inbox?limit=100', pm.token))
+  assert.equal(after.notifications.filter((n) => n.object_id === built).length, 0)
+})
+
+test('what links a result: a web address, a Magoris doc or task, or an uploaded file', () => {
+  const para = (...content: unknown[]) => ({ type: 'doc', content: [{ type: 'paragraph', content }] })
+  const text = (t: string, marks?: unknown[]) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) })
+  for (const linked of [
+    para(text('Done: https://example.com/x')),
+    para(text('the record', [{ type: 'link', attrs: { href: 'http://example.com' } }])),
+    para(text('the doc', [{ type: 'link', attrs: { href: '/p/acme/docs/1' } }])),
+    para({ type: 'taskref', attrs: { id: 'a' } }),
+    para({ type: 'docref', attrs: { id: 'a', title: 'Brief' } }),
+    { type: 'doc', content: [{ type: 'attachment', attrs: { fileId: '0190a0a0-0000-7000-8000-000000000000' } }] },
+    { type: 'doc', content: [{ type: 'image', attrs: { fileId: '0190a0a0-0000-7000-8000-000000000000' } }] },
+  ])
+    assert.equal(linksResult(linked), true, JSON.stringify(linked))
+  for (const unlinked of [
+    para(text('Done, it is filed.')),
+    para(text('see', [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }])),
+    para(text('see', [{ type: 'link', attrs: { href: '//elsewhere' } }])),
+    para({ type: 'mention', attrs: { id: 'a', label: 'Ovi' } }),
+    null,
+  ])
+    assert.equal(linksResult(unlinked), false, JSON.stringify(unlinked))
 })
 
 test('a project that has not been switched has no reviews, and moves to Done as before', async () => {
