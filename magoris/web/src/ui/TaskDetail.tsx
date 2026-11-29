@@ -77,6 +77,7 @@ import {
   IssuesOnTask,
   ReviewTask,
   SizePick,
+  WorkPlanning,
   WorkTriage,
   type StageMove,
 } from './workModel.jsx'
@@ -1254,6 +1255,23 @@ export function TaskDetail({
               </div>
             </Toolbar>
 
+            {/* Its internal blockers, pinned to the very top of the task
+            while they are on, above its title, issues and blockers (#200) —
+            `ui/internalBlockers.tsx`. */}
+            {internalBlockers.length > 0 && (
+              <InternalBlockersOnTask
+                key={`internal-blockers-${taskId}`}
+                blockers={internalBlockers}
+                canWrite={canWrite}
+                onChanged={() => {
+                  /* A read that set off before the clear answers with the
+                     blocker still on; only the one after it counts. */
+                  editedAt.set(taskId, Date.now())
+                  return load()
+                }}
+              />
+            )}
+
             {/*
           The title and what it is about, as one block.
 
@@ -1323,6 +1341,10 @@ export function TaskDetail({
                   onMove={stageMoveTo}
                   onSplit={() => void load()}
                 />
+              )}
+              {/* In Planning, a task can still be split into several (#200). */}
+              {canWrite && !(task.ancestors ?? []).length && byStages(lists) && stageNow === 'planning' && (
+                <WorkPlanning key={`planning-${task.id}`} taskId={taskId} size={task.size ?? null} onSplit={() => void load()} />
               )}
               {canWrite && !(task.ancestors ?? []).length && byStages(lists) && (
                 <CancelTask key={`cancel-${task.id}-${task.list_id}`} lists={lists} stage={stageNow} onMove={stageMoveTo} />
@@ -1817,22 +1839,6 @@ export function TaskDetail({
 
             {/* What GitHub says about it, above what people say about it. */}
             <PullsOnTask pulls={pulls} issue={issue} />
-
-            {/* Its internal blockers, pinned to the top of the thread while
-            they are on — `ui/internalBlockers.tsx`. */}
-            {internalBlockers.length > 0 && (
-              <InternalBlockersOnTask
-                key={`internal-blockers-${taskId}`}
-                blockers={internalBlockers}
-                canWrite={canWrite}
-                onChanged={() => {
-                  /* A read that set off before the clear answers with the
-                     blocker still on; only the one after it counts. */
-                  editedAt.set(taskId, Date.now())
-                  return load()
-                }}
-              />
-            )}
 
             <Discussion
               title={HEADS.comments}

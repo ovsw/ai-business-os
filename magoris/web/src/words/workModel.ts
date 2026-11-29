@@ -57,6 +57,11 @@ export const WORK_MODEL = say({
     'This request becomes one task in Planning, with the tasks below beside it.',
     'Cette demande devient une tâche en planification, avec les tâches ci-dessous à côté.',
   ],
+  /* A task in Planning, split: it stays where it is (#200). */
+  splitHintPlanning: [
+    'This task stays in Planning, with the tasks below beside it.',
+    'Cette tâche reste en planification, avec les tâches ci-dessous à côté.',
+  ],
   splitTitle: ['Title of a task', 'Titre d’une tâche'],
   splitExample: ['e.g. Contact form', 'ex. Formulaire de contact'],
   splitTip: [
