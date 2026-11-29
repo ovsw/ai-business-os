@@ -16,6 +16,17 @@ before the update: the app takes one before it migrates, and
 
 ## [Unreleased]
 
+### Added
+
+- Agents connected over MCP can name a task, a document, a file or an
+  announcement by its address, the link copied from the browser, wherever
+  they took its id; a task also by its handle in every tool.
+
+### Fixed
+
+- An agent naming a task by its handle without the dash, like `ACM41`,
+  found it only when the number had one digit.
+
 ## [1.1.0] - 2026-11-22
 
 ### Added
