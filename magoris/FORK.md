@@ -56,6 +56,47 @@ it builds on and uses no number Tuff has or will.
 newest one here and exits 1 when there is one. Add a release here once it has
 been looked at.
 
+### 1.3.0 (looked at 2026-11-30)
+
+Tuff's [release notes](https://github.com/usetuff/tuff/releases/tag/v1.3.0).
+At this release our code at the places of the security items, the quicker starts,
+the document's row and the small looks was still Tuff's 1.2.0, apart from the
+rename: Tuff's changes there fit our files as they are, or miss only by other
+1.3.0 changes around them. The task screen, the task routes, the board, the New
+window and the agent tools (`web/src/ui/TaskDetail.tsx`, `server/src/http/tasks.ts`,
+`web/src/ui/Tasks.tsx`, `web/src/ui/New.tsx`, `server/src/mcp/tools.ts`) carry the
+work model, so an item that touches them needs more of our own writing.
+
+| Item | Tuff's change | State |
+|---|---|---|
+| Security: an uploaded picture is kept only if its bytes are a PNG, JPEG, GIF or WebP, whatever the upload said | [bd9e169](https://github.com/usetuff/tuff/commit/bd9e169) | proposed |
+| Security: built files are served behind guards against encoded dots, slashes, backslashes and percent signs, each with the page's security headers; `@hono/node-server` goes to 2.1.11, which closes its static-file advisory (ours is 1.19.18) | [cba8fe2](https://github.com/usetuff/tuff/commit/cba8fe2), [3db7719](https://github.com/usetuff/tuff/commit/3db7719) | proposed |
+| Security: the visitor's address is read `PROXY_HOPS` entries from the end of `X-Forwarded-For` (two when unset), so rate limits count the right address behind one proxy or two | [10713c2](https://github.com/usetuff/tuff/commit/10713c2) | proposed |
+| Security: a name or file name put into a page or a message can't pull in the text around it through `$&`-style patterns | [6da9b31](https://github.com/usetuff/tuff/commit/6da9b31), [6f1cecd](https://github.com/usetuff/tuff/commit/6f1cecd) | proposed |
+| Security: whoever makes a project holds every right on it, also from a sample, a copy or an import; speaking for a colleague in a Slack import is the owner's alone | [5112646](https://github.com/usetuff/tuff/commit/5112646), [69b45f4](https://github.com/usetuff/tuff/commit/69b45f4), [79d05aa](https://github.com/usetuff/tuff/commit/79d05aa), [1bfa6a6](https://github.com/usetuff/tuff/commit/1bfa6a6) | proposed |
+| Security: a file key that does not decode is a 404, a redirect that is no address ends a link preview, and the other small findings of Tuff's eighth audit | [103b919](https://github.com/usetuff/tuff/commit/103b919), [b9b6d13](https://github.com/usetuff/tuff/commit/b9b6d13) | proposed |
+| Security: messages an account's previous holder scheduled are deleted when its real owner proves the address (only matters with scheduled messages, below) | [359a079](https://github.com/usetuff/tuff/commit/359a079) | proposed |
+| A task title typed just before going Back is saved on the task it was typed into | [f1fd371](https://github.com/usetuff/tuff/commit/f1fd371) | proposed |
+| A notification can be marked unread again, from its row or with U | [f2aa6ea](https://github.com/usetuff/tuff/commit/f2aa6ea) | proposed |
+| Agents read the text of a PDF and the sheets of a spreadsheet through `read_file` | [3bac451](https://github.com/usetuff/tuff/commit/3bac451) | proposed |
+| Quicker starts: My tasks opens with its numbers from last time, the first people in the roster are read ahead, a room opens with its task cards drawn, the workspace menu with every picture | [f27970e](https://github.com/usetuff/tuff/commit/f27970e), [376df81](https://github.com/usetuff/tuff/commit/376df81), [21e1da4](https://github.com/usetuff/tuff/commit/21e1da4), [7138792](https://github.com/usetuff/tuff/commit/7138792) | proposed |
+| A document's row in Files says who wrote it and when it changed | [55824fd](https://github.com/usetuff/tuff/commit/55824fd) | proposed |
+| Small looks: a name with descenders is not cut off in a person's card, "Remove from the workspace" on one line, a label's ten colours in one row with Create below | [0152f2b](https://github.com/usetuff/tuff/commit/0152f2b), [a279f37](https://github.com/usetuff/tuff/commit/a279f37), [c92a136](https://github.com/usetuff/tuff/commit/c92a136) | proposed |
+| Who can give an agent work: Only me (new agents) or Everyone on its projects | [e61753c](https://github.com/usetuff/tuff/commit/e61753c), [777fc44](https://github.com/usetuff/tuff/commit/777fc44) | proposed |
+| Schedule a chat message | [ee410c3](https://github.com/usetuff/tuff/commit/ee410c3) | proposed |
+| Mute a room for a while | [7f316ff](https://github.com/usetuff/tuff/commit/7f316ff) | proposed |
+| Seen by: who has opened an announcement, a document or your chat message | [d0574ac](https://github.com/usetuff/tuff/commit/d0574ac), [04d5154](https://github.com/usetuff/tuff/commit/04d5154), [be728c4](https://github.com/usetuff/tuff/commit/be728c4), [9b4a313](https://github.com/usetuff/tuff/commit/9b4a313) | proposed |
+| Mermaid diagrams in documents, descriptions and announcements | [1fa6448](https://github.com/usetuff/tuff/commit/1fa6448), [cf36649](https://github.com/usetuff/tuff/commit/cf36649), [d352332](https://github.com/usetuff/tuff/commit/d352332), [7f49516](https://github.com/usetuff/tuff/commit/7f49516) | proposed |
+| LaTeX formulas | [d73f6d5](https://github.com/usetuff/tuff/commit/d73f6d5) | proposed |
+| Previews of CSV, Markdown, Excel and Word attachments | [bf4f645](https://github.com/usetuff/tuff/commit/bf4f645) | proposed |
+| A Markdown or text list dropped on a project's tasks, or pasted into a new task's title, becomes tasks | [fe2bdbb](https://github.com/usetuff/tuff/commit/fe2bdbb), [dda40ed](https://github.com/usetuff/tuff/commit/dda40ed) | proposed |
+| The board grouped by label, and by member (a column per assignee) | [874950b](https://github.com/usetuff/tuff/commit/874950b), [22ef6e4](https://github.com/usetuff/tuff/commit/22ef6e4), [c2c0327](https://github.com/usetuff/tuff/commit/c2c0327), [6a3acc3](https://github.com/usetuff/tuff/commit/6a3acc3), [44c23d6](https://github.com/usetuff/tuff/commit/44c23d6), [8b4f4f5](https://github.com/usetuff/tuff/commit/8b4f4f5) | proposed |
+| Remind me on a chat message and on an announcement | [4f505c1](https://github.com/usetuff/tuff/commit/4f505c1) | proposed |
+| The start of a task's description on cards and rows | [03f11d5](https://github.com/usetuff/tuff/commit/03f11d5), [713fde0](https://github.com/usetuff/tuff/commit/713fde0) | proposed |
+| A document or task linked from a body, by `#` or from the block menu | [f15c758](https://github.com/usetuff/tuff/commit/f15c758) | proposed |
+| On Tuff's Company and Unlimited plans a workspace wears its own name and mark and opens at its own domain, with the session guards that go with it | [b4aa8c1](https://github.com/usetuff/tuff/commit/b4aa8c1), [130979e](https://github.com/usetuff/tuff/commit/130979e), [63f28c3](https://github.com/usetuff/tuff/commit/63f28c3), [449736a](https://github.com/usetuff/tuff/commit/449736a), [fb66f7b](https://github.com/usetuff/tuff/commit/fb66f7b) | proposed |
+| Tuff's public site: a lighter landing page, the service worker only where the app is drawn, an agent discovery manifest | [d2ad14f](https://github.com/usetuff/tuff/commit/d2ad14f), [c2b09f4](https://github.com/usetuff/tuff/commit/c2b09f4), [3da230a](https://github.com/usetuff/tuff/commit/3da230a) | proposed |
+
 ### 1.2.0 (looked at 2026-11-26)
 
 Tuff's [release notes](https://github.com/usetuff/tuff/releases/tag/v1.2.0).
