@@ -2176,8 +2176,8 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         r = await post(tuff_delivery("agent.assigned", "SIT-9", task_id=OTHER_TASK_ID), "d-off")
         await until(lambda: len(magoris.said) == 1)
         said = magoris.said[0] if magoris.said else {"task": None, "body": ""}
-        check("tuff claude: with no machine online the job still starts, queued, and the task is told so",
-              r.json() == {"status": "worker started"} and said["task"] == OTHER_TASK_ID and "No coding machine is online" in said["body"], r.text)
+        check("tuff claude: with its machine away the job still starts, queued, and the task is told which machine it waits for",
+              r.json() == {"status": "worker started"} and said["task"] == OTHER_TASK_ID and "queued because forge is not online" in said["body"], r.text)
         await post(tuff_delivery("agent.mentioned", "SIT-9", task_id=OTHER_TASK_ID), "d-off-2")
         await until(lambda: len(fleet.of("fleet_status")) == statuses + 2)
         await asyncio.sleep(0.05)

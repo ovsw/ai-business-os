@@ -16,7 +16,11 @@ TAILSCALE=$(command -v tailscale || true)
 [ -n "$TAILSCALE" ] || TAILSCALE=/usr/local/bin/tailscale
 [ -x "$TAILSCALE" ] || { echo "fleet-machine-door: tailscale is not installed here" >&2; exit 1; }
 
-is_open() { "$TAILSCALE" serve status 2>/dev/null | grep -q ":$PORT "; }
+# Whether the door is open. A status that cannot be read stops the script: it is never taken for "closed".
+is_open() {
+  served=$("$TAILSCALE" serve status 2>&1) || { echo "fleet-machine-door: cannot read tailscale serve status: $served" >&2; exit 1; }
+  printf '%s\n' "$served" | grep -q ":$PORT "
+}
 
 case "${1:-}" in
   open)

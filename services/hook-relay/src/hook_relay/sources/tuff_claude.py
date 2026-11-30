@@ -18,7 +18,8 @@ After a hand-over to a worker the relay, as the agent (its own Magoris token):
     while they have an unread mention of it, and a worker does not read the inbox, so without this
     the next mention on the task would reach nobody;
   - asks the gateway whether the job's machine answers. The gateway queues a job for a machine that
-    is away without a word, so when none answers the relay says so on the task, once per job.
+    is away without a word, so when the job's machine does not answer the relay says so on the task,
+    once per job.
 
 Which machine: a project key with several aliases has one per coding machine. A new worker starts on
 the first whose machine answers, in the order written (the gateway is asked, fleet_status); when none
@@ -114,7 +115,7 @@ work because the relay has no coding project for this Magoris project, and that 
 [tuff.claude] projects in the relay's settings. Do nothing else.
 """
 
-QUEUED = "No coding machine is online right now, so this job is queued: it starts by itself when {host} is back."
+QUEUED = "This job is queued because {host} is not online right now. It starts by itself when {host} is back."
 
 log = logging.getLogger("hook-relay")
 
@@ -386,7 +387,7 @@ class Claude:
             return
         self.said_queued.add(job)  # before the call: a second hand-over meanwhile says nothing
         log.warning("worker queued source=tuff agent=%s task=%s job=%s reason=no machine answers", self.name, task, job)
-        said = QUEUED.format(host=host if isinstance(host, str) and ALIAS.fullmatch(host) else "its machine")
+        said = QUEUED.format(host=host if isinstance(host, str) and ALIAS.fullmatch(host) else "its coding machine")
         if await self.magoris("POST", f"/api/tasks/{task_id}/comments", {"body": text_doc(said)}) is None:
             self.said_queued.discard(job)  # not said: the next hand-over says it
 
