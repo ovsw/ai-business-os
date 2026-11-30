@@ -7,7 +7,8 @@ A Botons agent is woken by starting its routine. Claude has no Boton: the relay 
                                           search. It reads its mentions, answers each in a comment, and
                                           ends. It sees no code: that is on the coding machines.
   An assignment to a task (real work)  -> a job on a coding machine through the fleet gateway
-                                          (work_start), told to read the task and do it.
+                                          (work_start), told to read the task and do it, or, when it
+                                          is in Planning, to plan it with the auto-plan skill.
   Anything on a task that has a worker -> a message to that job (work_continue), so it keeps its context.
 
 Nothing people wrote is passed on. Both a run and a worker get fixed words plus, for a worker,
@@ -101,6 +102,9 @@ WORK = """Do the task {handle} in Magoris.
 
 Read it with the tuff-agent connector (read_task): its description and every comment. Then read the project's
 document marked For agents and follow it. You are a worker on this one task: skip the section about being woken.
+
+If the task's stage is planning, plan it instead of building it: run the auto-plan skill (/auto-plan {handle}).
+It says what to do and when to stop. Build nothing then.
 
 Say everything on the task. When you are done or stuck, comment there with what changed, how you checked it and
 the pull request's link. If another agent is assigned to the task beside you or handed it to you, begin that
