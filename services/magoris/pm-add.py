@@ -322,9 +322,9 @@ def fleet_token(n: dict, t3_project: str, dry: bool) -> str:
         grant(client, t3_project)
         return f"{n['fleet_var']} is in secrets.env already; its client {client} has T3 project {t3_project}"
     if dry:
-        return f"would make the fleet gateway client {n['relay']} (forge, T3 project {t3_project}) and keep its token as {n['fleet_var']}"
+        return f"would make the fleet gateway client {n['relay']} (forge and the MacBook, T3 project {t3_project} on forge) and keep its token as {n['fleet_var']}"
     out = there(
-        f"t3-fleet-gateway clients token --name {shlex.quote(n['relay'])} --access operate --hosts forge --ttl 90d"
+        f"t3-fleet-gateway clients token --name {shlex.quote(n['relay'])} --access operate --hosts forge,macbook --ttl 90d"
     ).splitlines()
     m = re.match(r"Created client (\S+) ", out[0] if out else "")
     token = out[1].strip() if len(out) > 1 else ""

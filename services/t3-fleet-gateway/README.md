@@ -150,7 +150,9 @@ the job chooses:
 
 - The hook relay (Claude's workers) lists a project's aliases in order in `services/hook-relay/server/hook-relay.toml`
   and starts on the first whose machine answers. forge is first.
-- A PM chooses the same way, as its project's "How agents work" document tells it.
+- A PM chooses the same way, as its project's "How agents work" document tells it: `fleet_status` first, then
+  the forge alias when forge answers, else the `-mac` alias. Checked 2026-11-30 on
+  [STB-27](https://app.magoris.com/ovi-s-workspace/stb-r/tasks/27).
 
 To keep bots off a machine, close its door, on that machine:
 
@@ -165,14 +167,21 @@ cannot renew that machine's T3 credential (every ~25 days), so do not leave a do
 
 ## Bot tokens
 
-The PM's client is `stb-r-pm` (client id `QBmJo4Ei5IiZvoba`): Operate on forge only, projects `stb-r`
-only. Its token is `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` in forge's `~/.config/ovs/secrets.env` and in the PM's
-`fleet` connector in Botons on the server. **It expires 2027-02-22 11:43 UTC.**
+The STB-R PM's client is `stb-r-pm` (client id `rnTqd5wo8dEnves_`, made 2026-11-30 when the MacBook was
+enrolled; the forge-only client before it is revoked): Operate on forge and the MacBook, projects `stb-r` and
+`stb-r-mac`. Its token is `T3_FLEET_GATEWAY_TOKEN_STB_R_PM` in forge's `~/.config/ovs/secrets.env` (its client id
+beside it, as `…_CLIENT`) and in the PM's `fleet` connector in Botons on the server.
+**It expires 2027-02-28 05:47 UTC.**
+
+The CPC-R PM's client is `cpc-r-pm` (client id `ak76M8YP17Rx4Id8`, made the same day the same way): projects
+`cpc-r` and `cpc-r-mac`, token `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM`, Botons connector `fleet-cpc-r`.
+**It expires 2027-02-28 05:47 UTC.**
 
 Renew (on forge, a week or more before expiry; the old token keeps working 7 more days):
 
 ```sh
-services/t3-fleet-gateway/fleet-gateway-token-rotate.sh QBmJo4Ei5IiZvoba T3_FLEET_GATEWAY_TOKEN_STB_R_PM
+services/t3-fleet-gateway/fleet-gateway-token-rotate.sh rnTqd5wo8dEnves_ T3_FLEET_GATEWAY_TOKEN_STB_R_PM
+services/t3-fleet-gateway/fleet-gateway-token-rotate.sh ak76M8YP17Rx4Id8 T3_FLEET_GATEWAY_TOKEN_CPC_R_PM
 ```
 
 then put the new value wherever the PM reads it (Botons' connection key). The client id, machines and
@@ -188,12 +197,12 @@ new value in the server's secrets file as `HOOK_RELAY_FLEET_TOKEN_CLAUDE` and `s
 
 A token is tied to the machines it was made for, and a rotation keeps them. A bot that should reach a new
 machine needs a new client (`clients token … --hosts forge,macbook`, then `clients projects`), its token put
-where the bot reads it, and the old client revoked. The two PMs (`stb-r-pm`, `cpc-r-pm`) are still forge only.
+where the bot reads it, and the old client revoked.
 
 A new bot (on the server; the token is printed once, so capture it the way the rotate script does):
 
 ```sh
-t3-fleet-gateway clients token --name <bot> --access operate --hosts forge --ttl 90d
+t3-fleet-gateway clients token --name <bot> --access operate --hosts forge,macbook --ttl 90d
 t3-fleet-gateway clients projects <client id> --project <alias>
 ```
 
