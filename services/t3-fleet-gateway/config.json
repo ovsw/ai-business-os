@@ -171,6 +171,32 @@
         "instanceId": "claudeAgent",
         "model": "claude-opus-5-5"
       }
+    },
+    {
+      "alias": "next-sanity-starter",
+      "description": "next-sanity-starter (the OVS Next.js + Sanity starter)",
+      "host": "forge",
+      "t3ProjectId": "546912ef-c7ce-4e71-b2ec-618da1543e2c",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      }
+    },
+    {
+      "alias": "next-sanity-starter-mac",
+      "description": "next-sanity-starter (the OVS Next.js + Sanity starter), on the MacBook",
+      "host": "macbook",
+      "t3ProjectId": "mcp:be3eb5c2-8c92-4e39-9fed-81cdcd469243",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      }
     }
   ]
 }
