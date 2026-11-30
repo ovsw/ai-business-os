@@ -29,7 +29,8 @@ mcp_config = "/etc/hook-relay/tuff-claude-mcp.json"
 answer_dir = "/var/lib/hook-relay/answer"
 fleet = "http://127.0.0.1:3790/mcp"
 
-# Magoris project key = the fleet gateway's project alias (the gateway client "claude" may use both).
+# Magoris project key = the fleet gateway's project aliases, one per coding machine (the gateway client "claude"
+# may use all of them). A new worker starts on the first whose machine answers: forge, then the MacBook.
 [tuff.claude.claude.projects]
-STB = "stb-r"
-OS = "ai-business-os"
+STB = ["stb-r", "stb-r-mac"]
+OS = ["ai-business-os", "ai-business-os-mac"]
