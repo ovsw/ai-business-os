@@ -12,7 +12,8 @@ lists the gaps.
 - Magoris is shaped by how Ovi works, not the other way round.
 - Unclear specs are the main cause of bad work. They come from rushed
   planning: assuming a path that no person checked. So planning always
-  involves a person and is never skipped.
+  involves a person and is never skipped. The one exception is
+  [auto-plan](#auto-plan), and only for a task Ovi hands over to it.
 - Creating a request is cheap and low risk. Planning the work is the risky
   part.
 - Ovi is the bottleneck. Agent work can run in parallel without limit; his
@@ -77,6 +78,28 @@ takes five hours.
 | Tiny | A chore | Updating records, filing assets, transcribing, sending an update, an invoice or a contract, scheduling a meeting | Never |
 
 Chores do not skip Triage.
+
+### Auto-plan
+
+Decided by Ovi on 2026-11-30 (OS-16).
+
+- **Assigning a Small or Medium task in Planning to the project's PM
+  agent, or to Claude, is Ovi's consent to plan that one task without
+  him.** A worker runs the `auto-plan` skill on it: a grill-with-docs
+  session in which the agent takes its own recommended answer to every
+  question.
+- **It does what the planning chat would have done.** It writes the plan
+  into the task's description and a decision record (every question, the
+  answer taken and why) into a comment. It files the GitHub issues
+  specced and in To Build, with no breakdown to approve. It merges its
+  glossary and ADR pull request itself once checks pass. Then it moves the
+  task to Planned.
+- **It stops for a person when it should not guess**: a question with no
+  clear recommendation, a one-way door (a Red), or an answer against
+  something already decided. That question becomes an internal blocker.
+- **A Large task is never auto-planned.** It stays a wayfinding session
+  with Ovi.
+- **It never builds.** Building starts from Planned as usual.
 
 ## Issues
 
