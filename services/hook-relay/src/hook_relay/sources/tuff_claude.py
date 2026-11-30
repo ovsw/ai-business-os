@@ -20,6 +20,10 @@ After a hand-over to a worker the relay, as the agent (its own Magoris token):
   - asks the gateway whether the job's machine answers. The gateway queues a job for a machine that
     is away without a word, so when none answers the relay says so on the task, once per job.
 
+Which machine: a project key with several aliases has one per coding machine. A new worker starts on
+the first whose machine answers, in the order written (the gateway is asked, fleet_status); when none
+answers, on the first, where the job waits. A job stays on the machine it started on.
+
 Settings, one table per agent name in the URL (POST /tuff/<name>):
 
   [tuff.claude.claude]
@@ -30,6 +34,7 @@ Settings, one table per agent name in the URL (POST /tuff/<name>):
   fleet = "http://127.0.0.1:3790/mcp"                      # the fleet gateway (this unless set)
   [tuff.claude.claude.projects]                            # Magoris project key -> the gateway's project alias
   STB = "stb-r"
+  OPS = ["ops", "ops-mac"]                                 # or one alias per coding machine, the preferred first
 
 Secrets: HOOK_RELAY_FLEET_TOKEN_<NAME> (the agent's bot token at the gateway) and
 HOOK_RELAY_TUFF_TOKEN_<NAME> (the agent's own Magoris token); <NAME> is the name in capitals, dashes
@@ -109,8 +114,7 @@ work because the relay has no coding project for this Magoris project, and that 
 [tuff.claude] projects in the relay's settings. Do nothing else.
 """
 
-QUEUED = ("No coding machine is online right now, so this job is queued: it starts by itself when one is back "
-          "(forge, for this project).")
+QUEUED = "No coding machine is online right now, so this job is queued: it starts by itself when {host} is back."
 
 log = logging.getLogger("hook-relay")
 
@@ -141,9 +145,13 @@ def load(settings) -> dict[str, dict]:
             paths[key] = str(Path(value).expanduser())
         projects = {}
         for key, value in (entry.get("projects") or {}).items():
-            if not re.fullmatch(r"[A-Z][A-Z0-9]{0,9}", key) or not isinstance(value, str) or not ALIAS.fullmatch(value):
-                raise ValueError(f"{where} projects: {key} must be a Magoris project key, with the gateway's project alias")
-            projects[key] = value
+            aliases = [value] if isinstance(value, str) else value
+            if not re.fullmatch(r"[A-Z][A-Z0-9]{0,9}", key) or not isinstance(aliases, list) or not aliases \
+                    or len(set(map(str, aliases))) != len(aliases) \
+                    or not all(isinstance(a, str) and ALIAS.fullmatch(a) for a in aliases):
+                raise ValueError(f"{where} projects: {key} must be a Magoris project key, with the gateway's project alias, "
+                                 "or a list of them, one per coding machine")
+            projects[key] = aliases
         for key in ("model", "fleet"):
             if key in entry and not isinstance(entry[key], str):
                 raise ValueError(f"{where} {key} must be text")
@@ -247,10 +255,12 @@ class Claude:
             saved = json.loads(self.path.read_text()) if self.path.is_file() else {}
         except (OSError, ValueError):
             saved = None
-        if not isinstance(saved, dict) or not isinstance(saved.get("workers", {}), dict) or not isinstance(saved.get("seen", []), list):
+        if not isinstance(saved, dict) or not isinstance(saved.get("workers", {}), dict) or not isinstance(saved.get("seen", []), list) \
+                or not isinstance(saved.get("aliases", {}), dict):
             log.warning("state not readable, starting empty source=tuff agent=%s", name)  # workers are then started anew
             saved = {}
         self.workers: dict[str, str] = saved.get("workers", {})  # task handle -> job id
+        self.aliases: dict[str, str] = saved.get("aliases", {})  # task handle -> the alias its job started in
         self.seen: list[str] = saved.get("seen", [])  # delivery ids, newest last
         self.said_queued: set[str] = set()  # jobs the relay already said were queued, while no machine answered
         self.retry_seconds = RETRY_SECONDS
@@ -262,7 +272,8 @@ class Claude:
         tmp = self.path.with_suffix(".tmp")
         tmp.unlink(missing_ok=True)
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
-            out.write(json.dumps({"workers": self.workers, "seen": self.seen[-SEEN_MAX:]}, indent=1))
+            aliases = {task: alias for task, alias in self.aliases.items() if task in self.workers}
+            out.write(json.dumps({"workers": self.workers, "aliases": aliases, "seen": self.seen[-SEEN_MAX:]}, indent=1))
         tmp.replace(self.path)
 
     async def handle(self, delivery_id: str, body: dict) -> JSONResponse:
@@ -299,10 +310,25 @@ class Claude:
                 self.save()
             return JSONResponse({"status": done}, status_code=202)
 
-    async def start_worker(self, task: str, task_id: str | None, project: str, delivery: str) -> str | None:
+    async def pick(self, aliases: list[str]) -> str:
+        """The alias a new worker starts in: the first whose machine answers, in the settings' order. When none
+        answers, or the gateway does not say, the first: the job waits there. One alias is not asked about."""
+        if len(aliases) == 1:
+            return aliases[0]
+        status = await self.fleet(self.settings["fleet"], self.fleet_token, "fleet_status", {})
+        if isinstance(status, dict):
+            answers = {h.get("id"): h.get("reachable") is not False for h in status.get("hosts") or [] if isinstance(h, dict)}
+            machine = {p.get("alias"): p.get("host") for p in status.get("projects") or [] if isinstance(p, dict)}
+            for alias in aliases:
+                if answers.get(machine.get(alias)):
+                    return alias
+        return aliases[0]
+
+    async def start_worker(self, task: str, task_id: str | None, aliases: list[str], delivery: str) -> str | None:
         if not self.fleet_token:
             log.warning("worker not started source=tuff agent=%s task=%s reason=no fleet token", self.name, task)
             return None
+        project = await self.pick(aliases)
         answer = await self.fleet(self.settings["fleet"], self.fleet_token, "work_start", {
             "project": project, "title": task, "task": WORK.format(handle=task),
             "requestId": request_id(self.name, task, delivery)})
@@ -311,8 +337,9 @@ class Claude:
             log.warning("worker not started source=tuff agent=%s task=%s", self.name, task)
             return None
         self.workers[task] = job
+        self.aliases[task] = project
         self.save()
-        log.info("worker started source=tuff agent=%s task=%s job=%s", self.name, task, job)
+        log.info("worker started source=tuff agent=%s task=%s job=%s project=%s", self.name, task, job, project)
         self.relay.spawn(self.after_handover(task, task_id, project, job))
         return "worker started"
 
@@ -332,7 +359,7 @@ class Claude:
             log.warning("worker not told source=tuff agent=%s task=%s job=%s", self.name, task, job)
             return None
         log.info("worker told source=tuff agent=%s task=%s job=%s", self.name, task, job)
-        project = self.settings["projects"].get(HANDLE.fullmatch(task).group(1))
+        project = self.aliases.get(task) or (self.settings["projects"].get(HANDLE.fullmatch(task).group(1)) or [None])[0]
         self.relay.spawn(self.after_handover(task, task_id, project, job))
         return "worker told"
 
@@ -359,7 +386,8 @@ class Claude:
             return
         self.said_queued.add(job)  # before the call: a second hand-over meanwhile says nothing
         log.warning("worker queued source=tuff agent=%s task=%s job=%s reason=no machine answers", self.name, task, job)
-        if await self.magoris("POST", f"/api/tasks/{task_id}/comments", {"body": text_doc(QUEUED)}) is None:
+        said = QUEUED.format(host=host if isinstance(host, str) and ALIAS.fullmatch(host) else "its machine")
+        if await self.magoris("POST", f"/api/tasks/{task_id}/comments", {"body": text_doc(said)}) is None:
             self.said_queued.discard(job)  # not said: the next hand-over says it
 
     async def mark_read(self, task: str, task_id: str) -> bool:

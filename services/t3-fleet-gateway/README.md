@@ -12,6 +12,7 @@ relay, both on the same server. It replaced the old forge-only T3 gateway, which
 | Server (`magoris`, 159.195.35.169) | systemd service `t3-fleet-gateway`, user `t3-fleet-gateway`, listening on `127.0.0.1:3790` only. |
 | Server | `tailscale serve` publishes it to the tailnet only: **`https://magoris.skate-themis.ts.net:8443/mcp`**. No Caddy route, no Funnel, firewall unchanged. Processes on the server can also use `http://127.0.0.1:3790/mcp`. |
 | forge | T3 Code as it was. `tailscale serve` adds a tailnet-only HTTPS door to it: `https://forge.skate-themis.ts.net:3774` → `127.0.0.1:3773` (the gateway accepts only `https` for other machines). Undo: `tailscale serve --https=3774 off`. |
+| MacBook | T3 Code (the desktop app) with the same kind of door: `https://ovidius-macbook-pro.skate-themis.ts.net:3774` → `127.0.0.1:3773`. Pairing over its own sshd, port 22. See "The MacBook" below. |
 | forge | The gateway mints T3 pairing codes there with `ssh -p 2222 ovs@forge.skate-themis.ts.net t3 auth pairing create …`, at enrollment and when it renews its T3 credential (every ~25 days). That is forge's own sshd, not Tailscale SSH (whose "check" rule wants a browser sign-in no script can give): it listens on forge's tailnet address only, port 2222, lets in only `ovs` from `magoris` with a key, and that key may only run `t3-pairing-only.sh` (see "forge's pairing door" below). |
 
 | Path on the server | What |
@@ -28,7 +29,8 @@ Pinned in `versions.env` at the root of this repo (`FLEET_GATEWAY_COMMIT`), with
 
 Files here: `t3-fleet-gateway-deploy.sh` (deploy), `t3-fleet-gateway.service` (the unit),
 `t3-fleet-gateway` (the CLI wrapper), `config.json` (the live settings), `fleet-gateway-token-rotate.sh`
-(renew a bot token, run on forge), `t3-pairing-only.sh` (SSH forced command for the MacBook).
+(renew a bot token, run on forge), `t3-pairing-only.sh` (the SSH forced command on forge and the MacBook),
+`fleet-machine-door.sh` (open or close a machine's door for the gateway, run on that machine).
 
 ## Deploy
 
@@ -110,37 +112,47 @@ out. forge's credential holds the T3 scopes `orchestration:read`, `orchestration
 A bot limited to some machines does not get a new one automatically: add it with a new token
 (`clients token … --hosts forge,macbook`) or, for project access, `clients projects`.
 
-### The MacBook (#86): Ovi's steps
+### The MacBook (#86)
 
-macOS's Tailscale app cannot be an SSH server, so the gateway reaches the Mac over the Mac's own sshd
-with a key that may only mint pairing codes.
+Enrolled 2026-11-30 as host `macbook`: `ovidius-macbook-pro` on the tailnet, user `ovs`.
 
-1. Make sure T3 Code runs on the Mac and Claude Code is signed in there, and that the Mac stays awake
-   while it should take work (the gateway queues jobs while it sleeps, see below).
-2. System Settings → General → Sharing → turn on **Remote Login** (only your user).
-3. In Terminal on the Mac (no agent can reach the Mac before this; the key below can only mint
-   pairing codes), then tell the agent your Mac user name:
-   ```sh
-   mkdir -p ~/.local/bin ~/.ssh
-   curl -fsSL https://raw.githubusercontent.com/ovsw/ai-business-os/main/services/t3-fleet-gateway/t3-pairing-only.sh -o ~/.local/bin/t3-pairing-only.sh
-   chmod +x ~/.local/bin/t3-pairing-only.sh
-   echo "command=\"$HOME/.local/bin/t3-pairing-only.sh\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHrjUPqIs17ewig2f9agZzjyMNpel3yD1X1168bKjj55 t3-fleet-gateway@magoris" >> ~/.ssh/authorized_keys
-   tailscale serve --bg --https=3774 http://127.0.0.1:3773
-   ~/.t3/bin/t3 --version   # if this fails, find t3 with `command -v t3` and set T3_BIN in the script
-   ```
+- T3 Code is the desktop app, which runs the server on port 3773 (no background service: the app and the
+  service cannot share one T3 home). So the Mac takes work only while T3 Code is open and the Mac is awake;
+  on battery it sleeps after a minute.
+- Its door for the gateway: `tailscale serve --bg --https=3774 http://127.0.0.1:3773`, so
+  `https://ovidius-macbook-pro.skate-themis.ts.net:3774`.
+- Pairing goes over the Mac's own sshd (macOS's Tailscale app cannot be an SSH server): Remote Login is on,
+  `~/.local/bin/t3-pairing-only.sh` is this folder's, and `~/.ssh/authorized_keys` has
+  `command="/Users/ovs/.local/bin/t3-pairing-only.sh",from="100.107.76.107",restrict ssh-ed25519 AAAA… t3-fleet-gateway@magoris`.
+  That key can mint a pairing code and read the t3 version, nothing else.
+- On the server, the service user's known_hosts has the Mac's ED25519 host key
+  (`SHA256:ULLDMi5ipMiOBG2nAG6fqnJ0Q+mvjFAuFKx5X55BF6k`).
+- Its projects are in `/Users/ovs/Work/Dev/<repository>`, each added in T3 Code there, with the env files
+  copied from forge. Each has an alias ending in `-mac` under `projects` in `config.json`.
 
-The agent's part afterwards: on the server, add the Mac's host key to the service user's known_hosts
-(`ssh-keyscan ovidius-macbook-pro.skate-themis.ts.net`), add a host such as
+A project new to the Mac: clone it there, add it in T3 Code on the Mac, copy its env files from forge, install
+its packages, and add its `-mac` alias here with the T3 project id the Mac gave it.
 
-```json
-{ "id": "macbook", "label": "Ovi's MacBook", "t3Url": "https://ovidius-macbook-pro.skate-themis.ts.net:3774",
-  "mintPairingCode": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "<mac user>@ovidius-macbook-pro.skate-themis.ts.net", "t3", "auth", "pairing", "create", "--ttl", "5m", "--label", "t3-fleet-gateway", "--json"],
-  "mintPairingCodeProbe": ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "<mac user>@ovidius-macbook-pro.skate-themis.ts.net", "t3", "--version"],
-  "access": "full-access", "maxConcurrentJobs": 2 }
+## Which machine gets a job
+
+The gateway never chooses: a job goes to the machine of the alias it was started in, and stays there. So
+each project has one alias per machine (`stb-r` on forge, `stb-r-mac` on the MacBook), and whoever starts
+the job chooses:
+
+- The hook relay (Claude's workers) lists a project's aliases in order in `services/hook-relay/server/hook-relay.toml`
+  and starts on the first whose machine answers. forge is first.
+- A PM chooses the same way, as its project's "How agents work" document tells it.
+
+To keep bots off a machine, close its door, on that machine:
+
+```sh
+services/t3-fleet-gateway/fleet-machine-door.sh close    # then: open, status
 ```
 
-then `hosts enroll macbook`, aliases for the projects it should take, and a token or project change for
-the bots that may use it. (The `t3 …` words must match `t3-pairing-only.sh` exactly.)
+With forge's door closed, new work goes to the MacBook; with both closed, or both machines away, it waits
+for the first alias's machine and the task is told so. Closing a door touches nothing in T3 Code, but the
+gateway cannot follow or message the jobs already running on that machine until it is open again, and it
+cannot renew that machine's T3 credential (every ~25 days), so do not leave a door closed for weeks.
 
 ## Bot tokens
 

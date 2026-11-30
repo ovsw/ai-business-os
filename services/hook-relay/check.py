@@ -467,9 +467,9 @@ async def run_checks(tmp: Path):
     else:
         allowed = ("services/hook-relay/", "prompts/lois/")
         # The fleet gateway's projects list is where the relay's workers get their projects, and Botons' README says
-        # who wakes the PM (#84).
+        # who wakes the PM (#84). A machine's door for the gateway decides where the relay's workers start (#86).
         extra = ("services/README.md", "GLOSSARY.md", "services/t3-fleet-gateway/config.json", "services/t3-fleet-gateway/README.md",
-                 "services/botons-server/README.md")
+                 "services/t3-fleet-gateway/fleet-machine-door.sh", "services/botons-server/README.md")
         outside = [f for f in changed if not (f.startswith(allowed) or f in extra)]
         check("only relay files changed", not outside, ", ".join(outside))
 
@@ -1946,6 +1946,7 @@ fleet = "http://127.0.0.1:9/mcp"
 [tuff.claude.claude.projects]
 SIT = "site"
 OPS = "ops"
+TWO = ["two", "two-mac"]
 """
 
 
@@ -1974,6 +1975,7 @@ class FakeFleet:
         self.fail: set[str] = set()  # tools whose call fails with no answer (outcome unknown)
         self.refuse: set[str] = set()  # tools the gateway refuses (work_continue: the job ended)
         self.reachable = True
+        self.mac = True  # whether the second machine answers
         self.jobs: dict[str, str] = {}  # requestId -> job id, like the gateway's own idempotency
 
     async def __call__(self, url, token, tool, arguments):
@@ -1988,8 +1990,9 @@ class FakeFleet:
         if tool == "work_continue":
             return {"jobId": arguments["jobId"], "state": "running"}
         if tool == "fleet_status":
-            return {"hosts": [{"id": "forge", "reachable": self.reachable}],
-                    "projects": [{"alias": "site", "host": "forge"}, {"alias": "ops", "host": "forge"}]}
+            return {"hosts": [{"id": "forge", "reachable": self.reachable}, {"id": "macbook", "reachable": self.mac}],
+                    "projects": [{"alias": "site", "host": "forge"}, {"alias": "ops", "host": "forge"},
+                                 {"alias": "two", "host": "forge"}, {"alias": "two-mac", "host": "macbook"}]}
         return {}
 
     def of(self, tool: str) -> list[dict]:
@@ -2182,6 +2185,37 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         check("tuff claude: a queued job is logged", log_has("worker queued source=tuff", "task=SIT-9"))
         fleet.reachable = True
 
+        # A project with an alias on each coding machine: the first whose machine answers, in the order written.
+        await until(lambda: len(fleet.of("fleet_status")) == statuses + 2)
+        await post(tuff_delivery("agent.assigned", "TWO-1"), "d-two-1")
+        check("tuff claude: with both machines answering, the job goes to the first alias",
+              fleet.of("work_start")[-1]["args"].get("project") == "two" and claude.aliases.get("TWO-1") == "two",
+              str(fleet.of("work_start")[-1]["args"].get("project")))
+        await until(lambda: len(fleet.of("fleet_status")) == statuses + 4)  # asked once to choose, once after the hand-over
+        fleet.reachable = False
+        said = len(magoris.said)
+        r = await post(tuff_delivery("agent.assigned", "TWO-2"), "d-two-2")
+        check("tuff claude: with the first machine away, the job goes to the next one that answers",
+              r.json() == {"status": "worker started"} and fleet.of("work_start")[-1]["args"].get("project") == "two-mac", r.text)
+        await until(lambda: len(fleet.of("fleet_status")) == statuses + 6)
+        count = len(fleet.of("fleet_status"))
+        await asyncio.sleep(0.05)
+        check("tuff claude: a job on a machine that answers is not called queued", len(magoris.said) == said, str(len(magoris.said)))
+        await post(tuff_delivery("agent.mentioned", "TWO-2"), "d-two-3")
+        await until(lambda: len(fleet.of("fleet_status")) == count + 1)
+        await asyncio.sleep(0.05)
+        check("tuff claude: a later mention is judged by the machine the job started on, not the first alias",
+              len(magoris.said) == said, str(len(magoris.said)))
+        fleet.mac = False
+        await post(tuff_delivery("agent.assigned", "TWO-3", task_id=OTHER_TASK_ID), "d-two-4")
+        await until(lambda: len(magoris.said) == said + 1)
+        check("tuff claude: with no machine answering, the job waits on the first alias and the task names that machine",
+              fleet.of("work_start")[-1]["args"].get("project") == "two" and len(magoris.said) == said + 1
+              and "when forge is back" in magoris.said[-1]["body"], magoris.said[-1]["body"] if magoris.said else "")
+        fleet.reachable, fleet.mac = True, True
+        saved = json.loads(claude.path.read_text())
+        check("tuff claude: the alias of each job is kept with the state", saved.get("aliases", {}).get("TWO-2") == "two-mac", str(saved.get("aliases")))
+
         # No project for the key: a background run says so on the task. A mention in a room: a background answer.
         runs = len(programs.of("claude"))
         r = await post(tuff_delivery("agent.assigned", "NEW-9"), "d-7")
@@ -2268,7 +2302,8 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         server = create_app(Settings.load({"HOOK_RELAY_CONFIG": str(server_toml), "HOOK_RELAY_TUFF_SECRET": TUFF_SECRET,
                                            "HOOK_RELAY_TUFF_ROUTINE_URL": "http://127.0.0.1:9", "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}))
         relay = server.state.relay
-        ok = sorted(relay.tuff_claudes) == ["claude"] and relay.tuff_claudes["claude"].settings["projects"] == {"STB": "stb-r", "OS": "ai-business-os"}
+        ok = sorted(relay.tuff_claudes) == ["claude"] and relay.tuff_claudes["claude"].settings["projects"] == {
+            "STB": ["stb-r", "stb-r-mac"], "OS": ["ai-business-os", "ai-business-os-mac"]}
     except (OSError, ValueError) as error:
         ok = False
         print("      ", type(error).__name__, error)

@@ -47,6 +47,45 @@
         "t3",
         "--version"
       ]
+    },
+    {
+      "id": "macbook",
+      "label": "Ovi's MacBook Pro (M1 Pro)",
+      "transportNote": "Tailscale; pairing over the Mac's sshd, pairing-only key",
+      "t3Url": "https://ovidius-macbook-pro.skate-themis.ts.net:3774",
+      "mintPairingCode": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "ovs@ovidius-macbook-pro.skate-themis.ts.net",
+        "t3",
+        "auth",
+        "pairing",
+        "create",
+        "--ttl",
+        "5m",
+        "--label",
+        "t3-fleet-gateway",
+        "--json"
+      ],
+      "access": "full-access",
+      "maxConcurrentJobs": 2,
+      "mintPairingCodeProbe": [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "ovs@ovidius-macbook-pro.skate-themis.ts.net",
+        "t3",
+        "--version"
+      ]
     }
   ],
   "projects": [
@@ -90,6 +129,41 @@
       "description": "CPC-R (Cypress Cove Resort)",
       "host": "forge",
       "t3ProjectId": "6b6f7acc-14b0-49c5-b595-17b67ef48cb0",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      }
+    },
+    {
+      "alias": "stb-r-mac",
+      "description": "setebaidservices.org-2026 (STB-R site), on the MacBook",
+      "host": "macbook",
+      "t3ProjectId": "mcp:f80a19db-c0c9-4ffd-976e-5f80fc72fb28",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access"
+    },
+    {
+      "alias": "ai-business-os-mac",
+      "description": "ai-business-os (the AI Business OS repo: services, prompts, docs), on the MacBook",
+      "host": "macbook",
+      "t3ProjectId": "mcp:2323eaa6-41d3-4099-88e3-0c55b7bb7f1a",
+      "baseRef": "main",
+      "branchPrefix": "fleet/",
+      "runtimeMode": "full-access",
+      "modelSelection": {
+        "instanceId": "claudeAgent",
+        "model": "claude-opus-5-5"
+      }
+    },
+    {
+      "alias": "cpc-r-mac",
+      "description": "CPC-R (Cypress Cove Resort), on the MacBook",
+      "host": "macbook",
+      "t3ProjectId": "mcp:45d5a70e-e766-45e9-9cda-49863339ed92",
       "baseRef": "main",
       "branchPrefix": "fleet/",
       "runtimeMode": "full-access",
