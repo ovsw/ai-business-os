@@ -34,3 +34,4 @@ fleet = "http://127.0.0.1:3790/mcp"
 [tuff.claude.claude.projects]
 STB = ["stb-r", "stb-r-mac"]
 OS = ["ai-business-os", "ai-business-os-mac"]
+NS = ["next-sanity-starter", "next-sanity-starter-mac"]
