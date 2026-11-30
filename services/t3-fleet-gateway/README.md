@@ -130,8 +130,17 @@ Enrolled 2026-11-30 as host `macbook`: `ovidius-macbook-pro` on the tailnet, use
 - Its projects are in `/Users/ovs/Work/Dev/<repository>`, each added in T3 Code there, with the env files
   copied from forge. Each has an alias ending in `-mac` under `projects` in `config.json`.
 
-A project new to the Mac: clone it there, add it in T3 Code on the Mac, copy its env files from forge, install
-its packages, and add its `-mac` alias here with the T3 project id the Mac gave it.
+- Each T3 project there has forge's settings: the default model and the scripts (the worktree setup script
+  above all). An alias whose T3 project has no default model, with none in `config.json`, fails `doctor`.
+- Claude Code there has the Magoris connector, as on forge: `claude mcp add-json -s user tuff-agent '<the entry
+  from forge's ~/.claude.json>'`. Without it a worker cannot read its task. A session started before the
+  connector was added does not get it.
+
+A project new to the Mac: clone it there, add it in T3 Code on the Mac with forge's project settings, copy its
+env files from forge, install its packages, and add its `-mac` alias here with the T3 project id the Mac gave it.
+
+Checked 2026-11-30 on [STB-26](https://app.magoris.com/ovi-s-workspace/stb-r/tasks/26): with forge's door closed,
+a task assigned to Claude started in `stb-r-mac`, ran on the MacBook and reported on the task.
 
 ## Which machine gets a job
 
@@ -169,12 +178,17 @@ services/t3-fleet-gateway/fleet-gateway-token-rotate.sh QBmJo4Ei5IiZvoba T3_FLEE
 then put the new value wherever the PM reads it (Botons' connection key). The client id, machines and
 project list stay the same. Underneath it is `t3-fleet-gateway clients rotate <client id> --token-id <id> --overlap 7d --ttl 90d`.
 
-Claude's client (for the hook relay on the server, #84) is `claude` (client id `Pfyy3KR4q0I1Pkj0`): Operate on
-forge only, projects `stb-r` and `ai-business-os` (the projects Claude's workers had on forge before). Its token is
+Claude's client (for the hook relay on the server, #84) is `claude` (client id `LAej0sRxmmTARoTJ`, made
+2026-11-30 when the MacBook was enrolled; the forge-only client before it is revoked): Operate on forge and the
+MacBook, projects `stb-r`, `ai-business-os`, `stb-r-mac` and `ai-business-os-mac`. Its token is
 `HOOK_RELAY_FLEET_TOKEN_CLAUDE` in the server's `/etc/hook-relay/secrets.env` and `T3_FLEET_GATEWAY_TOKEN_CLAUDE` in
-forge's `~/.config/ovs/secrets.env`. **It expires 2027-02-22 12:58 UTC.** Renew it on forge with
-`services/t3-fleet-gateway/fleet-gateway-token-rotate.sh Pfyy3KR4q0I1Pkj0 T3_FLEET_GATEWAY_TOKEN_CLAUDE`, then put the
+forge's `~/.config/ovs/secrets.env`. **It expires 2027-02-28 04:56 UTC.** Renew it on forge with
+`services/t3-fleet-gateway/fleet-gateway-token-rotate.sh LAej0sRxmmTARoTJ T3_FLEET_GATEWAY_TOKEN_CLAUDE`, then put the
 new value in the server's secrets file as `HOOK_RELAY_FLEET_TOKEN_CLAUDE` and `systemctl restart hook-relay` there.
+
+A token is tied to the machines it was made for, and a rotation keeps them. A bot that should reach a new
+machine needs a new client (`clients token … --hosts forge,macbook`, then `clients projects`), its token put
+where the bot reads it, and the old client revoked. The two PMs (`stb-r-pm`, `cpc-r-pm`) are still forge only.
 
 A new bot (on the server; the token is printed once, so capture it the way the rotate script does):
 
