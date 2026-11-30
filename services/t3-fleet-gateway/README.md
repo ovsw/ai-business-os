@@ -189,7 +189,7 @@ project list stay the same. Underneath it is `t3-fleet-gateway clients rotate <c
 
 Claude's client (for the hook relay on the server, #84) is `claude` (client id `LAej0sRxmmTARoTJ`, made
 2026-11-30 when the MacBook was enrolled; the forge-only client before it is revoked): Operate on forge and the
-MacBook, projects `stb-r`, `ai-business-os`, `stb-r-mac` and `ai-business-os-mac`. Its token is
+MacBook, projects `stb-r`, `ai-business-os`, `next-sanity-starter` and their `-mac` aliases. Its token is
 `HOOK_RELAY_FLEET_TOKEN_CLAUDE` in the server's `/etc/hook-relay/secrets.env` and `T3_FLEET_GATEWAY_TOKEN_CLAUDE` in
 forge's `~/.config/ovs/secrets.env`. **It expires 2027-02-28 04:56 UTC.** Renew it on forge with
 `services/t3-fleet-gateway/fleet-gateway-token-rotate.sh LAej0sRxmmTARoTJ T3_FLEET_GATEWAY_TOKEN_CLAUDE`, then put the

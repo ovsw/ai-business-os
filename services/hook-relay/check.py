@@ -2321,11 +2321,12 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
                                            "HOOK_RELAY_TUFF_ROUTINE_URL": "http://127.0.0.1:9", "HOOK_RELAY_TUFF_ROUTINE_KEY": BOTONS_TOKEN}))
         relay = server.state.relay
         ok = sorted(relay.tuff_claudes) == ["claude"] and relay.tuff_claudes["claude"].settings["projects"] == {
-            "STB": ["stb-r", "stb-r-mac"], "OS": ["ai-business-os", "ai-business-os-mac"]}
+            "STB": ["stb-r", "stb-r-mac"], "OS": ["ai-business-os", "ai-business-os-mac"],
+            "NS": ["next-sanity-starter", "next-sanity-starter-mac"]}
     except (OSError, ValueError) as error:
         ok = False
         print("      ", type(error).__name__, error)
-    check("server/hook-relay.toml is settings the relay takes, with Claude's two projects", ok)
+    check("server/hook-relay.toml is settings the relay takes, with Claude's three projects", ok)
     text = LOG.text()
     check("tuff claude: the log names the task and the job, never what people wrote",
           log_has("worker started source=tuff", "task=SIT-4", "job=job0001x") and PAYLOAD_TEXT not in text and TUFF_SECRET not in text)
