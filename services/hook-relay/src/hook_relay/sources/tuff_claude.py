@@ -23,7 +23,8 @@ After a hand-over to a worker the relay, as the agent (its own Magoris token):
 
 Which machine: a project key with several aliases has one per coding machine. A new worker starts on
 the first whose machine answers, in the order written (the gateway is asked, fleet_status); when none
-answers, on the first, where the job waits. A job stays on the machine it started on.
+answers, on the first, where the job waits. A job stays on the machine it started on, and a delivery
+Magoris sends again goes to the alias chosen the first time.
 
 Settings, one table per agent name in the URL (POST /tuff/<name>):
 
@@ -74,6 +75,7 @@ RETRY_SECONDS = 60.0  # a background run that failed is tried once more after th
 READ_TRIES = 3  # marking a task's mentions read: tries, RETRY_SECONDS apart
 REFUSED = object()  # call_fleet's answer when the gateway refused the call (not when its outcome is unknown)
 SEEN_MAX = 300
+PICKS_MAX = 50  # aliases chosen for deliveries whose work_start has no known outcome yet
 
 ANSWER = """You are the agent Claude in Magoris, the project manager Ovi's team uses. Someone mentioned you.
 
@@ -257,11 +259,12 @@ class Claude:
         except (OSError, ValueError):
             saved = None
         if not isinstance(saved, dict) or not isinstance(saved.get("workers", {}), dict) or not isinstance(saved.get("seen", []), list) \
-                or not isinstance(saved.get("aliases", {}), dict):
+                or not isinstance(saved.get("aliases", {}), dict) or not isinstance(saved.get("picks", {}), dict):
             log.warning("state not readable, starting empty source=tuff agent=%s", name)  # workers are then started anew
             saved = {}
         self.workers: dict[str, str] = saved.get("workers", {})  # task handle -> job id
         self.aliases: dict[str, str] = saved.get("aliases", {})  # task handle -> the alias its job started in
+        self.picks: dict[str, str] = saved.get("picks", {})  # requestId -> the alias chosen, until the job is known
         self.seen: list[str] = saved.get("seen", [])  # delivery ids, newest last
         self.said_queued: set[str] = set()  # jobs the relay already said were queued, while no machine answered
         self.retry_seconds = RETRY_SECONDS
@@ -274,7 +277,8 @@ class Claude:
         tmp.unlink(missing_ok=True)
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
             aliases = {task: alias for task, alias in self.aliases.items() if task in self.workers}
-            out.write(json.dumps({"workers": self.workers, "aliases": aliases, "seen": self.seen[-SEEN_MAX:]}, indent=1))
+            out.write(json.dumps({"workers": self.workers, "aliases": aliases, "picks": self.picks,
+                                  "seen": self.seen[-SEEN_MAX:]}, indent=1))
         tmp.replace(self.path)
 
     async def handle(self, delivery_id: str, body: dict) -> JSONResponse:
@@ -318,7 +322,8 @@ class Claude:
             return aliases[0]
         status = await self.fleet(self.settings["fleet"], self.fleet_token, "fleet_status", {})
         if isinstance(status, dict):
-            answers = {h.get("id"): h.get("reachable") is not False for h in status.get("hosts") or [] if isinstance(h, dict)}
+            # Only a machine the gateway says it reaches: one with no credential yet shows neither yes nor no.
+            answers = {h.get("id"): h.get("reachable") is True for h in status.get("hosts") or [] if isinstance(h, dict)}
             machine = {p.get("alias"): p.get("host") for p in status.get("projects") or [] if isinstance(p, dict)}
             for alias in aliases:
                 if answers.get(machine.get(alias)):
@@ -329,16 +334,25 @@ class Claude:
         if not self.fleet_token:
             log.warning("worker not started source=tuff agent=%s task=%s reason=no fleet token", self.name, task)
             return None
-        project = await self.pick(aliases)
+        # The alias chosen for this delivery is kept before the call: when the answer is lost and Magoris tries
+        # again, the same requestId goes to the same alias, whatever the machines answer by then.
+        request = request_id(self.name, task, delivery)
+        project = self.picks.get(request)
+        if project not in aliases:
+            project = await self.pick(aliases)
+            if len(aliases) > 1:
+                self.picks = dict(list(self.picks.items())[-(PICKS_MAX - 1):]) | {request: project}
+                self.save()
         answer = await self.fleet(self.settings["fleet"], self.fleet_token, "work_start", {
             "project": project, "title": task, "task": WORK.format(handle=task),
-            "requestId": request_id(self.name, task, delivery)})
+            "requestId": request})
         job = job_of(answer)
         if job is None:
             log.warning("worker not started source=tuff agent=%s task=%s", self.name, task)
             return None
         self.workers[task] = job
         self.aliases[task] = project
+        self.picks.pop(request, None)
         self.save()
         log.info("worker started source=tuff agent=%s task=%s job=%s project=%s", self.name, task, job, project)
         self.relay.spawn(self.after_handover(task, task_id, project, job))

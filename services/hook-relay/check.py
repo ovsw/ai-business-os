@@ -1975,7 +1975,7 @@ class FakeFleet:
         self.fail: set[str] = set()  # tools whose call fails with no answer (outcome unknown)
         self.refuse: set[str] = set()  # tools the gateway refuses (work_continue: the job ended)
         self.reachable = True
-        self.mac = True  # whether the second machine answers
+        self.mac: bool | None = True  # whether the second machine answers; None: the gateway has no credential for it
         self.jobs: dict[str, str] = {}  # requestId -> job id, like the gateway's own idempotency
 
     async def __call__(self, url, token, tool, arguments):
@@ -2212,6 +2212,24 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         check("tuff claude: with no machine answering, the job waits on the first alias and the task names that machine",
               fleet.of("work_start")[-1]["args"].get("project") == "two" and len(magoris.said) == said + 1
               and "when forge is back" in magoris.said[-1]["body"], magoris.said[-1]["body"] if magoris.said else "")
+        fleet.reachable, fleet.mac = False, None
+        await post(tuff_delivery("agent.assigned", "TWO-4"), "d-two-5")
+        check("tuff claude: a machine the gateway has no credential for is not taken for one that answers",
+              fleet.of("work_start")[-1]["args"].get("project") == "two", str(fleet.of("work_start")[-1]["args"].get("project")))
+        # The answer to work_start is lost, and by Magoris's next try the machines answer differently.
+        fleet.reachable, fleet.mac = True, True
+        fleet.fail = {"work_start"}
+        r = await post(tuff_delivery("agent.assigned", "TWO-5"), "d-two-6")
+        first = fleet.of("work_start")[-1]["args"]
+        fleet.fail = set()
+        fleet.reachable = False
+        r2 = await post(tuff_delivery("agent.assigned", "TWO-5"), "d-two-6")
+        again = fleet.of("work_start")[-1]["args"]
+        check("tuff claude: a delivery tried again goes to the alias chosen the first time, with the same requestId",
+              r.status_code == 502 and r2.json() == {"status": "worker started"} and first.get("project") == "two"
+              and again.get("project") == "two" and again.get("requestId") == first.get("requestId"),
+              f"{first.get('project')} then {again.get('project')}")
+        check("tuff claude: the choice is forgotten once the job is known", not claude.picks, str(claude.picks))
         fleet.reachable, fleet.mac = True, True
         saved = json.loads(claude.path.read_text())
         check("tuff claude: the alias of each job is kept with the state", saved.get("aliases", {}).get("TWO-2") == "two-mac", str(saved.get("aliases")))
