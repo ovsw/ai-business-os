@@ -8,7 +8,7 @@ import { env } from '../env.js'
 import { secureAttr } from '../tryLocalhost.js'
 import { edition } from '../edition.js'
 import { origin } from '../publicUrl.js'
-import { asAuth, bounded, outsideRequest, withActorEverywhere } from '../db.js'
+import { asAuth, bounded, outsideRequest, withActorEverywhere, type Tx } from '../db.js'
 import { generateToken, hashPassword, hashToken } from '../auth/crypto.js'
 import {
   checkedNow,
@@ -415,7 +415,7 @@ async function callback(c: Context, p: Provider, params: { code?: string; state?
   const made = await asAuth(async (tx) => {
     /* Under the account's hold: a put-out between finding the account and
        this ticket refuses it, and one in flight is waited for. */
-    await tx`select auth_not_put_out_since(${who.actorId}, ${seen.at ?? since}::timestamptz)`
+    await notPutOutSince(tx, who.actorId, seen.at ?? since)
     await tx`select auth_ticket_make_bound(${hashToken(ticket)}, 'handoff', ${who.actorId}, ${who.workspaceId}, interval '2 minutes', ${binding})`
     return true
   }).catch((e: { code?: string }) => {
@@ -788,6 +788,18 @@ export async function whoIs(
  * milliseconds, and rounded down it could fall before the put-out.
  */
 type Seen = { claimed: boolean; at?: string }
+
+/**
+ * Refused (`28000`) when the account was put out at or after `at`.
+ *
+ * The time goes to the database as text and is read as a time there. Sent
+ * as a time, the driver passes it through a `Date`, which keeps
+ * milliseconds: the proof's own time (`Seen.at`) then fell before a put-out
+ * made earlier in the same millisecond, and the new holder's ticket was
+ * refused — now and then, on a quick database.
+ */
+export const notPutOutSince = (tx: Tx, actorId: string, at: string | Date) =>
+  tx`select auth_not_put_out_since(${actorId}, ${typeof at === 'string' ? at : at.toISOString()}::text::timestamptz)`
 
 async function claimed(seen: Seen): Promise<void> {
   const [r] = await asAuth((tx) => tx<{ at: string }[]>`select statement_timestamp()::text as at`)

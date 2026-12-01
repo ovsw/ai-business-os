@@ -1,6 +1,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { createServer } from 'node:net'
 import postgres from 'postgres'
 
 /*
@@ -49,7 +50,24 @@ process.env.DATABASE_URL_APP = at(process.env.DATABASE_URL_APP ?? shared)
 if (process.env.DATABASE_URL_WORKER) process.env.DATABASE_URL_WORKER = at(process.env.DATABASE_URL_WORKER)
 if (process.env.DATABASE_URL_AUTH) process.env.DATABASE_URL_AUTH = at(process.env.DATABASE_URL_AUTH)
 
-const PORT = 41000 + Math.floor(Math.random() * 8000)
+/* A port nobody holds, asked of the system — not a number guessed. Below
+   32768, where Linux starts handing ports to outgoing connections: a guess
+   in that range was now and then the port of another test file's database
+   connection, the server never listened (`EADDRINUSE`), and every socket
+   here waited fifteen seconds for nothing. */
+async function freePort(): Promise<number> {
+  for (let i = 0; ; i++) {
+    const port = 20000 + Math.floor(Math.random() * 12000)
+    const free = await new Promise<boolean>((done) => {
+      const s = createServer()
+      s.once('error', () => done(false))
+      s.listen(port, () => s.close(() => done(true)))
+    })
+    if (free) return port
+    if (i >= 50) throw new Error('no free port for the server under test')
+  }
+}
+const PORT = await freePort()
 process.env.PORT = String(PORT)
 const H = await import('./helpers.js')
 ends.push(() => H.closeDb())
