@@ -5,6 +5,7 @@ import { dropQuestions, useQuestions, type Question } from '../../data/needsYou.
 import { useShown, SLIDING, EmptyState, Panel, Hairline, Avatar, Segments } from '../kit.jsx'
 import { Icon, type IconName } from '../glyphs.jsx'
 import { Choices } from '../Choices.jsx'
+import { isKey } from '../../data/keys.js'
 
 export type Note = {
   id: string
@@ -47,6 +48,9 @@ export type Note = {
   by_name?: string | null
   by_avatar_url?: string | null
   excerpt?: string | null
+  /** Put back to unread by hand: opening the panel passes over it —
+      `docs/specs/inbox.md`, "Unread again". */
+  kept_unread?: boolean
 }
 
 /**
@@ -75,6 +79,7 @@ export function NotesPanel({
   onClose,
   onReadAll,
   onGo,
+  onToggleRead,
 }: {
   open: boolean
   notes: Note[] | null
@@ -84,6 +89,8 @@ export function NotesPanel({
   onReadAll: () => void | Promise<void>
   /** Where a note is about, opened — and it read. */
   onGo: (n: Note) => void
+  /** One note read, or put back to unread — `docs/specs/inbox.md`, "Unread again". */
+  onToggleRead: (n: Note) => void
 }) {
   const { there, shown, ref } = useShown(open, SLIDING)
   /*
@@ -104,11 +111,25 @@ export function NotesPanel({
   }, [open])
   const waiting = (questions ?? []).filter((q) => !answered.current.has(q.id)).length
 
-  /* Escape shuts it, like every other thing that is over the screen. */
+  /* Escape shuts it, like every other thing that is over the screen. U
+     over a note — the one the keyboard is on, or under the pointer — reads
+     it or puts it back, as its own button does (`docs/specs/keyboard.md`). */
+  const latest = useRef({ notes, onToggleRead })
+  latest.current = { notes, onToggleRead }
   useEffect(() => {
     if (!open) return
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') return onClose()
+      if (!isKey(e, 'u') || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented) return
+      const el = e.target as HTMLElement | null
+      if (el?.isContentEditable || (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return
+      const row =
+        document.activeElement?.closest('[data-note-id]') ?? Array.from(document.querySelectorAll('[data-note-id]:hover')).pop() ?? null
+      const id = row?.getAttribute('data-note-id')
+      const n = id ? latest.current.notes?.find((x) => x.id === id) : undefined
+      if (!n) return
+      e.preventDefault()
+      latest.current.onToggleRead(n)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -259,7 +280,7 @@ export function NotesPanel({
               {notes.map((n, i) => (
                 <div key={n.id} className="contents">
                   {i > 0 && <Hairline inset={60} />}
-                  <NoteRow n={n} fresh={!n.read_at || newHere.has(n.id)} onGo={() => onGo(n)} />
+                  <NoteRow n={n} fresh={!n.read_at || newHere.has(n.id)} onGo={() => onGo(n)} onToggleRead={() => onToggleRead(n)} />
                 </div>
               ))}
             </Panel>
@@ -383,7 +404,35 @@ function noteSubject(n: Note): string {
  * the panel is open — `newHere` in `App` — and the panel opened again has
  * none: what was new is still worth seeing as new while you look at it.
  */
-function NoteRow({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void }) {
+function NoteRow({ n, fresh, onGo, onToggleRead }: { n: Note; fresh: boolean; onGo: () => void; onToggleRead: () => void }) {
+  /*
+   * Read, or back to unread — `docs/specs/inbox.md`, "Unread again". Where
+   * Linear and GitHub put it: on the row, at its end, shown while the
+   * pointer or the keyboard is on it, and always on a touch screen. Its
+   * slot is kept in the row whether it shows or not, so nothing moves when
+   * it does. Unread on the server, it reads; read, it puts it back — and a
+   * row that is only new to this look of the panel says it keeps it.
+   */
+  const toggle = !n.read_at ? W.markRead : fresh ? W.keepUnread : W.markUnread
+  return (
+    <div data-note-id={n.id} className="group relative">
+      <NoteFace n={n} fresh={fresh} onGo={onGo} />
+      <button
+        type="button"
+        data-testid="note-toggle-read"
+        data-read={n.read_at ? 'read' : 'unread'}
+        aria-label={toggle}
+        title={`${toggle} (U)`}
+        onClick={onToggleRead}
+        className="absolute top-3 right-4 flex size-5 items-center justify-center rounded-full text-ink-3 opacity-0 transition-opacity on-group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 mouse:hover:bg-[var(--hover)]"
+      >
+        {n.read_at ? <span aria-hidden className="size-2 rounded-full bg-current" /> : <Icon name="check" size={12} />}
+      </button>
+    </div>
+  )
+}
+
+function NoteFace({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void }) {
   const why = REASON[n.reason] ?? REASON.subscribed
   const glyph = glyphOf(n)
   const where = n.object_type === 'conversation' ? null : n.project_name
@@ -442,6 +491,8 @@ function NoteRow({ n, fresh, onGo }: { n: Note; fresh: boolean; onGo: () => void
           <span className="flex h-5 shrink-0 items-center gap-2 text-xs tabular-nums text-ink-3">
             {ago(n.created_at)}
             {fresh && <span aria-hidden className="size-2 rounded-full bg-accent" />}
+            {/* The slot the read-or-unread button stands in, beside the row. */}
+            <span aria-hidden className="w-5" />
           </span>
         </span>
         <span className="text-base leading-[1.4] break-words text-ink" style={{ fontWeight: fresh ? 500 : 400 }}>

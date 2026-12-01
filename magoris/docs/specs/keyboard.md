@@ -204,6 +204,15 @@ it back. Up from that line is the title, as from any first line.
 a prompt for an agent. The code of the key, not its
 letter, so it works in any layout.
 
+## A note read, or unread again
+
+In the notifications panel, **U over a note reads it or puts it back to
+unread** — the note the keyboard is on, or the one under the pointer — as
+the button at the row's end does (`inbox.md`, "Unread again"). It is the
+one letter here that acts rather than opening a control, because pressed
+again it undoes itself: there is nothing to take back. Not in a field, and
+not with a modifier held.
+
 ## Editing a message
 
 In a room or a thread, **↑ in the empty line opens the last message you

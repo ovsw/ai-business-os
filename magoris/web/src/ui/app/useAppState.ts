@@ -8,7 +8,7 @@ import { useAgents } from '../Agents.jsx'
 import { usePhone, useWide, useColumn } from '../kit.jsx'
 import { auditPath, AUDIT_PEOPLE } from '../AuditLog.jsx'
 import { workspaceSettingsReads, accountReads, instanceReads, membersReads, ahead, known } from '../../data/ahead.js'
-import { type Me, type Project, useWhole, type Unread, type Invitation } from './model.js'
+import { type Me, type Project, useWhole, type Unread, type Invitation, keptCount } from './model.js'
 import { Person } from './person.jsx'
 import { type Note } from './notes.jsx'
 import { readShutGroups, SHUT_GROUPS } from './members.jsx'
@@ -173,9 +173,13 @@ export function useAppState() {
       return add.length ? new Set([...had, ...add.map((n) => n.id)]) : had
     })
   }, [notesOpen, notes])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on opening and shutting only; the notes it counts are those it opened on
   useEffect(() => {
     if (notesOpen) {
-      setUnread({ mentioned: '0', assigned: '0', subscribed: '0' })
+      /* Everything goes from the bell but what was put back to unread by
+         hand, which opening the panel passes over — `docs/specs/inbox.md`,
+         "Unread again". The server's count follows the read. */
+      setUnread(keptCount(notes))
       /*
        * Read, then marked read — in that order.
        *
@@ -193,13 +197,16 @@ export function useAppState() {
           if (open) setNotes(r.notifications)
         })
         .catch(() => null)
-        .then(() => api('/inbox/read', { method: 'POST', body: '{}' }))
+        .then(() => api<{ unread?: Unread }>('/inbox/read', { method: 'POST', body: '{}' }))
+        .then((r) => {
+          if (open && r?.unread) setUnread(r.unread)
+        })
         .catch(() => null)
       return () => {
         open = false
       }
     }
-    setNotes((had) => had && had.map((n) => (n.read_at ? n : { ...n, read_at: new Date().toISOString() })))
+    setNotes((had) => had && had.map((n) => (n.read_at || n.kept_unread ? n : { ...n, read_at: new Date().toISOString() })))
   }, [notesOpen])
   const [unread, setUnread] = useState<Unread>({ mentioned: '0', assigned: '0', subscribed: '0' })
 
