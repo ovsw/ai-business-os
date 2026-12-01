@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { decodeJwt } from 'jose'
 import postgres from 'postgres'
 import { app } from '../src/http/routes.js'
-import { whoIs } from '../src/http/access.js'
+import { notPutOutSince, whoIs } from '../src/http/access.js'
 import { outbox } from '../src/mail.js'
 import { asAuthActor, bounded, withActor as inWorkspaceOf, withoutActor } from '../src/db.js'
 import { checkedNow, issueApiToken, login, refresh, startSession } from '../src/auth/flows.js'
@@ -941,14 +941,28 @@ test('a provider’s ticket found by its own proof is good, and refused when the
   assert.equal(seen.claimed, true)
   const at = seen.at!
   // What the callback asks before its ticket: its own put-out is not "since".
-  await asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${at}::timestamptz)`)
+  await asAuth((tx) => notPutOutSince(tx, h.actor_id, at))
   // The address by hand again and proved by somebody else in between: refused.
   await owner()`update app_user set email_by_hand = true where actor_id = ${h.actor_id}`
   await claim(h.actor_id, 'put-out-handoff-again')
   await assert.rejects(
-    asAuth((tx) => tx`select auth_not_put_out_since(${h.actor_id}, ${at}::timestamptz)`),
+    asAuth((tx) => notPutOutSince(tx, h.actor_id, at)),
     (e: { code?: string }) => e.code === '28000',
   )
+})
+
+test('the proof’s time is read to the microsecond: a put-out earlier in the same millisecond does not refuse the new holder’s ticket', async () => {
+  const boss = await makeOwner()
+  const h = await holderIn(boss, 'same-ms')
+  await owner()`update app_user set sessions_after = '2026-01-01 00:00:00.000400+00' where actor_id = ${h.actor_id}`
+  // The proof half a millisecond after the put-out: as a `Date` it was 00:00:00.000, before it.
+  await asAuth((tx) => notPutOutSince(tx, h.actor_id, '2026-01-01 00:00:00.000900+00'))
+  await assert.rejects(
+    asAuth((tx) => notPutOutSince(tx, h.actor_id, '2026-01-01 00:00:00.000300+00')),
+    (e: { code?: string }) => e.code === '28000',
+  )
+  // A time the server kept as a `Date` is still asked about, to its millisecond.
+  await asAuth((tx) => notPutOutSince(tx, h.actor_id, new Date('2026-01-01T00:00:00.001Z')))
 })
 
 test('a reset that cannot take the account’s hold in time leaves its link good, and the hold leaves the transaction’s lock timeout as it was', async () => {
