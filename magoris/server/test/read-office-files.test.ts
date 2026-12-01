@@ -263,6 +263,10 @@ test('a damaged, false or locked file is a note beside the link, and the next fi
   const csvNamedXlsx = await read(await upload('report.xlsx', new TextEncoder().encode('a,b\n1,2\n'), XLSX_TYPE))
   assert.equal(csvNamedXlsx.text, undefined)
   assert.equal(csvNamedXlsx.note, 'This is not a spreadsheet that can be read. Open the link.')
+  // A table of text sent with Excel's type is read as the text it is; a workbook called .csv still opens.
+  const csvAsExcel = await read(await upload('export.csv', new TextEncoder().encode('a,b\n1,2\n'), 'application/vnd.ms-excel'))
+  assert.equal(csvAsExcel.note, undefined)
+  assert.equal(csvAsExcel.text, 'a,b\n1,2\n')
   const ole = await read(
     await upload('old.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 9, 9]), 'application/vnd.ms-excel'),
   )

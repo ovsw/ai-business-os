@@ -1728,20 +1728,33 @@ files.get('/files/:id/content', async (c) => {
    */
   const pdf = f.content_type === 'application/pdf' || PDF.test(f.name)
   const sheet = SHEET_TYPES.has(f.content_type ?? '') || SHEET.test(f.name)
-  if (pdf || sheet) {
+  docs: if (pdf || sheet) {
     const what = pdf ? 'PDF' : 'spreadsheet'
+    /* A table of text sent with a spreadsheet's type — Excel's own, as some
+       browsers say of a `.csv` — is still text: when its bytes are no
+       workbook's, or it is too big to look, it goes on to be read as the
+       table it is called, below. */
+    const table = !pdf && TABLE_TEXT.test(f.name)
     const tooBig = { ...said, note: `This ${what} is over 10 MB, too big to read here. Open the link.` }
-    if ((size ?? 0) > READ_DOC_BYTES) return c.json(tooBig)
+    if ((size ?? 0) > READ_DOC_BYTES) {
+      if (table) break docs
+      return c.json(tooBig)
+    }
     const bytes = await bytesOf(f.storage_key, READ_DOC_BYTES)
-    if (!bytes) return c.json(tooBig)
+    if (!bytes) {
+      if (table) break docs
+      return c.json(tooBig)
+    }
     /* A PDF by its bytes, whatever it is called: the first kilobyte says so. */
     if (pdf && !Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-'))
       return c.json({ ...said, note: 'This is not a PDF that can be read. Open the link.' })
     /* A workbook by its bytes too: a ZIP (`.xlsx`, `.xlsm`, `.ods`) or an
        OLE compound file (`.xls`), either whatever the name — a renamed one
        still opens. Text called `.xlsx` is not read as a sheet. */
-    if (!pdf && !(startsWith(bytes, ZIP) || startsWith(bytes, OLE)))
+    if (!pdf && !(startsWith(bytes, ZIP) || startsWith(bytes, OLE))) {
+      if (table) break docs
       return c.json({ ...said, note: 'This is not a spreadsheet that can be read. Open the link.' })
+    }
     let got: Awaited<ReturnType<typeof readFileText>>
     try {
       got = await readFileText({ kind: pdf ? 'pdf' : 'sheet', bytes }, ctx.actorId)
