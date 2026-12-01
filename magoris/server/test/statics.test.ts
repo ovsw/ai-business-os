@@ -21,6 +21,9 @@ test('an address that spells a dot, slash, backslash, percent or nul in percent-
     'http://h/./a',
     'http://h/a/..',
     'http://h/a\\b',
+    '/%2e/hello.txt',
+    '/%2e/hello.txt?next=http://example.com/',
+    '/a://b/%2e%2e/secret',
   ]) {
     assert.equal(oddPath(url), true, url)
   }
@@ -32,6 +35,9 @@ test('an address that spells a dot, slash, backslash, percent or nul in percent-
     'http://h/f/acme?next=%2Fhome',
     'http://h/x#%2e%2e',
     'http://h/caf%C3%A9',
+    '/hello.txt?next=http://example.com/%2e%2e/',
+    '/hello.txt',
+    'http://h',
   ]) {
     assert.equal(oddPath(url), false, url)
   }

@@ -24,11 +24,14 @@ import { serveStatic } from '@hono/node-server/serve-static'
  * decoders disagree about a path is.
  */
 export function oddPath(url: string): boolean {
-  const scheme = url.indexOf('://')
-  const start = url.indexOf('/', scheme < 0 ? 0 : scheme + 3)
+  /* The query and the fragment go first, and a scheme counts only at the
+     very start: `/%2e/app.js?next=http://x/` is a path with a query, not
+     an address whose path begins after that `://`. */
+  const bare = url.split(/[?#]/, 1)[0] ?? ''
+  const absolute = /^[a-z][a-z\d+.-]*:\/\//i.exec(bare)
+  const start = absolute ? bare.indexOf('/', absolute[0].length) : 0
   if (start < 0) return false
-  const end = url.slice(start).search(/[?#]/)
-  const path = end < 0 ? url.slice(start) : url.slice(start, start + end)
+  const path = bare.slice(start)
   return /%(?:2e|2f|5c|25|00)/i.test(path) || /(?:^|\/)\.{1,2}(?:\/|$)/.test(path) || path.includes('\\')
 }
 
