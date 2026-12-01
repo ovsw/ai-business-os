@@ -166,7 +166,7 @@ export function Person({
           {!self && can.includes('people.role') && (
             <Popover
               shape="bare"
-              width={240}
+              width={288}
               align="right"
               testId="person-menu"
               said={W.more}
@@ -190,11 +190,12 @@ export function Person({
                         setRevokeLinks(false)
                         setRemoving(true)
                       }}
-                      className="flex w-full items-center gap-3 px-3 text-left text-base text-danger"
+                      className="flex w-full items-center gap-3 whitespace-nowrap px-3 text-left text-base text-danger"
                       style={{ height: 'var(--row-h)' }}
                     >
                       <Icon name="trash" size={16} />
-                      {W.removeFromWorkspace}
+                      {/* One line, in French too: 288 holds "Retirer de l’espace de travail". */}
+                      <span className="min-w-0 truncate">{W.removeFromWorkspace}</span>
                     </button>
                   )}
                 </div>
