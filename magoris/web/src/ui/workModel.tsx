@@ -105,19 +105,43 @@ export function SizeMenu({
 }) {
   const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
   const face = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const open = at !== null
+  /* The newest pick, read when a key is pressed: the screen hands a new
+     function every render, and the menu is not set up again for each. */
+  const pick = useRef(onPick)
+  pick.current = onPick
 
+  /* Open, the size it is has the focus — the first when it has none — so
+     the arrows, Enter and Space work as a menu's do. Closed, the focus is
+     back on the word it was opened from, when it was in the menu. */
   useEffect(() => {
-    if (!at) return
+    if (!open) return
+    const rows = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[data-size-pick]') ?? [])]
+    ;(rows().find((b) => b.getAttribute('aria-checked') === 'true') ?? rows()[0])?.focus()
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return setAt(null)
-      if (!/^[1-4]$/.test(e.key)) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const all = rows()
+        const here = all.indexOf(document.activeElement as HTMLButtonElement)
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        all[(here + step + all.length) % all.length]?.focus()
+        return
+      }
+      /* A digit alone picks; with Ctrl, Command or Alt it is the browser's. */
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-4]$/.test(e.key)) return
       e.preventDefault()
       setAt(null)
-      onPick(SIZES[Number(e.key) - 1]!)
+      pick.current(SIZES[Number(e.key) - 1]!)
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [at, onPick])
+    return () => {
+      window.removeEventListener('keydown', key)
+      if (!document.activeElement || document.activeElement === document.body || menu.current?.contains(document.activeElement))
+        face.current?.focus()
+    }
+  }, [open])
 
   const below = at ? at.y + 6 + SIZES.length * 36 + 8 <= window.innerHeight : true
   return (
@@ -143,6 +167,7 @@ export function SizeMenu({
       {at && <Over onClose={() => setAt(null)} />}
       {at && (
         <div
+          ref={menu}
           data-over
           data-size-menu
           role="menu"

@@ -1532,6 +1532,8 @@ export function TaskDetail({
                 {byStages(lists) && !(task.ancestors ?? []).length && (
                   <Fact chip={chips} lead icon="target" label={WORK_MODEL.size} testId="task-size">
                     <SizeMenu
+                      /* A menu left open is closed when another task opens. */
+                      key={task.id}
                       value={task.size ?? null}
                       said={task.title}
                       {...(chips ? { empty: WORK_MODEL.size } : {})}
