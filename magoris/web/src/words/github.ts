@@ -70,7 +70,7 @@ export const GITHUB = say({
   ],
   yoursAs: [(login: string) => `Connected as @${login}`, (login: string) => `Connecté en tant que @${login}`],
   pulls: ['Pull requests', 'Pull requests'],
-  onGithub: ['On GitHub', 'Sur GitHub'],
+  prs: ['PRs', 'PR'],
   issueIn: [(repo: string) => `Issue in ${repo}`, (repo: string) => `Issue dans ${repo}`],
   draft: ['Draft', 'Brouillon'],
   open: ['Open', 'Ouverte'],

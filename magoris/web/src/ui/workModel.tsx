@@ -3,7 +3,8 @@ import type { IssueOnTask, PersonInWorkspace } from '@tracker/shared-schema'
 import { WORK_MODEL as W, ISSUE_STAGE_SAID, SIZES, SIZE_SAID } from '../words/workModel.js'
 import { api } from '../data/api.js'
 import { format, goTo, type Route } from '../data/route.js'
-import { type Placed, Button, Hairline, Panel, SectionHead, WhoPick, notALogin } from './kit.jsx'
+import { type Placed, Button, Fluid, Hairline, Over, Panel, SectionHead, WhoPick, inWindow, notALogin } from './kit.jsx'
+import { Glass } from './Glass.jsx'
 import { Icon } from './glyphs.jsx'
 import { Labelled } from './blockers.jsx'
 
@@ -80,6 +81,144 @@ export function SizePick({
   )
 }
 
+/**
+ * A task's size among its facts: the word it is, and the four sizes in a
+ * menu when it is pressed — the way its status and its priority are picked.
+ * Four pills standing open beside every other fact's one word were a
+ * control shouting over the row. The rail stays where a size is the
+ * decision being made: accepting a request, and splitting one.
+ */
+export function SizeMenu({
+  value,
+  said,
+  empty = W.noSize,
+  disabled = false,
+  onPick,
+}: {
+  value: string | null
+  /** What this is the size of, for whoever cannot see the word. */
+  said: string
+  /** The word for no size yet. */
+  empty?: string
+  disabled?: boolean
+  onPick: (size: string) => void
+}) {
+  const [at, setAt] = useState<{ x: number; y: number; r: number } | null>(null)
+  const face = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const open = at !== null
+  /* The newest pick, read when a key is pressed: the screen hands a new
+     function every render, and the menu is not set up again for each. */
+  const pick = useRef(onPick)
+  pick.current = onPick
+
+  /* Open, the size it is has the focus — the first when it has none — so
+     the arrows, Enter and Space work as a menu's do. Closed, the focus is
+     back on the word it was opened from, when it was in the menu. */
+  useEffect(() => {
+    if (!open) return
+    const rows = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[data-size-pick]') ?? [])]
+    ;(rows().find((b) => b.getAttribute('aria-checked') === 'true') ?? rows()[0])?.focus()
+    /* Keys are the menu's only while the focus is on it or on its word;
+       the focus gone elsewhere — Tab into the title — closes it. */
+    const ours = (el: EventTarget | null) => el instanceof Node && (menu.current?.contains(el) || face.current?.contains(el))
+    const left = (e: FocusEvent) => {
+      if (!ours(e.target)) setAt(null)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return setAt(null)
+      if (!ours(document.activeElement)) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const all = rows()
+        const here = all.indexOf(document.activeElement as HTMLButtonElement)
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        all[(here + step + all.length) % all.length]?.focus()
+        return
+      }
+      /* A digit alone picks; with Ctrl, Command or Alt it is the browser's. */
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-4]$/.test(e.key)) return
+      e.preventDefault()
+      setAt(null)
+      pick.current(SIZES[Number(e.key) - 1]!)
+    }
+    window.addEventListener('keydown', key)
+    document.addEventListener('focusin', left)
+    return () => {
+      window.removeEventListener('keydown', key)
+      document.removeEventListener('focusin', left)
+      if (!document.activeElement || document.activeElement === document.body || menu.current?.contains(document.activeElement))
+        face.current?.focus()
+    }
+  }, [open])
+
+  const below = at ? at.y + 6 + SIZES.length * 36 + 8 <= window.innerHeight : true
+  return (
+    <>
+      <button
+        ref={face}
+        type="button"
+        data-size={value ?? ''}
+        /* The size it is, after what it is the size of: a label replaces the word it is on. */
+        aria-label={`${W.sizeOf(said)}: ${value ? SIZE_SAID[value] : empty}`}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        disabled={disabled}
+        onClick={() => {
+          if (at) return setAt(null)
+          const box = face.current?.getBoundingClientRect()
+          if (box) setAt({ x: box.left, y: box.bottom, r: box.right })
+        }}
+        className="min-w-px truncate text-left"
+        style={{ color: value ? 'var(--ink)' : 'var(--ink-3)' }}
+      >
+        {value ? SIZE_SAID[value] : empty}
+      </button>
+      {at && <Over onClose={() => setAt(null)} />}
+      {at && (
+        <div
+          ref={menu}
+          data-over
+          data-size-menu
+          role="menu"
+          aria-label={W.size}
+          className="fixed z-40"
+          style={{
+            left: inWindow(at.x, 180, at.r),
+            top: below ? at.y + 6 : undefined,
+            bottom: below ? undefined : window.innerHeight - at.y + 26,
+            width: 180,
+          }}
+        >
+          <Glass data-fluid data-menu radius={16} className="overflow-hidden py-1">
+            <Fluid />
+            {SIZES.map((s, i) => (
+              <button
+                key={s}
+                type="button"
+                role="menuitemradio"
+                aria-checked={value === s}
+                data-row
+                data-size-pick={s}
+                onClick={() => {
+                  setAt(null)
+                  onPick(s)
+                }}
+                className="flex w-full items-center gap-3 px-3 text-left text-base text-ink"
+                style={{ height: 'var(--row-h)' }}
+              >
+                <span className="min-w-px flex-1 truncate">{SIZE_SAID[s]}</span>
+                {value === s && <Icon name="tasks" size={14} className="text-ink-2" />}
+                <span className="shrink-0 text-sm text-ink-3">{i + 1}</span>
+              </button>
+            ))}
+          </Glass>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** A reason asked for in one field, confirmed by a press. */
 function Reason({
   label,
@@ -135,7 +274,9 @@ function Reason({
 
 /**
  * A request in Triage: accepted into Planning with a size, split into new
- * tasks there — which closes it — or rejected with a reason.
+ * tasks there — which closes it — or rejected with a reason. The size is
+ * the one among the task's facts, medium unless changed there: a second
+ * picker here said the same thing twice, one above the other.
  */
 export function WorkTriage({
   lists,
@@ -151,9 +292,6 @@ export function WorkTriage({
   /** After a split, with the rows it changed and made, for the screen to read the task again and the list behind to take them. */
   onSplit: (rows: unknown[]) => void
 }) {
-  const [picked, setPicked] = useState<string | null>(size)
-  /* The size set on the task itself is the one Accept sends. */
-  useEffect(() => setPicked(size), [size])
   const [asking, setAsking] = useState<'reject' | 'split' | null>(null)
   const planning = stageList(lists, 'planning')
   const rejected = stageList(lists, 'rejected')
@@ -162,15 +300,11 @@ export function WorkTriage({
 
   return (
     <div data-testid="work-triage" className="mt-4 flex flex-col gap-3 overflow-hidden rounded-[16px] px-4 py-3 bg-sunken">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="flex min-w-px flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex min-w-[200px] flex-1 flex-col">
           <span className="text-base font-medium text-ink">{W.triageHead}</span>
           <span className="text-sm text-ink-2">{W.triageWaits}</span>
         </span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <SizePick value={picked} onPick={setPicked} />
-        <span className="flex-1" />
         {rejected && (
           <Button data-testid="work-reject" aria-expanded={asking === 'reject'} onClick={() => open('reject')}>
             <Icon name="close" size={14} />
@@ -187,12 +321,12 @@ export function WorkTriage({
           <Button
             tone="primary"
             data-testid="work-accept"
-            disabled={!picked}
-            title={picked ? undefined : W.pickSize}
-            onClick={() => void onMove({ list_id: planning.id, size: picked })}
+            disabled={!size}
+            title={size ? undefined : W.pickSize}
+            onClick={() => void onMove({ list_id: planning.id, size })}
           >
             <Icon name="check" size={14} />
-            {picked ? W.acceptAs(SIZE_SAID[picked]!.toLowerCase()) : W.accept}
+            {size ? W.acceptAs(SIZE_SAID[size]!.toLowerCase()) : W.accept}
           </Button>
         )}
       </div>

@@ -32,6 +32,7 @@ export const WORK_MODEL = say({
   /* A task's size. */
   size: ['Size', 'Taille'],
   noSize: ['No size', 'Sans taille'],
+  sizeOf: [(what: string) => `Size of ${what}`, (what: string) => `Taille de ${what}`],
   large: ['Large', 'Grande'],
   medium: ['Medium', 'Moyenne'],
   small: ['Small', 'Petite'],
@@ -40,8 +41,8 @@ export const WORK_MODEL = say({
   /* A request in Triage. */
   triageHead: ['A request in Triage', 'Une demande au triage'],
   triageWaits: [
-    'Accept it with a size, split it into several tasks, or reject it.',
-    'Acceptez-la avec une taille, découpez-la en plusieurs tâches ou rejetez-la.',
+    'Accept it at its size, split it into several tasks, or reject it.',
+    'Acceptez-la à sa taille, découpez-la en plusieurs tâches ou rejetez-la.',
   ],
   accept: ['Accept', 'Accepter'],
   acceptAs: [(size: string) => `Accept as ${size}`, (size: string) => `Accepter comme ${size}`],
