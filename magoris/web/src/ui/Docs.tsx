@@ -4,6 +4,7 @@ import { Icon, type IconName } from './glyphs.jsx'
 import { type Brand, BrandIcon } from './brandIcons.jsx'
 import { DocMark, Dialog, Hairline, Panel, Popover, Segments, notALogin, linkField } from './kit.jsx'
 import { ago } from './chat/messageRow.jsx'
+import { cardMeta, rowMeta } from './docMeta.js'
 import { Lightbox } from './Doc.jsx'
 import { fileLinks } from '../data/files.js'
 import { nearFile } from './FileDetail.jsx'
@@ -598,8 +599,7 @@ export function DocsRows({
                 </button>
                 <span className="flex w-full min-w-0 items-center gap-1 text-sm text-ink-2">
                   <span className="shrink-0">
-                    {what(f)}
-                    {f.author_name && f.kind !== 'folder' ? ` · ${f.author_name}` : ''}
+                    {rowMeta(f, what(f), f.updated_at ? W.updated(ago(f.updated_at)) : null)}
                     {f.template_at ? <span data-file-template>{` · ${DOC_TEMPLATE.template}`}</span> : null}
                     {f.for_agents ? <span data-file-for-agents>{` · ${FILE_DETAIL.forAgents}`}</span> : null}
                   </span>
@@ -1103,7 +1103,9 @@ function PinnedCard({
           )}
         </div>
       </div>
-      <span className="truncate px-1 text-sm text-ink-3">{f.updated_at ? W.updated(ago(f.updated_at)) : what(f)}</span>
+      <span data-file-card-meta className="truncate px-1 text-sm text-ink-3">
+        {cardMeta(f, what(f), f.updated_at ? W.updated(ago(f.updated_at)) : null)}
+      </span>
     </div>
   )
 }
