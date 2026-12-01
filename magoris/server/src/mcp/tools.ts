@@ -53,7 +53,7 @@ Bodies are Markdown, drawn as Magoris's own blocks: headings (#, ##, ###), bulle
 
 Documents can be open in Magoris while you change them, with people typing in them. To change one, read it with read_doc and pass the rev it gives as base_rev to update_doc: your change is merged with what people wrote since. update_doc answers with the new rev, for your next change, and with conflicts: the number of places where people changed the same text, which were left as they wrote it — read the document again to see them. If it is refused as stale, read it again and make the change on what is there now.
 
-Files in what you read come as links that open without signing in for up to an hour, with their ids; read_file shows a picture or a short text file itself.
+Files in what you read come as links that open without signing in for up to an hour, with their ids; read_file shows a picture, a short text file, a PDF's words or a spreadsheet's cells itself.
 
 A project can work by stages. There a task's list is its stage: Triage, Planning, Planned, Work Started, Internal Review, Client Review, Done; Rejected and Canceled end it. A task has one assignee, whoever owns its next step. It is built by its issues, each a GitHub issue with a stage: To Spec, To Build, Building, Built. You move an issue between To Spec and To Build (move_issue); GitHub sets Building and Built, and Magoris moves the task to Work Started and Internal Review from them. A tiny task has no issues and no pull request, so you move it yourself: to Work Started when you begin, and to Internal Review when you finish, after a comment that links the result — the record, the filed asset, the summary — or, for something that goes out to a client, the draft, which is sent only once it is approved; a move there without that comment is refused, and you are told when it is approved. An external blocker is something we wait for from a client or another contractor: work it holds cannot start, and when you find mid-build that the client owes us something, add one (add_external_blocker). When you are stuck needing something from a person, raise an internal blocker saying what is missing (raise_internal_blocker): the work goes to the project's owner, and you are woken when it is cleared. read_task shows a task's stage, its issues and their stages, and its blockers; update_task refuses a move the stages do not allow and says why.
 
@@ -1712,13 +1712,14 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
 
   /*
    * One file, looked at. A picture as an
-   * image the model sees, a short text file as its words (somebody's text,
-   * so wrapped as any other), anything else as its link. Asked as the
-   * person, so a file they may not open is not found.
+   * image the model sees, a short text file as its words, a PDF's words and
+   * a spreadsheet's first sheets as text (all somebody's text, so wrapped
+   * as any other), anything else as its link. Asked as the person, so a
+   * file they may not open is not found.
    */
   made.read_file = server.tool(
     'read_file',
-    'Look at an uploaded file by its id or its address: a picture comes as an image, a short text file as text, anything else as a link that opens for up to an hour.',
+    'Look at an uploaded file by its id or its address: a picture comes as an image; a short text file, a PDF (its first 50 pages) or a spreadsheet (CSV, or the first 5 sheets of an Excel or OpenDocument file, 500 rows by 50 columns each) as text, with truncated: true when it was cut; anything else as a link that opens for up to an hour.',
     { file_id: z.string().describe('The file’s id or its address.') },
     async ({ file_id: named_ }) => {
       const file_id = await fileNamed(named_)
@@ -1731,6 +1732,8 @@ export function magorisServer(given: Call, site: string, reader?: Reader): McpSe
         content_type?: string
         data?: string
         text?: string
+        truncated?: boolean
+        note?: string
       }
       const { data, content_type, text: words, ...about } = f
       if (data && content_type) {

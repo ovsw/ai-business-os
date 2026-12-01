@@ -33,6 +33,8 @@ import { carryRich, threadsIn } from '../yjson.js'
 import { publish } from '../realtime.js'
 import { LINES, doer, notify } from '../notify.js'
 import { keepVersion } from '../versions.js'
+import { READ_DOC_BYTES, readFileText, TEXT_CHARS } from '../fileReading.js'
+import { TooComplex } from '../mcp/markdownPool.js'
 
 type Vars = { ctx: AuthContext }
 export const files = new Hono<{ Variables: Vars }>()
@@ -1609,6 +1611,36 @@ const absolute = (at: string, url: string) => (url.startsWith('/') ? `${at}${url
 export const READ_IMAGE_BYTES = 5 * 1024 * 1024
 export const READ_TEXT_BYTES = 200 * 1024
 const TEXTUAL = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml)$/i
+/* A table in text: past the size above, its first rows rather than nothing. */
+const TABLE_TEXT = /\.(csv|tsv)$/i
+const PDF = /\.pdf$/i
+const SHEET = /\.(xlsx|xlsm|xls|ods)$/i
+const ZIP = [0x50, 0x4b, 0x03, 0x04]
+const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
+const startsWith = (bytes: Uint8Array, magic: number[]) => magic.every((b, i) => bytes[i] === b)
+const SHEET_TYPES = new Set([
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel.sheet.macroenabled.12',
+  'application/vnd.ms-excel',
+  'application/vnd.oasis.opendocument.spreadsheet',
+])
+
+/* The first `most` bytes of a stored object, however long it is. */
+async function headOf(key: string, most: number): Promise<Uint8Array | null> {
+  const opened = await open(key)
+  if (!opened) return null
+  const reader = opened.body.getReader()
+  const parts: Uint8Array[] = []
+  let read = 0
+  while (read < most) {
+    const next = await reader.read()
+    if (next.done) break
+    parts.push(next.value)
+    read += next.value.byteLength
+  }
+  await reader.cancel().catch(() => {})
+  return Buffer.concat(parts).subarray(0, most)
+}
 
 /* At most `most` bytes of a stored object, or null when it is longer. */
 async function bytesOf(key: string, most: number): Promise<Uint8Array | null> {
@@ -1689,7 +1721,88 @@ files.get('/files/:id/content', async (c) => {
     }
     return c.json(said)
   }
+  /*
+   * A PDF's words and a workbook's first sheets, read by a worker of their
+   * own and cut to a size a model can take — `fileReading.ts`. Past ten
+   * megabytes, or when the file will not open, the link and why.
+   */
+  const pdf = f.content_type === 'application/pdf' || PDF.test(f.name)
+  const sheet = SHEET_TYPES.has(f.content_type ?? '') || SHEET.test(f.name)
+  docs: if (pdf || sheet) {
+    const what = pdf ? 'PDF' : 'spreadsheet'
+    /* A table of text sent with a spreadsheet's type — Excel's own, as some
+       browsers say of a `.csv` — is still text: when its bytes are no
+       workbook's, or it is too big to look, it goes on to be read as the
+       table it is called, below. */
+    const table = !pdf && TABLE_TEXT.test(f.name)
+    const tooBig = { ...said, note: `This ${what} is over 10 MB, too big to read here. Open the link.` }
+    if ((size ?? 0) > READ_DOC_BYTES) {
+      if (table) break docs
+      return c.json(tooBig)
+    }
+    const bytes = await bytesOf(f.storage_key, READ_DOC_BYTES)
+    if (!bytes) {
+      if (table) break docs
+      return c.json(tooBig)
+    }
+    /* A PDF by its bytes, whatever it is called: the first kilobyte says so. */
+    if (pdf && !Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-'))
+      return c.json({ ...said, note: 'This is not a PDF that can be read. Open the link.' })
+    /* A workbook by its bytes too: a ZIP (`.xlsx`, `.xlsm`, `.ods`) or an
+       OLE compound file (`.xls`), either whatever the name — a renamed one
+       still opens. Text called `.xlsx` is not read as a sheet. */
+    if (!pdf && !(startsWith(bytes, ZIP) || startsWith(bytes, OLE))) {
+      if (table) break docs
+      return c.json({ ...said, note: 'This is not a spreadsheet that can be read. Open the link.' })
+    }
+    let got: Awaited<ReturnType<typeof readFileText>>
+    try {
+      got = await readFileText({ kind: pdf ? 'pdf' : 'sheet', bytes }, ctx.actorId)
+    } catch (e) {
+      /* Too slow or too big inside: the file's, said as a note. Busy and
+         our own faults go on to the error handler — a 503 and a 500. */
+      if (e instanceof TooComplex) return c.json({ ...said, note: `This ${what} is too complex to read here. Open the link.` })
+      throw e
+    }
+    if ('error' in got) {
+      return c.json({
+        ...said,
+        note:
+          got.error === 'locked'
+            ? `This ${what} is locked with a password. Open the link.`
+            : `This ${what} could not be read. Open the link.`,
+      })
+    }
+    return c.json({ ...said, kind: 'text', ...got })
+  }
   const textual = f.content_type?.startsWith('text/') || f.content_type === 'application/json' || TEXTUAL.test(f.name)
+  /* A table longer than a model is handed whole: its first rows, cut at
+     the end of a line, and said to be cut. */
+  if (textual && TABLE_TEXT.test(f.name) && (size ?? 0) > READ_TEXT_BYTES) {
+    const head = await headOf(f.storage_key, READ_TEXT_BYTES)
+    const end = head ? head.lastIndexOf(0x0a) : -1
+    if (head && end > 0 && !head.includes(0)) {
+      try {
+        let words = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(head.subarray(0, end))
+        /* At most `TEXT_CHARS` with the line that says it is cut: room kept
+           for that line, and the words cut again at a line's end. */
+        const room = TEXT_CHARS - 200
+        if (words.length > room) words = words.slice(0, Math.max(0, words.lastIndexOf('\n', room)))
+        if (words) {
+          const rows = words.split('\n').length
+          const kb = (n: number) => Math.max(1, Math.round(n / 1024)).toLocaleString('en')
+          return c.json({
+            ...said,
+            kind: 'text',
+            text: `${words}\n\n[Truncated: the first ${rows.toLocaleString('en')} lines, ${kb(Buffer.byteLength(words))} KB of ${kb(size ?? 0)} KB.]`,
+            truncated: true,
+          })
+        }
+      } catch {
+        /* Not UTF-8: the link alone. */
+      }
+    }
+  }
   if (textual && (size ?? 0) <= READ_TEXT_BYTES) {
     const bytes = await bytesOf(f.storage_key, READ_TEXT_BYTES)
     /* Words, or it is not a text file whatever it is called. */
