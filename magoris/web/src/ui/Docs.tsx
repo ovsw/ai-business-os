@@ -560,7 +560,11 @@ export function DocsRows({
                   <BrandIcon brand={where.brand} size={32} />
                 </span>
               ) : f.kind === 'document' ? (
-                <DocMark icon={f.mark_icon ?? null} tint={f.mark_tint ?? null} size={48} />
+                <>
+                  <DocMark icon={f.mark_icon ?? null} tint={f.mark_tint ?? null} size={48} />
+                  {/* The row no longer says "Document" in words; a screen reader still hears it. */}
+                  <span className="sr-only">{what(f)}</span>
+                </>
               ) : (
                 <span
                   className="flex size-12 shrink-0 items-center justify-center text-base font-semibold"
