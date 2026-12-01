@@ -190,3 +190,73 @@ test('a thread on a slow network opens with its replies in it', async ({ page })
   // The message it hangs off and its three replies.
   expect(replies, 'the replies came after the thread').toBe(4)
 })
+
+/*
+ * A task named in a message comes with its card, not after it,
+ * The room opened on
+ * its words and each card grew under them a round trip later.
+ */
+test('a room on a slow network opens with the cards of the tasks it names in it', async ({ page }) => {
+  await login(page)
+  const { conversations } = await call<{ conversations: { id: string; project_id?: string | null }[] }>(page, 'GET', '/conversations')
+  const room = conversations.find((c) => c.project_id)!
+  const title = `Whole card ${Date.now()}`
+  const task = await call<{ id: string; number: number }>(page, 'POST', `/projects/${room.project_id}/tasks`, { title })
+  const said = await call<{ id: string }>(page, 'POST', `/conversations/${room.id}/messages`, {
+    body: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Look at ' },
+            { type: 'taskref', attrs: { id: task.id, number: task.number, title } },
+          ],
+        },
+      ],
+    },
+  })
+  /* A fresh tab: nothing of the room or its card kept from before. */
+  await page.reload()
+  const row = page.locator(`aside [data-room][data-order="${room.id}"]`)
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await slow(page)
+  /*
+   * The pointer on the room's row reads its newest page ahead, and the room
+   * opens on it — so its words were drawn at once and its cards a round
+   * trip later. Pressed once that page is in.
+   */
+  const ahead = page.waitForResponse((r) => r.url().includes(`/conversations/${room.id}/messages`))
+  await row.hover()
+  await ahead
+  const message = `[data-message-id="${said.id}"]`
+  const card = `${message} [data-task-card="${task.id}"]`
+  /* Every frame the message is on the screen: its height, and whether its
+     card is in it. */
+  await page.evaluate(
+    ([message, card]) => {
+      const w = window as unknown as { seen: { h: number; card: boolean }[] }
+      w.seen = []
+      let first = 0
+      const look = (t: number) => {
+        const el = document.querySelector(message)
+        const h = el ? Math.round(el.getBoundingClientRect().height) : 0
+        if (h > 0) {
+          if (!first) first = t
+          const now = { h, card: Boolean(document.querySelector(card)) }
+          const last = w.seen[w.seen.length - 1]
+          if (!last || last.h !== now.h || last.card !== now.card) w.seen.push(now)
+        }
+        if (!first || t - first < 1500) requestAnimationFrame(look)
+      }
+      requestAnimationFrame(look)
+    },
+    [message, card] as const,
+  )
+  await row.click()
+  await expect(page.locator(card)).toContainText(title, { timeout: 15_000 })
+  await page.waitForTimeout(1800)
+  const seen = await page.evaluate(() => (window as unknown as { seen: { h: number; card: boolean }[] }).seen)
+  // One height, with the card in it from the first frame the message had.
+  expect(seen, 'the card came after its message').toEqual([{ h: seen[0]!.h, card: true }])
+})

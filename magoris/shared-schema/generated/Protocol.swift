@@ -2935,6 +2935,7 @@ public enum API {
         public let createdAt: String
         public let excerpt: String?
         public let id: String
+        public let keptUnread: Bool?
         public let kind: String?
         public let objectID: String
         public let objectType: String
@@ -2954,7 +2955,9 @@ public enum API {
             case byID = "by_id"
             case byName = "by_name"
             case createdAt = "created_at"
-            case excerpt, id, kind
+            case excerpt, id
+            case keptUnread = "kept_unread"
+            case kind
             case objectID = "object_id"
             case objectType = "object_type"
             case projectID = "project_id"
@@ -2975,13 +2978,14 @@ public enum API {
             case title, what
         }
 
-        public init(byAvatarURL: String?, byID: String?, byName: String?, createdAt: String, excerpt: String?, id: String, kind: String?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
+        public init(byAvatarURL: String?, byID: String?, byName: String?, createdAt: String, excerpt: String?, id: String, keptUnread: Bool?, kind: String?, objectID: String, objectType: String, projectID: String?, projectKey: String?, projectName: String?, projectSlug: String?, readAt: String?, reason: String, roomChannel: Bool?, roomName: String?, roomOthers: String?, said: String?, saidBy: String?, saidFiles: [String]?, saidID: String?, saidThread: String?, taskNumber: Int?, title: String?, what: String?) {
             self.byAvatarURL = byAvatarURL
             self.byID = byID
             self.byName = byName
             self.createdAt = createdAt
             self.excerpt = excerpt
             self.id = id
+            self.keptUnread = keptUnread
             self.kind = kind
             self.objectID = objectID
             self.objectType = objectType

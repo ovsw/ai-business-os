@@ -1,6 +1,7 @@
 import { api } from '../../data/api.js'
 import { recall, remember } from '../../data/memory.js'
 import { type Message } from './lines.jsx'
+import { cardsWithin, tasksOnPage } from '../TaskCard.jsx'
 
 /*
  * A thread's replies, read and kept.
@@ -17,6 +18,9 @@ export function readThread(roomId: string, headId: string): Promise<Message[]> {
   let r = reading.get(headId)
   if (r) return r
   r = api<{ messages: Message[] }>(`/conversations/${roomId}/messages?thread=${headId}&limit=200`)
+    /* With the cards of the tasks the replies name, so they open with
+       them — up to 400 ms more. */
+    .then((a) => cardsWithin(tasksOnPage(a.messages)).then(() => a))
     .then((a) => remember(threadKey(headId), a.messages))
     .finally(() => reading.delete(headId))
   reading.set(headId, r)

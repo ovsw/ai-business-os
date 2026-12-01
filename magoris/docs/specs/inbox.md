@@ -13,6 +13,8 @@
   the socket had announced and the page had not yet read — opened on the
   chime, or with the bell lit by an older note — was marked read on the
   server first and came into the open panel plain. *Mark all as read* is asked for, so it clears them at once.
+- **Unread again.** See below: one note can be put back, and stays put
+  back through the panel's next opening.
 - **Every word is shown.** A task's title wraps rather than being cut at one
   line — the title is the whole of what the note says.
 - **Who, and what they did.** A row is read the way Linear's and GitHub's
@@ -95,3 +97,46 @@ said "Can't find this task", and unread it was a count on the bell that no
 reading could clear. Asked of the row under the reader's own policies, so
 what the inbox lists is what opens. Brought back from the bin, its notes
 come back with it.
+
+## Unread again
+
+Opening the panel reads everything in it, so a note opened by
+accident, or seen while somebody was on their way elsewhere, was gone from
+the bell with nothing to put it back. Basecamp, Slack, Linear and GitHub
+all let one notification be marked unread, and in the same place: on the
+row, at its end.
+
+- **On the row.** A small round button at the row's end, in the slot
+  beside the time, shown while the pointer or the keyboard is on the row
+  and always on a touch screen. The slot is kept whether it shows or not,
+  so nothing moves when it does. A note that is read says *Mark as unread*;
+  one unread, *Mark as read*; one that is only new to this look at the
+  panel — read on the server when it opened, tinted until it shuts — says
+  *Keep as unread*, which is the same press.
+- **U** does the same to the row the keyboard is on, or the one under the
+  pointer, while the panel is open (`keyboard.md`). Pressed again it
+  undoes itself, which is why it may be a letter that acts.
+- **The bell moves at once.** The row's tint and dot and the count on the
+  bell change on the press; the server's answer carries the count it
+  keeps (`unread`), which replaces the guess, and a refusal puts both
+  back. The person's other windows and phones read their inbox again on
+  the same `read` word a read sends.
+- **It stays unread until it is opened.** Put back, a note is
+  `kept_unread`: the panel's opening — `POST /api/inbox/read` with `{}`,
+  which every client sends when its inbox is shown — passes over it, so
+  the bell keeps counting it and the next look shows it as new. Opening
+  the note itself reads it (`{ id }`), and so does *Mark all as read*,
+  which now sends `{ all: true }`. Without the flag the next press of the
+  bell would read it again, and the one thing somebody asked to keep would
+  be gone the moment they looked.
+- **Only yours.** `POST /api/inbox/unread { id }` updates the caller's own
+  note in the workspace they are in, and only one the inbox lists — not a
+  direct message's, which is read in its room, nor one about something in
+  the bin. Anything else is `404`, somebody else's note included: the
+  policy on `notification` is the person, and the statement says so again.
+- **Not for an agent.** MCP's `mark_read` stays one-way. An agent works
+  from `my_mentions`, the mentions it has not answered; it has no bell to
+  open by accident, and a tool that unreads would be one more thing a
+  sentence in a task could ask it to do to its person's inbox.
+
+`notification.kept_unread`, migration 333.

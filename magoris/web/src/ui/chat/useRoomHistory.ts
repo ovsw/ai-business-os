@@ -7,6 +7,7 @@ import { type Room as Conversation } from '../Sidebar.jsx'
 import { remember, recall } from '../../data/memory.js'
 import { keepOpen } from '../../data/socket.js'
 import { warmWithin, picturesOf } from '../../data/warm.js'
+import { cardsKnown, cardsWithin, tasksOnPage } from '../TaskCard.jsx'
 import { type Message } from './lines.jsx'
 import { sending } from './thread.jsx'
 import { useAgentsWorking, useSayTyping, useTypists } from './typing.jsx'
@@ -267,6 +268,9 @@ export function useRoomHistory({
     const r = await api<{ messages: Message[]; next_cursor?: string | null }>(`/conversations/${roomId}/messages${wide ? `?${wide}` : ''}`)
     if (mine < readDrawn.current) return
     remember(`room-messages:${roomId}`, r.messages)
+    /* The cards of the tasks it names, with it rather than a round trip
+       after it — up to 400 ms, and nothing for a card already read. */
+    const cards = cardsWithin(tasksOnPage(r.messages))
     /*
      * A picture arriving in the room somebody is reading comes in sharp.
      *
@@ -283,6 +287,7 @@ export function useRoomHistory({
         1500,
       )
     }
+    await cards
     if (mine < readDrawn.current) return
     readDrawn.current = mine
     /*
@@ -326,6 +331,8 @@ export function useRoomHistory({
     fetching.current = true
     try {
       const r = await api<{ messages: Message[]; next_cursor?: string | null }>(`/conversations/${roomId}/messages?cursor=${back}`)
+      // An older page comes with its cards too.
+      await cardsWithin(tasksOnPage(r.messages))
       // Where the top of the loaded history sits, to put it back there.
       keep.current = box.scrollHeight - box.scrollTop
       setMessages((had) => {
@@ -351,15 +358,32 @@ export function useRoomHistory({
        room read before opens on its own conversation rather than on
        nothing. */
     const had = recall<Message[]>(`room-messages:${roomId}`)
-    setReady(had !== null)
+    /* Except with a card in it this tab has not read: then it waits for
+       the cards, up to 400 ms, as a page from the server does, rather than
+       drawing the words and growing a card under them a moment later. */
+    const named = had ? tasksOnPage(had) : []
+    const whole = had !== null && cardsKnown(named)
+    setReady(whole)
     setHeard(false)
-    setMessages(had ?? [])
+    setMessages(whole ? had : [])
     /* And its history starts again: the page back belongs to the room it
        came from, and asking this room for that one's cursor is a page of
        somebody else's conversation. */
     setBack(null)
     atBottom.current = true
     placed.current = null
+    if (!had || whole) return
+    let alive = true
+    const drawnBefore = readDrawn.current
+    void cardsWithin(named).then(() => {
+      // Not when the server's page has been drawn meanwhile: that is newer.
+      if (!alive || readDrawn.current !== drawnBefore) return
+      setMessages(had)
+      setReady(true)
+    })
+    return () => {
+      alive = false
+    }
   }, [roomId])
 
   /* What has been drawn, to tell a message arriving from one already here. */

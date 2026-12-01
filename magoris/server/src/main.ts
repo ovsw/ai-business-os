@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { inlineScripts, pageHeaders } from '@tracker/shared-schema'
 import { join, relative, resolve } from 'node:path'
 import { serve } from '@hono/node-server'
-import { serveStatic } from '@hono/node-server/serve-static'
+import { serveFiles } from './http/statics.js'
 import { createNodeWebSocket } from '@hono/node-ws'
 import type { WSContext } from 'hono/ws'
 import type { Context } from 'hono'
@@ -522,12 +522,14 @@ if (existsSync(join(client, 'index.html'))) {
      the form down under the pointer. */
   const waysOf = (on: string[]) => `<meta name="tuff-providers" content="${on.join(' ')}" />`
   const ways = waysOf(offeredProviders())
-  const withWays = (html: string, said = ways) => html.replace('</head>', `${said}</head>`)
+  const withWays = (html: string, said = ways) => html.replace('</head>', () => `${said}</head>`)
   /* The public pages the build wrote, and what `/` is before the app
      answers it — the landing on the service, the app's own sign-in on your
      own server. `edition.ts`. */
   edition.site({ app, client, withWays })
-  app.use('/*', serveStatic({ root: relative(process.cwd(), client) }))
+  /* The built files: an encoded dot or slash is not found, and a file found
+     carries the guard rails whatever its address. `statics.ts`. */
+  serveFiles(app, relative(process.cwd(), client), () => guarded)
   /*
    * And anything the files do not answer is the app itself.
    *
@@ -557,7 +559,7 @@ if (existsSync(join(client, 'index.html'))) {
       const said: string[] = []
       if (!(await mailOn().catch(() => true))) said.push('<meta name="tuff-mail" content="off" />')
       if (env.setupToken && !(await serverClaimed().catch(() => true))) said.push('<meta name="tuff-setup" content="open" />')
-      if (said.length) page = page.replace('</head>', `${said.join('')}</head>`)
+      if (said.length) page = page.replace('</head>', () => `${said.join('')}</head>`)
     }
     /* Your own server with sign-up closed says so in the page, so the
        sign-up screen opens on the sentence rather than on a form it would
