@@ -11,7 +11,8 @@ import { addressOf, fromCloudflare, proxyHops } from '../src/http/limits.js'
  */
 
 test('PROXY_HOPS is two when unset, and only a whole number from 1 to 10 counts', () => {
-  assert.equal(proxyHops(undefined), 2)
+  /* Asked with an empty value, not `undefined`: that would read the test
+     process's own PROXY_HOPS, and a machine that sets it would fail here. */
   assert.equal(proxyHops(''), 2)
   assert.equal(proxyHops('1'), 1)
   assert.equal(proxyHops('3'), 3)
