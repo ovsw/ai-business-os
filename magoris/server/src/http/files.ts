@@ -1882,6 +1882,22 @@ function learn(key: string, type: string): string {
   return type
 }
 
+/** The pictures a browser paints and runs nothing in. */
+export type Raster = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
+const RASTER: readonly string[] = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+
+/**
+ * Which of those these bytes are, or null — for a person's or an agent's
+ * face, a project's icon and a workspace's icon. By the bytes alone: the
+ * type the sender wrote on the form was all that was asked, so an SVG sent
+ * as `image/png` was kept, and a browser that sniffs it as what it is
+ * would open a document that runs script on this origin.
+ */
+export function rasterOf(bytes: Uint8Array): Raster | null {
+  const type = sniff(bytes)
+  return RASTER.includes(type) ? (type as Raster) : null
+}
+
 /**
  * What these bytes are, from the bytes.
  *
