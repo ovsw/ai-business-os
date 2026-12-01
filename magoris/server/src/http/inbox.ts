@@ -68,6 +68,17 @@ const ringing = (tx: Tx, actorId: string, workspaceId: string) => tx`
   and n.reason::text = any(${BELL as unknown as string[]})
   and ${standing(tx)}`
 
+/** What the bell counts, by reason, as strings as they always were — '0'
+    where nothing is waiting. */
+async function bellCounts(tx: Tx, actorId: string, workspaceId: string): Promise<Record<string, string>> {
+  const counted = await tx<{ reason: string; n: string }[]>`
+    select n.reason::text as reason, count(*) as n
+    from notification n
+    where ${ringing(tx, actorId, workspaceId)}
+    group by n.reason`
+  return Object.fromEntries(BELL.map((r) => [r, String(counted.find((x) => x.reason === r)?.n ?? '0')]))
+}
+
 /**
  * In which of these workspaces the bell would show anything for this
  * person — the dot on another workspace's mark.
@@ -113,6 +124,8 @@ inbox.get('/inbox', async (c) => {
     (tx) =>
       tx<{ id: string; created_at: string; at_key: string }[]>`
       select n.id, n.reason, n.object_type, n.object_id, n.read_at, n.created_at, n.what, n.kind,
+             /* Put back to unread by hand — docs/specs/inbox.md, "Unread again". */
+             n.kept_unread,
              to_char(n.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at_key,
              /* Who did it, with their face — docs/specs/inbox.md, "Who, and
                 what kind". An agent is an actor like anybody, face and all. */
@@ -220,16 +233,7 @@ inbox.get('/inbox', async (c) => {
          could be read from here, but listed. */
       order by n.created_at desc, n.id desc`,
   )
-  const counted = await withActor(
-    ctx.actorId,
-    ctx.workspaceId,
-    (tx) =>
-      tx<{ reason: string; n: string }[]>`
-      select n.reason::text as reason, count(*) as n
-      from notification n
-      where ${ringing(tx, ctx.actorId, ctx.workspaceId)}
-      group by n.reason`,
-  )
+  const unread = await withActor(ctx.actorId, ctx.workspaceId, (tx) => bellCounts(tx, ctx.actorId, ctx.workspaceId))
   /*
    * Needs you: the questions still open
    * that were asked of this person, newest first, read under their own
@@ -264,29 +268,39 @@ inbox.get('/inbox', async (c) => {
     questions: questions.map((r) => facedAs(r as Record<string, unknown>, 'by_avatar', 'by_avatar_url')),
     /* Every reason the bell counts, as a string as it always was, '0'
        where nothing is waiting. */
-    unread: Object.fromEntries(BELL.map((r) => [r, String(counted.find((x) => x.reason === r)?.n ?? '0')])),
+    unread,
     next_cursor: rows.length === limit && last ? `${last.at_key}_${last.id}` : null,
   })
 })
 
-/** Marking all read is one action, because the alternative is a chore. */
+/**
+ * Marking all read is one action, because the alternative is a chore.
+ *
+ * Three asks — `docs/specs/inbox.md`: `{ id }` reads one note; `{}` reads
+ * what has arrived, and is what opening the panel sends, so it passes over
+ * a note somebody put back to unread by hand; `{ all: true }` is Mark all
+ * as read, and reads those too. Answers what the bell counts after it.
+ */
 inbox.post('/inbox/read', async (c) => {
   const ctx = c.get('ctx')
-  const body = z.object({ id: z.uuid().optional() }).safeParse(await c.req.json().catch(() => ({})))
+  const body = z.object({ id: z.uuid().optional(), all: z.boolean().optional() }).safeParse(await c.req.json().catch(() => ({})))
   const id = body.success ? body.data.id : undefined
+  const all = body.success && body.data.all === true
 
-  await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+  const unread = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
     if (id) {
       await tx`
-        update notification set read_at = now()
-        where id = ${id} and actor_id = ${ctx.actorId} and read_at is null`
+        update notification set read_at = coalesce(read_at, now()), kept_unread = false
+        where id = ${id} and actor_id = ${ctx.actorId} and (read_at is null or kept_unread)`
     } else {
       await tx`
-        update notification set read_at = now()
+        update notification set read_at = now(), kept_unread = false
         where actor_id = ${ctx.actorId} and workspace_id = ${ctx.workspaceId}
-          and read_at is null and deliver_after <= now()`
+          and read_at is null and deliver_after <= now()
+          ${all ? tx`` : tx`and not kept_unread`}`
     }
     await owesCount(tx, ctx.actorId, ctx.workspaceId)
+    return bellCounts(tx, ctx.actorId, ctx.workspaceId)
   })
   /*
    * Said to the person's other windows and devices, as a room read is: the
@@ -295,7 +309,42 @@ inbox.post('/inbox/read', async (c) => {
    * on the screen — where they were.
    */
   await publish(`actor:${ctx.actorId}`, 'read', id ? { id, workspace_id: ctx.workspaceId } : { workspace_id: ctx.workspaceId })
-  return c.json({ ok: true })
+  return c.json({ ok: true, unread })
+})
+
+/**
+ * One note put back to unread — `docs/specs/inbox.md`, "Unread again".
+ * Yours only: somebody else's note, or one that is not there, is `404`,
+ * and the policy on `notification` says so again under the statement.
+ * Kept unread through the panel's opening until it is opened itself.
+ */
+inbox.post('/inbox/unread', async (c) => {
+  const ctx = c.get('ctx')
+  const body = z
+    .object({ id: z.uuid() })
+    .strict()
+    .safeParse(await c.req.json().catch(() => ({})))
+  if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
+  const id = body.data.id
+
+  const unread = await withActor(ctx.actorId, ctx.workspaceId, async (tx) => {
+    const [n] = await tx<{ id: string }[]>`
+      update notification n set read_at = null, kept_unread = true
+      where n.id = ${id} and n.actor_id = ${ctx.actorId} and n.workspace_id = ${ctx.workspaceId}
+        and n.deleted_at is null and n.deliver_after <= now()
+        /* Only a note the inbox lists: a direct message's is read in its
+           room, and one about something gone is never shown. */
+        and n.reason <> 'messaged'
+        and ${standing(tx)}
+      returning n.id`
+    if (!n) return null
+    await owesCount(tx, ctx.actorId, ctx.workspaceId)
+    return bellCounts(tx, ctx.actorId, ctx.workspaceId)
+  })
+  if (!unread) return c.json({ error: { code: 'not_found' } }, 404)
+  /* The other windows read the inbox again on the same word a read is. */
+  await publish(`actor:${ctx.actorId}`, 'read', { id, workspace_id: ctx.workspaceId })
+  return c.json({ ok: true, unread })
 })
 
 /**

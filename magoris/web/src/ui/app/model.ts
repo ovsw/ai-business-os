@@ -45,6 +45,22 @@ export type Unread = { mentioned: string; assigned: string; subscribed: string }
 /** Everything the inbox holds unread, whatever the reason. */
 export const inboxCount = (u: Unread) => Object.values(u).reduce((n, v) => n + Number(v ?? 0), 0)
 
+/** What the bell still counts once the panel is open: the notes put back
+    to unread by hand, which opening it passes over — `docs/specs/inbox.md`. */
+export function keptCount(notes: readonly { reason: string; read_at: string | null; kept_unread?: boolean }[] | null): Unread {
+  const out: Unread = { mentioned: '0', assigned: '0', subscribed: '0' }
+  for (const n of notes ?? []) {
+    if (n.read_at || !n.kept_unread) continue
+    out[n.reason] = String(Number(out[n.reason] ?? 0) + 1)
+  }
+  return out
+}
+
+/** The count moved by one note read (`-1`) or put back to unread (`+1`). */
+export function bumped(u: Unread, reason: string, by: 1 | -1): Unread {
+  return { ...u, [reason]: String(Math.max(0, Number(u[reason] ?? 0) + by)) }
+}
+
 /**
  * The list as it stands after a row was dropped behind another.
  *

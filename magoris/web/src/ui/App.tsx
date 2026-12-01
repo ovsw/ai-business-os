@@ -30,7 +30,7 @@ import { Chat } from './Chat.jsx'
 import { PersonDoorsContext, PersonWindow } from './PersonCard.jsx'
 import { AgentIdsContext } from './Origin.jsx'
 import { TopBar } from './TopBar.jsx'
-import { inboxCount } from './app/model.js'
+import { inboxCount, bumped, type Unread } from './app/model.js'
 import { NotesPanel } from './app/notes.jsx'
 import { SignIn } from './app/signIn.jsx'
 import { RoomBar } from './app/shell.jsx'
@@ -473,10 +473,57 @@ export function App() {
                   /* Asked for, so it goes now rather than when the panel shuts. */
                   setNewHere(new Set())
                   /* Read on the screen first; the shell is read again behind it. */
-                  setNotes((had) => (had ?? []).map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString() })))
+                  setNotes((had) => (had ?? []).map((n) => ({ ...n, read_at: n.read_at ?? new Date().toISOString(), kept_unread: false })))
                   setUnread({ mentioned: '0', assigned: '0', subscribed: '0' })
-                  await api('/inbox/read', { method: 'POST', body: '{}' }).catch(() => null)
+                  /* `all`: what was put back to unread by hand too — the
+                     panel's own opening passes over those. */
+                  await api('/inbox/read', { method: 'POST', body: JSON.stringify({ all: true }) }).catch(() => null)
                   void load()
+                }}
+                onToggleRead={(n) => {
+                  /*
+                   * One note read, or put back to unread — `docs/specs/inbox.md`,
+                   * "Unread again". The row and the bell move at once; the
+                   * server's count replaces the bell's, and a refusal puts
+                   * both back. Taken out of what was new here, so the tint
+                   * says what the press did.
+                   */
+                  const unreadNow = !n.read_at
+                  setNewHere((had) => {
+                    if (!had.has(n.id)) return had
+                    const next = new Set(had)
+                    next.delete(n.id)
+                    return next
+                  })
+                  setNotes(
+                    (had) =>
+                      had &&
+                      had.map((x) =>
+                        x.id !== n.id
+                          ? x
+                          : unreadNow
+                            ? { ...x, read_at: new Date().toISOString(), kept_unread: false }
+                            : { ...x, read_at: null, kept_unread: true },
+                      ),
+                  )
+                  setUnread((u) => bumped(u, n.reason, unreadNow ? -1 : 1))
+                  void api<{ unread?: Unread }>(unreadNow ? '/inbox/read' : '/inbox/unread', {
+                    method: 'POST',
+                    body: JSON.stringify({ id: n.id }),
+                  })
+                    .then((r) => {
+                      if (r?.unread) setUnread(r.unread)
+                    })
+                    .catch(() => {
+                      setNotes(
+                        (had) =>
+                          had && had.map((x) => (x.id === n.id ? { ...x, read_at: n.read_at, kept_unread: n.kept_unread ?? false } : x)),
+                      )
+                      /* Only this note's own step is taken back: the count as
+                         it stood before the press would also undo another
+                         note's press that went through meanwhile. */
+                      setUnread((u) => bumped(u, n.reason, unreadNow ? 1 : -1))
+                    })
                 }}
                 onGo={(n) => {
                   /* Where it is about, as the address would say it; the panel goes
@@ -486,7 +533,17 @@ export function App() {
              from the task walked into the inbox again and opened the panel
              over the screen it had been left from. The inbox is a box over
              a screen, not a step anybody wants to go back through. */
-                  setNotes((had) => had && had.map((x) => (x.id === n.id ? { ...x, read_at: x.read_at ?? new Date().toISOString() } : x)))
+                  setNotes(
+                    (had) =>
+                      had &&
+                      had.map((x) => (x.id === n.id ? { ...x, read_at: x.read_at ?? new Date().toISOString(), kept_unread: false } : x)),
+                  )
+                  /* One still unread here was put back by hand: opening the
+                     panel passed over it, and opening it reads it. */
+                  if (!n.read_at && n.kept_unread) {
+                    setUnread((u) => bumped(u, n.reason, -1))
+                    void api('/inbox/read', { method: 'POST', body: JSON.stringify({ id: n.id }) }).catch(() => null)
+                  }
                   if (n.object_type === 'conversation') return replace({ view: 'chat', roomId: n.object_id })
                   if (n.object_type === 'actor') {
                     if (canMembers) return replace({ view: 'members', actorId: n.object_id })

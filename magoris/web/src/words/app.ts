@@ -173,6 +173,10 @@ export const APP = say({
   unblocked: ['ready to start', 'prête à commencer'],
   asked: ['asked you a question', 'vous pose une question'],
   /* The inbox's two views. */
+  /* One note read, or put back to unread — docs/specs/inbox.md, "Unread again". */
+  markRead: ['Mark as read', 'Marquer comme lu'],
+  markUnread: ['Mark as unread', 'Marquer comme non lu'],
+  keepUnread: ['Keep as unread', 'Garder comme non lu'],
   allNotes: ['All', 'Toutes'],
   needsYou: ['Needs you', 'En attente de vous'],
   nothingNeedsYou: ['Nothing needs you', 'Rien ne vous attend'],

@@ -1177,6 +1177,12 @@ export const NotificationInInbox = z.object({
   by_avatar_url: z.string().nullable().optional(),
   /** What a comment said, for a note about one. */
   excerpt: z.string().nullable().optional(),
+  /**
+   * Put back to unread by hand (`POST /api/inbox/unread`): the panel's
+   * opening (`POST /api/inbox/read` with `{}`) passes over it, and only
+   * reading it by its id, or `{ all: true }`, reads it. `docs/specs/inbox.md`.
+   */
+  kept_unread: z.boolean().optional(),
 })
 export const Inbox = z.object({
   notifications: z.array(NotificationInInbox),
