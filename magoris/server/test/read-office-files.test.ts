@@ -1,7 +1,10 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { app } from '../src/http/routes.js'
-import { PDF_PAGES, SHEET_COLUMNS, SHEET_ROWS, setFilePool } from '../src/fileReading.js'
+import { type FileJob, type FileText, PDF_PAGES, SHEET_COLUMNS, SHEET_ROWS, setFilePool, TEXT_CHARS } from '../src/fileReading.js'
 import { createPool } from '../src/mcp/markdownPool.js'
 import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
 import { pdfInflating, pdfOf, xlsxInflating, xlsxOf } from './fixtures-office.js'
@@ -148,7 +151,11 @@ test('a sheet that starts below row 1 is cut where it is parsed, and says so', a
   assert.ok(fits.text!.endsWith(`v${SHEET_ROWS}`), fits.text!.slice(-50))
 })
 
-test('a PDF or workbook that inflates to gigabytes is stopped by the memory cap, and the server holds its memory', async () => {
+/* The kernel keeps the data limit on Linux only: elsewhere a worker has no
+   cap but its heap's, and a file that inflates could take the machine. */
+const linuxOnly = { skip: process.platform !== 'linux' && 'the memory cap is kept on Linux only' }
+
+test('a PDF or workbook that inflates to gigabytes is stopped by the memory cap, and the server holds its memory', linuxOnly, async () => {
   const { read, upload } = await setUp()
   // The real reader, with a cap of 128 MB and a clock too long to be what stops it.
   await setFilePool(
@@ -196,7 +203,47 @@ test('a CSV past the size read whole comes as its first lines, said to be cut', 
   assert.ok(csv.text!.startsWith(line))
   const [kept, said] = csv.text!.split('\n\n[Truncated: ')
   assert.ok(body.startsWith(`${kept}\n`), 'cut at the end of a line')
-  assert.match(said!, /^the first [\d,]+ lines, 200 KB of \d+ KB\.\]$/)
+  assert.match(said!, /^the first [\d,]+ lines, \d+ KB of \d+ KB\.\]$/)
+  assert.ok(csv.text!.length <= TEXT_CHARS, `${csv.text!.length}`)
+
+  // Short lines: two hundred thousand of them in 200 KB, cut to the characters a model is handed.
+  const short = await read(await upload('short.tsv', new TextEncoder().encode('a\n'.repeat(150_000)), 'text/tab-separated-values'))
+  assert.equal(short.truncated, true)
+  assert.ok(short.text!.length <= TEXT_CHARS, `${short.text!.length}`)
+  assert.ok(short.text!.length > TEXT_CHARS - 300, `${short.text!.length}`)
+  assert.match(short.text!, /^(a\n)+\n\[Truncated: the first [\d,]+ lines, \d+ KB of 293 KB\.\]$/)
+})
+
+test('a worker whose memory could not be measured is never started without its cap: it is measured again', linuxOnly, async () => {
+  const counter = join(tmpdir(), `magoris-unmeasured-${process.pid}`)
+  /* A measurement is kept for each worker file, so each pool's has its own
+     address: the same file, not measured yet. */
+  const pool = (fails: number) => {
+    const file = new URL(`./files-unmeasured-worker.ts?fails=${fails}`, import.meta.url)
+    writeFileSync(counter, '0')
+    process.env.FILES_UNMEASURED = counter
+    process.env.FILES_UNMEASURED_FAILS = String(fails)
+    return createPool<FileJob, FileText>({ file, label: 'files', size: 1, retryMs: 20, processMemoryMb: 128 })
+  }
+  const job: FileJob = { kind: 'pdf', bytes: new Uint8Array(1) }
+
+  // Two failed measurements, then one that holds: read, under a data limit.
+  const flaky = pool(2)
+  try {
+    const got = (await flaky.read(job)) as { text: string }
+    assert.equal(readFileSync(counter, 'utf8'), '3')
+    assert.match(got.text, /^Max data size\s+\d+\s+\d+\s+bytes/, got.text)
+  } finally {
+    await flaky.close()
+  }
+
+  // Never measured: refused as down, and no worker ran uncapped meanwhile.
+  const never = pool(99)
+  try {
+    await assert.rejects(never.read(job), { message: 'The files workers could not start.' })
+  } finally {
+    await never.close()
+  }
 })
 
 test('a damaged, false or locked file is a note beside the link, and the next file reads', async () => {
@@ -211,6 +258,15 @@ test('a damaged, false or locked file is a note beside the link, and the next fi
 
   const zipped = await read(await upload('sheet.xlsx', new Uint8Array([0x50, 0x4b, 3, 4, 9, 9, 9, 9]), XLSX_TYPE))
   assert.equal(zipped.note, 'This spreadsheet could not be read. Open the link.')
+
+  // Text called a workbook is not read as one; an old .xls's header gets as far as the reader.
+  const csvNamedXlsx = await read(await upload('report.xlsx', new TextEncoder().encode('a,b\n1,2\n'), XLSX_TYPE))
+  assert.equal(csvNamedXlsx.text, undefined)
+  assert.equal(csvNamedXlsx.note, 'This is not a spreadsheet that can be read. Open the link.')
+  const ole = await read(
+    await upload('old.xls', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 9, 9]), 'application/vnd.ms-excel'),
+  )
+  assert.equal(ole.note, 'This spreadsheet could not be read. Open the link.')
 
   const fine = await read(await upload('after.pdf', pdfOf(['Still here']), 'application/pdf'))
   assert.equal(fine.text, '[Page 1]\nStill here')
@@ -231,7 +287,7 @@ test('a file that would hold a worker or eat its memory is refused as too comple
   try {
     const spun = await read(await upload('spin.pdf', new TextEncoder().encode('%PDF-1.4 spin'), 'application/pdf'))
     assert.equal(spun.note, 'This PDF is too complex to read here. Open the link.')
-    const hogged = await read(await upload('hog.xlsx', new TextEncoder().encode('hog'), XLSX_TYPE))
+    const hogged = await read(await upload('hog.xlsx', new TextEncoder().encode('PK\x03\x04hog'), XLSX_TYPE))
     assert.equal(hogged.note, 'This spreadsheet is too complex to read here. Open the link.')
     // The worker in its place reads as before.
     const fine = await read(await upload('fine.pdf', pdfOf(['After the storm']), 'application/pdf'))

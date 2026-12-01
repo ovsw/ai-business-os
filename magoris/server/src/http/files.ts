@@ -33,7 +33,7 @@ import { carryRich, threadsIn } from '../yjson.js'
 import { publish } from '../realtime.js'
 import { LINES, doer, notify } from '../notify.js'
 import { keepVersion } from '../versions.js'
-import { READ_DOC_BYTES, readFileText } from '../fileReading.js'
+import { READ_DOC_BYTES, readFileText, TEXT_CHARS } from '../fileReading.js'
 import { TooComplex } from '../mcp/markdownPool.js'
 
 type Vars = { ctx: AuthContext }
@@ -1615,6 +1615,9 @@ const TEXTUAL = /\.(txt|md|markdown|csv|tsv|json|log|ya?ml)$/i
 const TABLE_TEXT = /\.(csv|tsv)$/i
 const PDF = /\.pdf$/i
 const SHEET = /\.(xlsx|xlsm|xls|ods)$/i
+const ZIP = [0x50, 0x4b, 0x03, 0x04]
+const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
+const startsWith = (bytes: Uint8Array, magic: number[]) => magic.every((b, i) => bytes[i] === b)
 const SHEET_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-excel.sheet.macroenabled.12',
@@ -1734,6 +1737,11 @@ files.get('/files/:id/content', async (c) => {
     /* A PDF by its bytes, whatever it is called: the first kilobyte says so. */
     if (pdf && !Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-'))
       return c.json({ ...said, note: 'This is not a PDF that can be read. Open the link.' })
+    /* A workbook by its bytes too: a ZIP (`.xlsx`, `.xlsm`, `.ods`) or an
+       OLE compound file (`.xls`), either whatever the name — a renamed one
+       still opens. Text called `.xlsx` is not read as a sheet. */
+    if (!pdf && !(startsWith(bytes, ZIP) || startsWith(bytes, OLE)))
+      return c.json({ ...said, note: 'This is not a spreadsheet that can be read. Open the link.' })
     let got: Awaited<ReturnType<typeof readFileText>>
     try {
       got = await readFileText({ kind: pdf ? 'pdf' : 'sheet', bytes }, ctx.actorId)
@@ -1762,14 +1770,21 @@ files.get('/files/:id/content', async (c) => {
     const end = head ? head.lastIndexOf(0x0a) : -1
     if (head && end > 0 && !head.includes(0)) {
       try {
-        const words = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(head.subarray(0, end))
-        const rows = words.split('\n').length
-        return c.json({
-          ...said,
-          kind: 'text',
-          text: `${words}\n\n[Truncated: the first ${rows.toLocaleString('en')} lines, ${Math.round(READ_TEXT_BYTES / 1024)} KB of ${Math.round((size ?? 0) / 1024).toLocaleString('en')} KB.]`,
-          truncated: true,
-        })
+        let words = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(head.subarray(0, end))
+        /* At most `TEXT_CHARS` with the line that says it is cut: room kept
+           for that line, and the words cut again at a line's end. */
+        const room = TEXT_CHARS - 200
+        if (words.length > room) words = words.slice(0, Math.max(0, words.lastIndexOf('\n', room)))
+        if (words) {
+          const rows = words.split('\n').length
+          const kb = (n: number) => Math.max(1, Math.round(n / 1024)).toLocaleString('en')
+          return c.json({
+            ...said,
+            kind: 'text',
+            text: `${words}\n\n[Truncated: the first ${rows.toLocaleString('en')} lines, ${kb(Buffer.byteLength(words))} KB of ${kb(size ?? 0)} KB.]`,
+            truncated: true,
+          })
+        }
       } catch {
         /* Not UTF-8: the link alone. */
       }

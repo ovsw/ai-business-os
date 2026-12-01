@@ -103,7 +103,9 @@ function workerFlags(): string[] {
    machine or the loader. Measured once for each worker file, by running it
    without a pool to talk to: it stops where it would say it is ready, and
    says how much it holds as it exits. Null off Linux, where the data limit
-   is not kept, or when it cannot be measured: no cap then. */
+   is not kept: no cap there. On Linux a measurement that failed is not
+   kept, so the next start measures again, and null means no worker starts
+   until one succeeds (`start`): never a worker without its cap. */
 const PROBE = `data:text/javascript,${encodeURIComponent(
   "import{readFileSync}from'node:fs';process.on('exit',()=>process.stdout.write('VmData '+(/VmData:\\s*(\\d+)/.exec(readFileSync('/proc/self/status','utf8'))?.[1]??'')+'\\n'))",
 )}`
@@ -117,7 +119,10 @@ function workerKb(file: URL): Promise<number | null> {
       : new Promise((done) => {
           execFile(process.execPath, [...workerFlags(), '--import', PROBE, fileURLToPath(file)], { timeout: 15_000 }, (_e, out) => {
             const n = Number.parseInt(/VmData (\d+)/.exec(String(out))?.[1] ?? '', 10)
-            if (!(n > 0)) console.error(`[pool] the memory of ${file.pathname} could not be measured; its workers are not capped`)
+            if (!(n > 0)) {
+              console.error(`[pool] the memory of ${file.pathname} could not be measured; no worker starts until it is`)
+              measured.delete(file.href)
+            }
             done(n > 0 ? n : null)
           })
         })
@@ -216,6 +221,9 @@ const lengthOf = (input: unknown) =>
 /* Markdown's unless said otherwise: a string in, the editor's document out. */
 export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool<I, O> {
   const label = options.label ?? 'markdown'
+  /* What its errors call it: "The files worker failed", never Markdown's
+     words for a PDF. */
+  const noun = label === 'markdown' ? 'Markdown' : label
   const sized = (job: Job<I, O> | null) => (job ? lengthOf(job.input) : 'nothing')
   const file = options.file ?? WORKER
   const size = options.size ?? Math.max(2, Math.min(4, availableParallelism() - 1))
@@ -238,7 +246,7 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
   /* Refused only when no worker is alive and the last three would not
      start; one that reads something again clears it. */
   const down = () => failedStarts >= 3 && !slots.some((s) => s.ready)
-  const downError = () => new Error('The Markdown workers could not start.')
+  const downError = () => new Error(`The ${noun} workers could not start.`)
 
   /* The workers keep the process alive while somebody waits on them, and
      never otherwise: a script that read one body ends when it is done.
@@ -275,8 +283,17 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
     /* A process worker's cap waits on its file being measured, once. */
     if (options.processMemoryMb && startKb === undefined) {
       void workerKb(file).then((kb) => {
+        if (closed) return
+        /* Not measured on Linux: a failed start, tried again later — a
+           worker there never runs without its cap. */
+        if (kb === null && process.platform === 'linux') {
+          failedStarts++
+          if (down()) for (const job of queue.splice(0)) job.reject(downError())
+          retry()
+          return
+        }
         startKb = kb
-        if (!closed) start()
+        start()
       })
       return
     }
@@ -324,7 +341,7 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
        not start. */
     slot.starting = setTimeout(() => {
       console.error(`[${label}] a worker did not start in ${startMs} ms; replaced`)
-      replace(slot, new Error('The Markdown worker did not start.'))
+      replace(slot, new Error(`The ${noun} worker did not start.`))
     }, startMs)
     slot.starting.unref()
     worker.on('message', (m: Answer<O>) => {
@@ -342,7 +359,7 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
           /* The parser itself threw: ours to fix, not the caller's text to
              refuse — a 500, and logged. */
           console.error(`[${label}] the parser failed on ${sized(job)}: ${m.error}`)
-          job?.reject(new Error(`The Markdown parser failed: ${m.error}`))
+          job?.reject(new Error(`The ${noun} parser failed: ${m.error}`))
         }
       }
       pump()
@@ -354,12 +371,12 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
         replace(slot, new TooComplex())
       } else {
         console.error(`[${label}] a worker failed reading ${sized(job)}:`, e.message)
-        replace(slot, new Error(`The Markdown worker failed: ${e.message}`))
+        replace(slot, new Error(`The ${noun} worker failed: ${e.message}`))
       }
     })
     worker.on('exit', (code) => {
       if (slots.includes(slot)) console.error(`[${label}] a worker stopped (${code}) reading ${sized(slot.job)}; replaced`)
-      replace(slot, new Error('The Markdown worker stopped.'))
+      replace(slot, new Error(`The ${noun} worker stopped.`))
     })
     slots.push(slot)
     hold()
@@ -385,7 +402,7 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
 
   return {
     read(input: I, caller?: string) {
-      if (closed) return Promise.reject(new Error('The Markdown pool is closed.'))
+      if (closed) return Promise.reject(new Error(`The ${noun} pool is closed.`))
       if (!started) {
         started = true
         for (let k = 0; k < size; k++) start()
@@ -438,10 +455,10 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
     async close() {
       closed = true
       const all = slots.splice(0)
-      for (const s of all) settle(s)?.reject(new Error('The Markdown pool is closed.'))
+      for (const s of all) settle(s)?.reject(new Error(`The ${noun} pool is closed.`))
       for (const job of queue.splice(0)) {
         if (job.waited) clearTimeout(job.waited)
-        job.reject(new Error('The Markdown pool is closed.'))
+        job.reject(new Error(`The ${noun} pool is closed.`))
       }
       await Promise.all(all.map((s) => s.worker.terminate()))
     },
