@@ -94,7 +94,15 @@ test('the built files: an odd address is not found, and every file found carries
     /* An encoded slash, backslash or percent sign reaches the app as it
        was sent. A dot segment, encoded or not, the adapter has already
        resolved by then, so the guard reads the address as sent for those. */
-    for (const path of ['/assets%2fapp.js', '/assets/%252e%252e/hello.txt', '/assets/..%5chello.txt', '/assets/%2e%2e%2fhello.txt', '/%2e/hello.txt', '/assets/%2E%2E/hello.txt', '/./hello.txt']) {
+    for (const path of [
+      '/assets%2fapp.js',
+      '/assets/%252e%252e/hello.txt',
+      '/assets/..%5chello.txt',
+      '/assets/%2e%2e%2fhello.txt',
+      '/%2e/hello.txt',
+      '/assets/%2E%2E/hello.txt',
+      '/./hello.txt',
+    ]) {
       const odd = await get(base, path)
       assert.equal(odd.status, 404, path)
       assert.equal(odd.body, 'Not found', path)
