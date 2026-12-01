@@ -120,3 +120,10 @@ the last key now, at once on leaving the field, and on leaving the task
 however that happens (and on the page going away). Typing counts as a
 change, so a read that set off before it cannot put the old title back
 under the caret — which a slow read had done.
+
+**A waiting title goes to the task it was typed into.** The screen is not
+made again between tasks, so the moment leaving one sends what was still
+waiting, the screen already belongs to the next: Alpha, then Bravo by the
+arrows, a word added to Bravo's title and Back inside half a second wrote
+Bravo's new title over Alpha's, and left Bravo as it was. The title is held
+with the task it belongs to, and sent there.

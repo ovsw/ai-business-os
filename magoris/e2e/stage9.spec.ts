@@ -11786,6 +11786,50 @@ test('a title typed and left by Escape, without leaving the field, is kept', asy
   await expect(page.locator('[data-task]').filter({ hasText: after })).toBeVisible({ timeout: 15_000 })
 })
 
+/* A title still waiting when the screen moves to another task goes to its own task. */
+test('a title typed and left by Back within half a second is kept on its own task, not the one gone back to', async ({ page }) => {
+  await login(page)
+  await openProject(page, 'Website')
+  await page.getByTestId('tool-tasks').click()
+  const stamp = Date.now()
+  const alpha = `Alpha ${stamp}`
+  const bravo = `Bravo ${stamp}`
+  await make(page, page.getByTestId('create-new-task'), alpha, bravo)
+  await close(page)
+  const title = page.getByTestId('task-title')
+  await page.locator('[data-task]').filter({ hasText: bravo }).click()
+  await expect(title).toHaveValue(bravo, { timeout: 15_000 })
+  const bravoAt = new URL(page.url()).pathname
+  await page.goBack()
+  await page.locator('[data-task]').filter({ hasText: alpha }).click()
+  await expect(title).toHaveValue(alpha, { timeout: 15_000 })
+  // Alpha, then Bravo by its address — the way the arrows move between tasks.
+  await page.evaluate((to) => {
+    history.pushState(null, '', to)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, bravoAt)
+  await expect(title).toHaveValue(bravo, { timeout: 15_000 })
+  const patches: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PATCH' && r.url().includes('/api/tasks/')) patches.push(`${r.url()} ${r.postData()}`)
+  })
+  const saved = page.waitForResponse((r) => r.url().includes('/api/tasks/') && r.request().method() === 'PATCH')
+  await title.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' EDITED')
+  // Back to Alpha before the half second is up.
+  await page.goBack()
+  await saved
+  await expect(title).toHaveValue(alpha, { timeout: 15_000 })
+  expect(patches).toHaveLength(1)
+  expect(patches[0]).toContain(`${bravo} EDITED`)
+  await page.goBack()
+  await page.reload()
+  await expect(page.locator('[data-task]').filter({ hasText: `${bravo} EDITED` })).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.locator('[data-task]').filter({ hasText: alpha })).toHaveCount(1)
+  await expect(page.locator('[data-task]').filter({ hasText: `${alpha} EDITED` })).toHaveCount(0)
+})
+
 test('the people under a room open into who they are, each a door', async ({ page }) => {
   await login(page)
   await openProject(page, 'Acme rebrand')
