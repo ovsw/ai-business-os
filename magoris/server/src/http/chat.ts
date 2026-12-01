@@ -990,7 +990,8 @@ const Imported = z.object({
 
 chat.post('/conversations/:id/import', async (c) => {
   const ctx = c.get('ctx')
-  if (ctx.viaMcp) return c.json(forbidden, 403)
+  // A person's press, not a tool's, a GitHub event's or an import worker's.
+  if (ctx.viaMcp || ctx.viaGithub || ctx.viaImport) return c.json(forbidden, 403)
   const id = c.req.param('id')
   const body = Imported.safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
@@ -1022,13 +1023,19 @@ chat.post('/conversations/:id/import', async (c) => {
     /*
      * Whose face a line is drawn with. Whoever brings the room across is
      * the author of their own lines; somebody else's are theirs only when
-     * the one bringing them may change what other people said — the owner,
-     * whoever runs the project — and only for somebody who can read the
-     * room. Everybody else keeps the name they were said under, *from
-     * Slack* beside it. A member could otherwise put any colleague's face
-     * on any line, in a room that colleague would never open.
+     * the owner brings them, and only for somebody who can read the room.
+     * Everybody else keeps the name they were said under, *from Slack*
+     * beside it. A member could otherwise put any colleague's face on any
+     * line, in a room that colleague would never open.
+     *
+     * Running the project is not enough: whoever starts a project runs it,
+     * so a member could make one in one press and then put the owner's face
+     * on "I approve the transfer", dated last January, with one import.
+     * Speaking for somebody is not a right of the project: it asks what only
+     * the owner may (`audit.read`), which an owner who has not proved their
+     * address is refused too.
      */
-    const vouches = allowIn(ctx, 'content.edit.said', room.project_id, { isAuthor: false })
+    const vouches = allow(ctx, 'audit.read')
     const others = [...new Set(byEmail.values())].filter((a) => a !== ctx.actorId)
     const here = new Set(
       vouches && others.length
@@ -1093,7 +1100,7 @@ const SLACK_HOSTS = /(^|\.)(slack\.com|slack-edge\.com)$/
 
 chat.post('/conversations/:id/import/file', async (c) => {
   const ctx = c.get('ctx')
-  if (ctx.viaMcp) return c.json(forbidden, 403)
+  if (ctx.viaMcp || ctx.viaGithub || ctx.viaImport) return c.json(forbidden, 403)
   const id = c.req.param('id')
   const body = z.object({ url: z.url(), name: z.string().min(1).max(300) }).safeParse(await c.req.json().catch(() => ({})))
   if (!body.success) return c.json({ error: { code: 'invalid' } }, 400)
