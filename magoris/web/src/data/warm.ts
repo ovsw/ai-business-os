@@ -1,6 +1,7 @@
 import { api } from './api.js'
 import { fileLinks } from './files.js'
 import { recall, remember } from './memory.js'
+import { cardsWithin, tasksOnPage } from '../ui/TaskCard.jsx'
 
 /**
  * Pictures fetched before they are looked at.
@@ -105,8 +106,11 @@ export async function warmRoom(roomId: string): Promise<void> {
       .then((m) => remember(`room-members:${roomId}`, { members: m.members ?? [], chosen: m.chosen }))
       .catch(() => {})
   }
-  const r = await api<{ messages: { body: unknown }[] }>(`/conversations/${roomId}/messages`)
+  const r = await api<{ messages: { body: unknown; promoted_task_id?: string | null }[] }>(`/conversations/${roomId}/messages`)
   remember(`room-messages:${roomId}`, r.messages)
   const recent = r.messages.slice(-8).flatMap((m) => picturesOf(m.body))
-  await warmPictures(recent)
+  /* And the cards of the tasks its messages name: a room opened on what is
+     kept here draws its cards with it, and waits up to 400 ms for any it
+     has not read. */
+  await Promise.all([warmPictures(recent), cardsWithin(tasksOnPage(r.messages), 1500)])
 }
