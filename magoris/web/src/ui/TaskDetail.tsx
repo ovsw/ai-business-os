@@ -716,19 +716,27 @@ export function TaskDetail({
   const titleSent = useRef<string | null>(null)
   const titleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const titleWanted = useRef<string | null>(null)
+  /* Which task the waiting title was typed into. The screen is not made
+     again between tasks, so by the time leaving one sends what was still
+     waiting, this render already belongs to the next: sent to "the task on
+     screen", a title typed into one task and left by Back landed on the
+     task gone back to. */
+  const titleFor = useRef<string | null>(null)
   const sendTitle = () => {
     if (titleTimer.current) clearTimeout(titleTimer.current)
     titleTimer.current = null
     const title = titleWanted.current?.trim()
+    const id = titleFor.current ?? taskId
     if (!title || title === titleSent.current) return
     titleSent.current = title
-    void patch({ title }, { title })
+    void patch({ title }, { title }, id)
   }
   const keepTitle = (value: string, after: number) => {
     /* Typing is a change: a read that set off before it answers with the
        title before it, and must not put that back under the caret. */
     if (value.trim() !== titleSent.current) editedAt.set(taskId, Date.now())
     titleWanted.current = value
+    titleFor.current = taskId
     if (titleTimer.current) clearTimeout(titleTimer.current)
     if (after === 0) sendTitle()
     else titleTimer.current = setTimeout(sendTitle, after)
@@ -744,6 +752,7 @@ export function TaskDetail({
   useEffect(() => {
     titleSent.current = null
     titleWanted.current = null
+    titleFor.current = null
     const away = () => sendTitleRef.current()
     window.addEventListener('pagehide', away)
     return () => {
@@ -781,19 +790,22 @@ export function TaskDetail({
     return patch(change, sent)
   }
 
-  async function patch(change: Partial<Full>, sent: Record<string, unknown>) {
-    editedAt.set(taskId, Date.now())
+  async function patch(change: Partial<Full>, sent: Record<string, unknown>, id: string = taskId) {
+    /* Written to the task it was made on, which is not always the one on
+       the screen by the time it goes — a title left waiting (above). */
+    const here = id === taskId
+    editedAt.set(id, Date.now())
     /* What it was, for putting back. */
     const had: Partial<Full> = {}
-    if (task) for (const k of Object.keys(change) as (keyof Full)[]) (had as Record<string, unknown>)[k] = task[k]
+    if (task && here) for (const k of Object.keys(change) as (keyof Full)[]) (had as Record<string, unknown>)[k] = task[k]
     // The screen moves first and the server catches up, the same as the list.
-    setTask((t) => (t ? { ...t, ...change } : t))
+    setTask((t) => (t && t.id === id ? { ...t, ...change } : t))
     /* And the row behind it, through the list's own write: the answer
        settles that one row in place. */
     let said: Changed
     try {
-      said = await behind.write(taskId, asRow(change), () =>
-        api<Changed>(`/tasks/${taskId}`, {
+      said = await behind.write(id, asRow(change), () =>
+        api<Changed>(`/tasks/${id}`, {
           method: 'PATCH',
           body: JSON.stringify(sent),
         }),
@@ -801,7 +813,7 @@ export function TaskDetail({
     } catch (e) {
       /* And why, when the server said: a move the stages forbid names what stops it. */
       const said = refusalSaid(e)
-      if (said) setRefusal({ said, at: Date.now(), of: taskId })
+      if (said) setRefusal({ said, at: Date.now(), of: id })
       /*
        * Refused: put back what this change moved, here as the list behind
        * has already done, unless something newer has moved it since. Not
@@ -809,7 +821,7 @@ export function TaskDetail({
        * back out of it is the one thing that cannot be undone here.
        */
       setTask((t) => {
-        if (!t || t.id !== taskId) return t
+        if (!t || t.id !== id) return t
         const out = { ...t } as Record<string, unknown>
         for (const k of Object.keys(had))
           if (k !== 'body' && out[k] === (change as Record<string, unknown>)[k]) out[k] = (had as Record<string, unknown>)[k]
@@ -817,28 +829,28 @@ export function TaskDetail({
       })
       /* A refused title is one that was not sent, so the next keystroke
          sends it again. */
-      if (change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
+      if (here && change.title !== undefined && had.title !== undefined) titleSent.current = had.title.trim()
       return
     }
     /* Moved, it may have been given to somebody: in a project working by
        stages, a task entering Triage, Planning or Internal Review is the
        owner's. The server's word on who. */
     const given = said?.task?.assignee_ids
-    if (change.list_id !== undefined && given) setTask((t) => (t && t.id === taskId ? { ...t, assignee_ids: given } : t))
+    if (change.list_id !== undefined && given) setTask((t) => (t && t.id === id ? { ...t, assignee_ids: given } : t))
     /* Finished, it handed its rule to the next one; reopened, it may have
        had it back. The server's word on it. */
     if (said?.next || said?.withdrawn) {
       const rule = said.repeat !== undefined ? said.repeat : said.next ? null : undefined
-      if (rule !== undefined) setTask((t) => (t ? { ...t, repeat: rule } : t))
+      if (rule !== undefined) setTask((t) => (t && t.id === id ? { ...t, repeat: rule } : t))
     }
     /* Again once the server has it: a read that set off while the change
        was on its way answers with the task before it. */
-    editedAt.set(taskId, Date.now())
+    editedAt.set(id, Date.now())
     /* And the history beside it, which has just gained a line about this.
        Not a reread of the task — the screen already holds what it sent, and
        the only thing the server knows that it does not is what it wrote in
        the log. */
-    setBeat((n) => n + 1)
+    if (here) setBeat((n) => n + 1)
   }
 
   /*

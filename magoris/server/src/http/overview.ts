@@ -1,3 +1,4 @@
+import { rightsOfItsMaker } from '@tracker/shared-schema'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { v7 as uuidv7 } from 'uuid'
@@ -412,8 +413,8 @@ overview.post('/projects/:id/copy', async (c) => {
       values (${newId}, ${ctx.workspaceId}, ${body.data.name}, ${source.description},
               ${source.tools}::tool_kind[])`
     await tx`
-      insert into project_member (id, workspace_id, project_id, actor_id, added_by)
-      values (${uuidv7()}, ${ctx.workspaceId}, ${newId}, ${ctx.actorId}, ${ctx.actorId})`
+      insert into project_member (id, workspace_id, project_id, actor_id, added_by, rights)
+      values (${uuidv7()}, ${ctx.workspaceId}, ${newId}, ${ctx.actorId}, ${ctx.actorId}, ${rightsOfItsMaker(ctx.role)})`
     /*
      * The source's labels, not the starting three: a copy brings the plan,
      * and the words its work is filed under are part of it. The trigger has
