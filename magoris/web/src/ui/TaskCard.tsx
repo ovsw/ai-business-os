@@ -60,12 +60,61 @@ function cardOf(id: string): Promise<Card | null | undefined> {
     hit = api<{ card: Card }>(`/tasks/${id}/card`)
       .then((r) => r.card)
       .catch((e: unknown) => (e instanceof Refused && e.status === 404 ? null : undefined))
+      .then((c) => {
+        if (c !== undefined) know(id, c)
+        return c
+      })
     cards.set(id, hit)
     // Read again after a minute: a card says where a task stands now.
     setTimeout(() => cards.delete(id), 60_000)
   }
   return hit
 }
+
+/*
+ * The last answer for each card, in hand.
+ *
+ * The promise above is a question in flight; this is what it last said,
+ * read in the frame a card is first drawn. Without it a card read a moment
+ * ago was still a blank for one frame — a promise answers after the paint —
+ * and every card read in the room was a blank that grew. Kept apart from
+ * `data/memory.ts`, whose few dozen answers about one thing a room naming
+ * twenty tasks would push the rooms and the tasks out of; bounded on its
+ * own, oldest first.
+ */
+const KNOWN_AT_MOST = 400
+const known = new Map<string, Card | null>()
+function know(id: string, card: Card | null): void {
+  known.delete(id)
+  known.set(id, card)
+  if (known.size > KNOWN_AT_MOST) known.delete(known.keys().next().value as string)
+}
+/** The card last read for a task: `undefined` when it has not been. */
+const knownCard = (id: string | null): Card | null | undefined => (id ? known.get(id) : undefined)
+
+/** The tasks a page of messages names, and the tasks its messages became. */
+export function tasksOnPage(messages: readonly { body?: unknown; promoted_task_id?: string | null | undefined }[]): string[] {
+  const ids = new Set<string>()
+  for (const m of messages) {
+    for (const t of tasksIn(m.body)) ids.add(t.id)
+    if (m.promoted_task_id) ids.add(m.promoted_task_id)
+  }
+  return [...ids]
+}
+
+/**
+ * Settled when every one of these cards is in hand, or after `ms` —
+ * whichever is first. A page is drawn after it, so its cards come with it
+ * rather than a round trip later; one already read costs nothing.
+ */
+export function cardsWithin(ids: readonly string[], ms = 400): Promise<void> {
+  const wanted = ids.filter((id) => UUID.test(id) && !known.has(id))
+  if (wanted.length === 0) return Promise.resolve()
+  return Promise.race([Promise.all(wanted.map(cardOf)).then(() => undefined), new Promise<void>((done) => setTimeout(done, ms))])
+}
+
+/** Whether every card a page names is already in hand. */
+export const cardsKnown = (ids: readonly string[]): boolean => ids.every((id) => !UUID.test(id) || known.has(id))
 
 /*
  * A card says where its task stands now.
@@ -102,9 +151,11 @@ if (typeof window !== 'undefined') {
  * `undefined` while it is read, `null` for a task the reader cannot see.
  */
 export function useTaskCard(id: string | null): Card | null | undefined {
-  const [card, setCard] = useState<Card | null | undefined>(undefined)
+  /* Drawn on its first frame from the last answer, when there is one. */
+  const [card, setCard] = useState<Card | null | undefined>(() => knownCard(id))
   useEffect(() => {
     if (!id) return setCard(undefined)
+    setCard(knownCard(id))
     let alive = true
     const read = () => void cardOf(id).then((c) => alive && setCard((was) => (c === undefined ? was : c)))
     read()
@@ -198,25 +249,13 @@ const days = (since: string) => Math.floor((Date.now() - Date.parse(since)) / 86
  */
 export function TaskCard({ id }: { id: string }) {
   const doors = useContext(PersonDoorsContext)
-  const [card, setCard] = useState<Card | null | undefined>(undefined)
-  useEffect(() => {
-    let alive = true
-    const read = () => void cardOf(id).then((c) => alive && setCard((was) => (c === undefined ? was : c)))
-    read()
-    /* And again whenever the task is said to have changed — the old card
-       stays drawn until the new one is in. */
-    const set = listening.get(id) ?? new Set()
-    set.add(read)
-    listening.set(id, set)
-    return () => {
-      alive = false
-      set.delete(read)
-      if (set.size === 0) listening.delete(id)
-    }
-  }, [id])
+  /* Read with its page and drawn on its first frame from the last answer;
+     read again whenever the task is said to have changed, the old card
+     standing until the new one is in. */
+  const card = useTaskCard(id)
 
-  /* The card's own height while it is read, so the message does not grow
-     under the reader when it arrives. */
+  /* The card's own height while it is read — a page waits up to 400 ms
+     for its cards, so this is only for one slower than that. */
   if (card === undefined) return <div data-task-card className="h-[120px] w-full max-w-[440px]" />
   if (card === null) {
     return (

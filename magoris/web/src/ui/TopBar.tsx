@@ -622,6 +622,19 @@ export function WorkspaceMenu({
   const refresh = refreshWorkspaces
   /* What this machine kept may have come back after the bar was drawn. */
   const shown = all.length ? all : knownWorkspaces()
+  /* Every workspace's picture fetched and decoded as soon as the list is
+     known, so the menu opens with its marks drawn rather than each one
+     arriving a moment after the press. A list read again carries
+     the pictures' addresses again, and they are fetched again then. */
+  const pictures = shown.map((w) => w.icon_url ?? '').join(' ')
+  useEffect(() => {
+    for (const src of pictures.split(' ')) {
+      if (!src) continue
+      const img = new Image()
+      img.src = src
+      void img.decode().catch(() => {})
+    }
+  }, [pictures])
   /* Something waiting for this person in another workspace: the dot on
      the mark. */
   const elsewhere = waitingElsewhere(all, id)
