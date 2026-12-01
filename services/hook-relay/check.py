@@ -2138,11 +2138,15 @@ async def tuff_claude_checks_with_key(tmp: Path, magoris: FakeMagoris, magoris_u
         start = fleet.of("work_start")[-1] if fleet.of("work_start") else {"args": {}, "token": None, "url": None}
         check("tuff claude: an assignment starts a worker through the gateway", r.status_code == 202 and r.json() == {"status": "worker started"}
               and claude.workers.get("SIT-4") == "job0001x", r.text)
-        check("tuff claude: the job goes to the project's alias, titled with the handle, with the agent's own gateway token",
-              start["args"].get("project") == "site" and start["args"].get("title") == "SIT-4" and start["token"] == CLAUDE_FLEET_TOKEN
-              and start["url"] == "http://127.0.0.1:9/mcp", json.dumps(start["args"].get("project")))
+        check("tuff claude: the job goes to the project's alias, titled with the handle and the task's title, with the agent's own gateway token",
+              start["args"].get("project") == "site" and start["args"].get("title") == f"SIT-4 {PAYLOAD_TEXT}"
+              and start["token"] == CLAUDE_FLEET_TOKEN and start["url"] == "http://127.0.0.1:9/mcp", json.dumps(start["args"].get("title")))
         check("tuff claude: the worker is told the handle and nothing people wrote",
-              "SIT-4" in start["args"].get("task", "") and PAYLOAD_TEXT not in json.dumps(start["args"]))
+              "SIT-4" in start["args"].get("task", "") and PAYLOAD_TEXT not in start["args"].get("task", ""))
+        check("tuff claude: a thread name keeps the task's title on one line and short, or is the bare handle without one",
+              tuff_claude.thread_title("SIT-4", "  Fix\nthe\ttax\x00 rounding  ") == "SIT-4 Fix the tax rounding"
+              and len(tuff_claude.thread_title("ABCDEFGHIJ-1234567", "x" * 200)) <= 80
+              and tuff_claude.thread_title("SIT-4", None) == "SIT-4" and tuff_claude.thread_title("SIT-4", " \n ") == "SIT-4")
         await until(lambda: sorted(magoris.read) == ["n-1", "n-2"])
         check("tuff claude: after the hand-over the agent's mentions of that task are marked read, and nothing else",
               sorted(magoris.read) == ["n-1", "n-2"] and magoris.agents == {"hook-relay"}, str(magoris.read))
