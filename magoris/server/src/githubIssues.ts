@@ -294,7 +294,10 @@ async function bringPictures(
     const had = known.get(f.url)
     if (had) {
       sources.set(had, f.url)
-      out = out.replace(f.whole, `\n\n![${f.alt || 'Picture'}](file:${had})\n\n`)
+      /* By a function, as every name put in here: a replacement string reads
+         `$&`, `` $` `` and `$'` as the text around the match, and a picture's
+         alt is whoever wrote the issue's. */
+      out = out.replace(f.whole, () => `\n\n![${f.alt || 'Picture'}](file:${had})\n\n`)
       continue
     }
     if (!fetch_) continue
@@ -317,7 +320,7 @@ async function bringPictures(
     if (!r.ok) continue
     const { id } = (await r.json()) as { id: string }
     sources.set(id, f.url)
-    out = out.replace(f.whole, `\n\n![${name}](file:${id})\n\n`)
+    out = out.replace(f.whole, () => `\n\n![${name}](file:${id})\n\n`)
   }
   return { text: out, sources }
 }
