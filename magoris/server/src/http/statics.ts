@@ -41,7 +41,11 @@ export function oddPath(url: string): boolean {
  */
 export function serveFiles(app: Hono<any>, root: string, headersFor: (c: Context) => Record<string, string>): void {
   app.use('/*', async (c, next) => {
-    if (!oddPath(c.req.url)) return next()
+    /* The address as it was sent, where the adapter kept it: by the time it
+       is `c.req.url` a `%2e` or `.` segment is already folded away, so
+       `/%2e/app.js` would read as `/app.js` here. */
+    const sent = (c.env as { incoming?: { url?: string } } | undefined)?.incoming?.url
+    if (!oddPath(c.req.url) && !(sent && oddPath(sent))) return next()
     return c.req.path.startsWith('/api/') ? c.json({ error: { code: 'not_found' } }, 404) : c.text('Not found', 404)
   })
   const files = serveStatic({ root })

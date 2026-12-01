@@ -91,10 +91,10 @@ test('the built files: an odd address is not found, and every file found carries
     assert.equal(inside.body, 'inside')
     assert.equal(inside.headers['x-guard'], 'file')
 
-    /* A dot segment, encoded or not, the adapter has already resolved
-       inside the address before the app sees it; what is left to tell two
-       decoders apart is an encoded slash, backslash or percent sign. */
-    for (const path of ['/assets%2fapp.js', '/assets/%252e%252e/hello.txt', '/assets/..%5chello.txt', '/assets/%2e%2e%2fhello.txt']) {
+    /* An encoded slash, backslash or percent sign reaches the app as it
+       was sent. A dot segment, encoded or not, the adapter has already
+       resolved by then, so the guard reads the address as sent for those. */
+    for (const path of ['/assets%2fapp.js', '/assets/%252e%252e/hello.txt', '/assets/..%5chello.txt', '/assets/%2e%2e%2fhello.txt', '/%2e/hello.txt', '/assets/%2E%2E/hello.txt', '/./hello.txt']) {
       const odd = await get(base, path)
       assert.equal(odd.status, 404, path)
       assert.equal(odd.body, 'Not found', path)
