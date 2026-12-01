@@ -110,6 +110,10 @@ To Spec → To Build → Building → Built
 ```
 
 - **An issue cannot exist without a task.** A tiny task has no issues.
+- **Work starts as a task in Magoris, never as a GitHub issue.** An issue
+  filed on GitHub joins a task only when its title or body names that
+  task's handle (`OS-30`), then or later. One that names no task stays on
+  GitHub, and Magoris makes nothing of it.
 - **Built** means the checks pass and the issue's pull request is merged
   into the task's branch.
 - **No person reviews an issue.** Its check is technical. Internal Review

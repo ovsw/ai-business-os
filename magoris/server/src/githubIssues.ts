@@ -1881,8 +1881,9 @@ async function importNesting(t: Target, project: string, parents: number[]): Pro
  *
  * There an issue is a record of its own (`task_issue`), always a task's:
  * an issue made under a task here is made on GitHub, and an issue made on
- * GitHub arrives under the task its words name, or as a request in Triage
- * when they name none — so no issue is without a task. A task itself is
+ * GitHub arrives under the task its words name. One that names none is
+ * left on GitHub and nothing is made of it here — so no issue is without a
+ * task, and no task is made from GitHub. A task itself is
  * never sent as an issue (`record` queues nothing for it). From GitHub, an
  * issue's title and assignee come back, and its closing as done makes it
  * Built; nothing GitHub says finishes a task. What changes an issue goes
@@ -1949,7 +1950,7 @@ async function issueByNumber(t: Target, project: string, number: number): Promis
  * still has it: under the current link, or — its task live — under an
  * earlier link of the same repository here, as `earlier` finds it, since
  * linking again leaves that row where it was. Such an issue stays with
- * that task and is not made a request.
+ * that task and does not arrive as an issue of another.
  */
 async function pairedBefore(t: Target, project: string, number: number): Promise<boolean> {
   if (await pairOf(t, project, number)) return true
@@ -2022,11 +2023,25 @@ export async function fromIssueOfTask(project: string, p: Record<string, any>): 
 }
 
 /**
- * An issue made on GitHub, under the task its words name — `RED-12` — or,
- * naming none (or one that takes no issues now), as a request in Triage,
- * with the issue under it.
+ * An issue made on GitHub, under the task its words name — `RED-12`. One
+ * that names none (or one that takes no issues now) stays GitHub's alone
+ * and nothing is made of it here: work starts as a task here, and its
+ * issues are made under it. Named later, in its title or its body, it
+ * comes under that task then, since every event of an open issue not yet
+ * here comes through this.
  */
 async function issueArrives(t: Target, project: string, issue: Issue): Promise<void> {
+  const { named } = handlesIn(`${issue.title}\n${issue.body ?? ''}`, t.project_key)
+  if (!named.length) return
+  const [task] = await withActor(
+    t.linked_by,
+    t.workspace_id,
+    (tx) => tx<{ id: string }[]>`
+      select id from task
+      where project_id = ${project} and number = any(${named}::int[]) and parent_id is null and deleted_at is null
+      order by number limit 1`,
+  )
+  if (!task) return
   const title = issue.title.slice(0, 300) || `#${issue.number}`
   /* Given, from the start, to the first of GitHub's assignees who is
      somebody here, as `fromIssueOfTask` does later. */
@@ -2056,44 +2071,10 @@ async function issueArrives(t: Target, project: string, issue: Issue): Promise<v
     }
     return r
   }
-  const { named } = handlesIn(`${issue.title}\n${issue.body ?? ''}`, t.project_key)
-  if (named.length) {
-    const [task] = await withActor(
-      t.linked_by,
-      t.workspace_id,
-      (tx) => tx<{ id: string }[]>`
-        select id from task
-        where project_id = ${project} and number = any(${named}::int[]) and parent_id is null and deleted_at is null
-        order by number limit 1`,
-    )
-    if (task && (await under(task.id)).status === 201) return
-  }
-  /* A request, as everything new arrives in a switched project (migration 318b). */
-  const made = await rest<{ id: string }>(t.linked_by, t.workspace_id, 'POST', `/projects/${project}/tasks`, {
-    title,
-    body: await inDoc(t, issue.body, project, undefined, trusted(issue)),
-    assignee_ids: [],
-  })
-  if (made.status !== 201) {
-    console.log(`github: issue #${issue.number} not made a request, ${made.status}`)
-    return
-  }
-  /* The same event twice, or the import beside it, put the issue on a task
-     meanwhile: the request just made would hold nothing, so it goes. */
-  const drop = () => rest(t.linked_by, t.workspace_id, 'DELETE', `/tasks/${made.body.id}`)
-  let attached: { status: number }
-  try {
-    attached = await under(made.body.id)
-  } catch (e) {
-    /* Refused for now (a 500 rolls its write back, so nothing is on the
-       request): it goes, and the next try makes it again. */
-    await drop().catch(() => {})
-    throw e
-  }
-  if (attached.status !== 201) await drop()
+  await under(task.id)
 }
 
-/** Linking a repository to a switched project: its open issues arrive, each once. */
+/** Linking a repository to a switched project: its open issues that name a task arrive, each once. */
 async function importIssuesOfTasks(t: Target, project: string): Promise<string | null> {
   const all: Issue[] = []
   for (let page = 1; page <= 50; page++) {

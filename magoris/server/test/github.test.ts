@@ -2126,7 +2126,7 @@ async function byStages(name: string) {
   return { ...w, at, repo, key: p!.key, read, planned, issue, github }
 }
 
-test('a switched project: an issue made under a task is made on GitHub; one made on GitHub arrives under its task or as a request', async () => {
+test('a switched project: an issue made under a task is made on GitHub; one made on GitHub arrives under the task it names, and one that names none is left there', async () => {
   const w = await byStages('Built')
   const { id: task, handle } = await w.planned('Sign-in')
 
@@ -2159,7 +2159,7 @@ test('a switched project: an issue made under a task is made on GitHub; one made
     sender: { type: 'User', login: 'octo' },
     issue: openIssue(9001, 'Remember me', `For ${handle}`),
   })
-  // Made on GitHub naming nothing: a request in Triage, the issue under it.
+  // Made on GitHub naming nothing: left there, and nothing is made of it here.
   await w.github('issues', { action: 'opened', sender: { type: 'User', login: 'octo' }, issue: openIssue(9002, 'Crash on save', 'Steps') })
   // Our own, come back as the app: nothing.
   await w.github('issues', { action: 'opened', sender: { type: 'Bot', login: 'tuff[bot]' }, issue: openIssue(9003, 'Echo') })
@@ -2171,17 +2171,29 @@ test('a switched project: an issue made under a task is made on GitHub; one made
       ['Remember me', 9001, 'to_spec'],
     ],
   )
-  const tasks = await w.tasks()
   assert.deepEqual(
-    tasks.map((t) => t.title),
-    ['Sign-in, again', 'Crash on save'],
-    'one request for the issue that named no task, and no task for an issue',
+    (await w.tasks()).map((t) => t.title),
+    ['Sign-in, again'],
+    'no request for the issue that named no task, and no task for an issue',
   )
-  const request = tasks.find((t) => t.title === 'Crash on save')!
-  assert.equal(request.list_id, w.at.triage)
+  // Named later, in its body: under that task then.
+  await w.github('issues', {
+    action: 'edited',
+    sender: { type: 'User', login: 'octo' },
+    issue: openIssue(9002, 'Crash on save', `Steps. Part of ${handle}.`),
+  })
+  await githubWork(20, '0')
   assert.deepEqual(
-    (await w.read(request.id)).issues.map((i) => [i.title, i.number]),
-    [['Crash on save', 9002]],
+    (await w.read(task)).issues.map((i) => [i.title, i.number]),
+    [
+      ['Login form, with errors', on.number],
+      ['Remember me', 9001],
+      ['Crash on save', 9002],
+    ],
+  )
+  assert.deepEqual(
+    (await w.tasks()).map((t) => t.title),
+    ['Sign-in, again'],
   )
   // Nothing of it sent back.
   sent.length = 0
@@ -2661,10 +2673,32 @@ test('a switched project: an issue brought across with its GitHub assignee is ta
   const member = await H.addPerson(w.ctx, w.workspaceId, 'member', [w.project])
   const theirs = await onGithub(member.actorId)
   const repo = repoNamed('brought')
-  openOn.set(repo.full_name, [{ ...openIssue(500, 'Dark mode'), assignees: [theirs] }])
+  const made = await w.call('POST', `/projects/${w.project}/tasks`, { title: 'Themes' })
+  assert.equal(made.status, 201)
+  const { id: task } = (await made.json()) as { id: string }
+  const [k] = await withActor(
+    w.ctx.actorId,
+    w.workspaceId,
+    (tx) => tx<{ handle: string }[]>`
+      select p.key::text || '-' || t.number as handle from task t join project p on p.id = t.project_id where t.id = ${task}`,
+  )
+  // Linking brings across the open issue that names a task, and leaves the one that names none.
+  openOn.set(repo.full_name, [
+    { ...openIssue(500, 'Dark mode', `Part of ${k!.handle}.`), assignees: [theirs] },
+    openIssue(501, 'Light mode'),
+  ])
   await w.link(w.project, repo.id)
-  const request = (await w.tasks()).find((t) => t.title === 'Dark mode')!
-  const read = (await (await w.call('GET', `/tasks/${request.id}`)).json()) as { issues: { id: string; assignee_id: string | null }[] }
+  assert.deepEqual(
+    (await w.tasks()).map((t) => t.title),
+    ['Themes'],
+  )
+  const read = (await (await w.call('GET', `/tasks/${task}`)).json()) as {
+    issues: { id: string; title: string; assignee_id: string | null }[]
+  }
+  assert.deepEqual(
+    read.issues.map((i) => i.title),
+    ['Dark mode'],
+  )
   const [issue] = read.issues
   assert.equal(issue?.assignee_id, member.actorId)
 
@@ -2678,7 +2712,7 @@ test('a switched project: an issue brought across with its GitHub assignee is ta
   )
 })
 
-test('a switched project: a repository linked again leaves an issue with the task it had before the switch, and makes no request of it', async () => {
+test('a switched project: a repository linked again leaves an issue with the task it had before the switch, and makes nothing more of it', async () => {
   const w = await synced('Paired before')
   const repo = repoNamed('paired')
   openOn.set(repo.full_name, [])
