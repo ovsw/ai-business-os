@@ -1914,7 +1914,7 @@ when it arrived (migration 127), so whatever draws it can hold its room.
 | POST | `/api/projects/:id/uploads` | multipart, field `file`; `?into=<document id>` makes it that written document's (`file.held_by`, migration 285 — `origin_type`/`origin_id` are only the label of where it was first put), seen by whoever may see the document and told to the project only when the document is the project's — `404` for a document the asker cannot read or of another project, `400 invalid` for a folder, an upload or a link. Only `into` makes a document a file's place — nothing claims one later; no body ever changes it — such a file follows its document wherever else it is named, and a task copied into another project never takes it; a file whose document is not there is seen by its uploader alone (migration 282) |
 | GET | `/api/files/:id/url` | a signed link, good for one to two hours |
 | GET | `/api/file-links?ids=` | **a token only** (403 otherwise): 1–100 file ids, comma-separated; answers `{ links: [{ id, name, kind, size, url }], expires_in }` for the uploaded files among them the reader's own policies return — a file in a channel with chosen people only for its people — each `url` opening **without signing in** for up to an hour (signed for 1800 s, rounded up to the next half-hour mark); a file whose place was a message since deleted is left out, as is an id not found — neither is refused |
-| GET | `/api/files/:id/content` | **a token only**: one uploaded file for an agent to look at — `{ id, name, kind, size, url, expires_in }`, and with it `content_type` and `data` (base64) for a PNG, JPEG, GIF or WebP up to 5 MB (the copy for showing when there is one; the type read from the bytes), or `kind: "text"` and `text` for a UTF-8 text file up to 200 KB; anything else the link alone. 404 for a file the reader cannot see or whose message was deleted, 400 for a document |
+| GET | `/api/files/:id/content` | **a token only**: one uploaded file for an agent to look at — `{ id, name, kind, size, url, expires_in }`, and with it `content_type` and `data` (base64) for a PNG, JPEG, GIF or WebP up to 5 MB (the copy for showing when there is one; the type read from the bytes), or `kind: "text"` and `text` for a UTF-8 text file up to 200 KB, for the first 200 KB of a longer CSV or TSV (cut at a line's end), for a PDF's words (`pages`: how many it has; the first 50 read, `[Page n]` before each) and for a workbook (`.xlsx`, `.xlsm`, `.xls`, `.ods`) as CSV under `## <sheet>` (`sheets: [{ name, rows, columns }]`; the first 5 sheets, 500 rows and 50 columns of each) — each at most 100 000 characters, with `truncated` true and a last `[Truncated: …]` line when cut. A PDF or workbook over 10 MB, damaged, locked or not what its name says, or one that would take a worker over five seconds or 256 MB, is the link with a `note` saying so; 503 `busy` when too many are being read. Anything else the link alone. 404 for a file the reader cannot see or whose message was deleted, 400 for a document |
 | GET | `/api/blob/:key?token=` | the bytes; the signature is the authorisation, and **no bearer token** |
 
 **There are no public URLs.** The permission check happens when the link is
@@ -3065,8 +3065,9 @@ every file their bodies and comments show. The links are `GET
 /api/file-links`'s — they open without signing in for up to an hour, and only a
 file the person may read is linked; any other stays `[name — not
 available]`. `read_file { file_id }` is `GET /api/files/:id/content`: a
-PNG, JPEG, GIF or WebP as an MCP image, a text file as its words, anything
-else as its link.
+PNG, JPEG, GIF or WebP as an MCP image, a text file, a PDF or a
+spreadsheet as its words (cut to a size, and said to be), anything else as
+its link.
 
 `copy_task { task_id, project_id, list_id? }` is `POST
 /api/tasks/:id/copy`, and answers the copy's id, number and `url` with

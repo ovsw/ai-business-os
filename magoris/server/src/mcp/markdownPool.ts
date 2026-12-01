@@ -10,7 +10,7 @@
  */
 
 import { availableParallelism } from 'node:os'
-import { Worker } from 'node:worker_threads'
+import { type ResourceLimits, Worker } from 'node:worker_threads'
 import { plainParagraphs } from './markdown.js'
 
 export type Doc = {
@@ -59,33 +59,46 @@ export type PoolOptions = {
   /** How long a worker may take to say it is ready before it counts as
       one that would not start. */
   startMs?: number
+  /** What its log lines are headed with; Markdown's unless said. */
+  label?: string
+  /** Each worker's memory; Markdown's 128 MB unless said. */
+  resourceLimits?: ResourceLimits
 }
 
-type Job = {
-  text: string
-  resolve: (d: Doc) => void
+type Job<I = string, O = Doc> = {
+  input: I
+  resolve: (d: O) => void
   reject: (e: Error) => void
   waited: NodeJS.Timeout | null
 }
-type Slot = {
+type Slot<I = string, O = Doc> = {
   worker: Worker
   ready: boolean
   /** Whether it has read anything yet: one that says it is ready and dies
       before it has is a worker that would not start, and waits to be
       tried again like one. */
   served: boolean
-  job: Job | null
+  job: Job<I, O> | null
   timer: NodeJS.Timeout | null
   starting: NodeJS.Timeout | null
 }
-type Answer = 'ready' | { ok: true; doc: Doc } | { ok: false; error: string }
+type Answer<O = Doc> = 'ready' | { ok: true; doc: O } | { ok: false; error: string }
 
-export type Pool = { read(text: string, caller?: string): Promise<Doc>; close(): Promise<void> }
+export type Pool<I = string, O = Doc> = { read(input: I, caller?: string): Promise<O>; close(): Promise<void> }
 
-/* What is logged of a text: its length, never its words. */
-const sized = (job: Job | null) => (job ? `a text of ${job.text.length} characters` : 'no text')
+/* What is logged of what was read: its length, never its words — a text's
+   characters, a file's bytes (`fileText.ts`). */
+const lengthOf = (input: unknown) =>
+  typeof input === 'string'
+    ? `a text of ${input.length} characters`
+    : input && typeof input === 'object' && 'bytes' in input && input.bytes instanceof Uint8Array
+      ? `a file of ${input.bytes.byteLength} bytes`
+      : 'something'
 
-export function createPool(options: PoolOptions = {}): Pool {
+/* Markdown's unless said otherwise: a string in, the editor's document out. */
+export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool<I, O> {
+  const label = options.label ?? 'markdown'
+  const sized = (job: Job<I, O> | null) => (job ? lengthOf(job.input) : 'nothing')
   const file = options.file ?? WORKER
   const size = options.size ?? Math.max(2, Math.min(4, availableParallelism() - 1))
   const timeoutMs = options.timeoutMs ?? 500
@@ -94,8 +107,8 @@ export function createPool(options: PoolOptions = {}): Pool {
   const perCaller = options.perCaller ?? 4
   const retryMs = options.retryMs ?? 100
   const startMs = options.startMs ?? 15_000
-  const slots: Slot[] = []
-  const queue: Job[] = []
+  const slots: Slot<I, O>[] = []
+  const queue: Job<I, O>[] = []
   const callers = new Map<string, number>()
   let started = false
   let failedStarts = 0
@@ -117,7 +130,7 @@ export function createPool(options: PoolOptions = {}): Pool {
     }
   }
 
-  const settle = (slot: Slot) => {
+  const settle = (slot: Slot<I, O>) => {
     if (slot.timer) clearTimeout(slot.timer)
     slot.timer = null
     const job = slot.job
@@ -142,7 +155,7 @@ export function createPool(options: PoolOptions = {}): Pool {
     try {
       spawn()
     } catch (e) {
-      console.error('[markdown] a worker could not be started:', (e as Error).message)
+      console.error(`[${label}] a worker could not be started:`, (e as Error).message)
       failedStarts++
       if (down()) for (const job of queue.splice(0)) job.reject(downError())
       retry()
@@ -154,7 +167,7 @@ export function createPool(options: PoolOptions = {}): Pool {
      timeout, memory — or the worker had been reading; after a wait that
      doubles when it never started, or never read anything before dying,
      so a worker that says ready and dies is not respawned in a loop. */
-  const replace = (slot: Slot, failure: Error) => {
+  const replace = (slot: Slot<I, O>, failure: Error) => {
     const at = slots.indexOf(slot)
     if (at === -1) return
     slots.splice(at, 1)
@@ -174,18 +187,18 @@ export function createPool(options: PoolOptions = {}): Pool {
 
   const spawn = () => {
     const worker = new Worker(file, {
-      resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
+      resourceLimits: options.resourceLimits ?? { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
     })
-    const slot: Slot = { worker, ready: false, served: false, job: null, timer: null, starting: null }
+    const slot: Slot<I, O> = { worker, ready: false, served: false, job: null, timer: null, starting: null }
     /* One that never says it is ready, and never ends, would hold every
        request waiting on it: past `startMs` it counts as one that would
        not start. */
     slot.starting = setTimeout(() => {
-      console.error(`[markdown] a worker did not start in ${startMs} ms; replaced`)
+      console.error(`[${label}] a worker did not start in ${startMs} ms; replaced`)
       replace(slot, new Error('The Markdown worker did not start.'))
     }, startMs)
     slot.starting.unref()
-    worker.on('message', (m: Answer) => {
+    worker.on('message', (m: Answer<O>) => {
       if (m === 'ready') {
         slot.ready = true
         if (slot.starting) clearTimeout(slot.starting)
@@ -199,7 +212,7 @@ export function createPool(options: PoolOptions = {}): Pool {
         } else {
           /* The parser itself threw: ours to fix, not the caller's text to
              refuse — a 500, and logged. */
-          console.error(`[markdown] the parser failed on ${sized(job)}: ${m.error}`)
+          console.error(`[${label}] the parser failed on ${sized(job)}: ${m.error}`)
           job?.reject(new Error(`The Markdown parser failed: ${m.error}`))
         }
       }
@@ -208,15 +221,15 @@ export function createPool(options: PoolOptions = {}): Pool {
     worker.on('error', (e: Error & { code?: string }) => {
       const job = slot.job
       if (e.code === 'ERR_WORKER_OUT_OF_MEMORY') {
-        console.error(`[markdown] a worker ran out of memory reading ${sized(job)}; replaced`)
+        console.error(`[${label}] a worker ran out of memory reading ${sized(job)}; replaced`)
         replace(slot, new TooComplex())
       } else {
-        console.error(`[markdown] a worker failed reading ${sized(job)}:`, e.message)
+        console.error(`[${label}] a worker failed reading ${sized(job)}:`, e.message)
         replace(slot, new Error(`The Markdown worker failed: ${e.message}`))
       }
     })
     worker.on('exit', (code) => {
-      if (slots.includes(slot)) console.error(`[markdown] a worker stopped (${code}) reading ${sized(slot.job)}; replaced`)
+      if (slots.includes(slot)) console.error(`[${label}] a worker stopped (${code}) reading ${sized(slot.job)}; replaced`)
       replace(slot, new Error('The Markdown worker stopped.'))
     })
     slots.push(slot)
@@ -234,15 +247,15 @@ export function createPool(options: PoolOptions = {}): Pool {
       /* The half second starts when a worker takes the job, not while it
          waits behind others. */
       slot.timer = setTimeout(() => {
-        console.error(`[markdown] ${sized(job)} took over ${timeoutMs} ms; its worker was replaced`)
+        console.error(`[${label}] ${sized(job)} took over ${timeoutMs} ms; its worker was replaced`)
         replace(slot, new TooComplex())
       }, timeoutMs)
-      slot.worker.postMessage(job.text)
+      slot.worker.postMessage(job.input)
     }
   }
 
   return {
-    read(text: string, caller?: string) {
+    read(input: I, caller?: string) {
       if (closed) return Promise.reject(new Error('The Markdown pool is closed.'))
       if (!started) {
         started = true
@@ -263,9 +276,9 @@ export function createPool(options: PoolOptions = {}): Pool {
         }
         if (--waiting === 0) hold()
       }
-      return new Promise<Doc>((resolve, reject) => {
-        const job: Job = {
-          text,
+      return new Promise<O>((resolve, reject) => {
+        const job: Job<I, O> = {
+          input,
           resolve: (d) => {
             done()
             resolve(d)
