@@ -159,7 +159,8 @@ export function SizeMenu({
         ref={face}
         type="button"
         data-size={value ?? ''}
-        aria-label={W.sizeOf(said)}
+        /* The size it is, after what it is the size of: a label replaces the word it is on. */
+        aria-label={`${W.sizeOf(said)}: ${value ? SIZE_SAID[value] : empty}`}
         aria-haspopup="menu"
         aria-expanded={at !== null}
         disabled={disabled}
