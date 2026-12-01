@@ -75,8 +75,14 @@ remote.post('/mcp', async (c) => {
        spends (`rateLimit`): without it, many tokens of one person had
        their bodies read past that person's allowance. */
     spend: () =>
+      /* A person that cannot be looked up still spends the token's and
+         the workspace's minute: only the person's share is passed over. */
       personOf(ctx)
-        .then((person) => spend(`t:${ctx.tokenId}`, PER_TOKEN, `w:${ctx.workspaceId}`, workspaceAllowance(ctx.workspaceId), `a:${person}`))
+        .then(
+          (person) => `a:${person}`,
+          () => undefined,
+        )
+        .then((person) => spend(`t:${ctx.tokenId}`, PER_TOKEN, `w:${ctx.workspaceId}`, workspaceAllowance(ctx.workspaceId), person))
         .catch(() => true),
   }
   await magorisServer(call, origin(c), reader).connect(transport)
