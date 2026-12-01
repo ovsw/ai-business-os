@@ -276,7 +276,7 @@ function PersonCardBody({
         <div className="flex min-w-px flex-1 flex-col gap-1 pt-1">
           <span
             data-testid="person-card-name"
-            className="truncate text-title font-medium text-ink"
+            className="truncate text-title leading-8 font-medium text-ink"
             style={{ letterSpacing: 'var(--track-title)' }}
           >
             {p.name}

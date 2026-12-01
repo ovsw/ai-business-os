@@ -8199,6 +8199,41 @@ test('a label is made where it is needed, offered before it is remade, and shown
    * nothing leaves the label the colour its id works out.
    */
   await expect(page.getByTestId('label-colours')).toBeVisible()
+
+  /*
+   * The ten in one row, and the button that makes it after them, drawn as
+   * the menu's primary. It was a grey row with a dot above the colours, and
+   * the tenth colour wrapped under the first.
+   */
+  const laid = await page.evaluate(() => {
+    const swatches = [...document.querySelectorAll('[data-label-colour]')].map((e) => e.getBoundingClientRect())
+    const make = document.querySelector('[data-testid="label-make"]')
+    const menu = document.querySelector('[data-label-menu]')
+    if (!make || !menu) return null
+    const box = make.getBoundingClientRect()
+    return {
+      rows: new Set(swatches.map((r) => Math.round(r.top))).size,
+      count: swatches.length,
+      below: box.top >= Math.max(...swatches.map((r) => r.bottom)),
+      wide: Math.round(box.width) >= Math.round(menu.getBoundingClientRect().width) - 24 - 1,
+      ground: getComputedStyle(make).backgroundColor,
+      accent: (() => {
+        const probe = document.createElement('div')
+        probe.style.background = 'var(--accent)'
+        document.body.append(probe)
+        const c = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return c
+      })(),
+    }
+  })
+  expect(laid).not.toBeNull()
+  expect(laid!.count).toBe(10)
+  expect(laid!.rows).toBe(1)
+  expect(laid!.below).toBe(true)
+  expect(laid!.wide).toBe(true)
+  expect(laid!.ground).toBe(laid!.accent)
+
   await page.locator('[data-label-colour="teal"]').click()
   await page.getByTestId('label-make').click()
   await expect(page.locator('[data-labels]')).toContainText(`bug${stamp}`)

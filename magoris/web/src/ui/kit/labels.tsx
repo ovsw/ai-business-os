@@ -7,6 +7,7 @@ import { TINT_AT, LIST_TINTS, TINT_SAID } from './marks.jsx'
 import { Over, Fluid } from './rows.jsx'
 import { Hairline } from './page.jsx'
 import { findField } from './fields.jsx'
+import { Button } from './controls.jsx'
 
 /** A label's colour, from its own id — the way a face's tint and a project's
     mark are. A workspace that has to agree on a colour for "bug" is a
@@ -45,6 +46,14 @@ export function inWindow(x: number, width: number, right?: number): number {
   if (right !== undefined && right - width >= margin) return right - width
   return Math.max(margin, room - width)
 }
+
+/**
+ * The label menu's width: the ten colours in one row and its inset either
+ * side — ten of 16, nine gaps of 8, and 12 at each edge, 256 in all. It was
+ * 240 and the tenth colour wrapped under the first.
+ */
+export const SWATCH = 16
+export const MENU_W = LIST_TINTS.length * SWATCH + (LIST_TINTS.length - 1) * 8 + 2 * 12
 
 export function tintOf(id: string): string {
   let hash = 0
@@ -140,14 +149,14 @@ export function LabelChip({
     >
       {/*
         The word in a box of its own, so it can be shortened.
-        
+
         `truncate` was on the chip, and a chip is `inline-flex`: a flex
         container cannot apply `text-overflow` to what is inside it, so the
         rule was inert and the text was simply cut by the chip's `overflow`
         — "Improvemen" with the last letter sliced and no ellipsis to say
         anything was missing. Measured: `text-overflow: ellipsis` computed
         on the chip, the content overflowing it, and no ellipsis drawn.
-        
+
         A block child is something the rule can act on, which is what makes
         the shortening a decision rather than an accident.
       */}
@@ -211,6 +220,14 @@ export function LabelPick({
     return () => window.removeEventListener('keydown', key)
   }, [at])
 
+  const make = () => {
+    void onMake(typed.trim(), picked).then((made) => {
+      if (made) onPick([...value, made])
+      setTyped('')
+      setPicked(null)
+    })
+  }
+
   const toggle = (l: Label) => {
     onPick(on.has(l.id) ? value.filter((x) => x.id !== l.id) : [...value, l])
   }
@@ -253,9 +270,9 @@ export function LabelPick({
           role="menu"
           className="fixed z-40"
           style={{
-            left: inWindow(at.x, 240, at.r),
+            left: inWindow(at.x, MENU_W, at.r),
             top: at.y + 6,
-            width: 240,
+            width: MENU_W,
           }}
         >
           {/* Glass, like the calendar and for the same reason: `glass.md`
@@ -272,11 +289,7 @@ export function LabelPick({
                 if (e.key === 'Escape') setAt(null)
                 if (e.key === 'Enter' && typed.trim() && !exact) {
                   e.preventDefault()
-                  void onMake(typed.trim(), picked).then((made) => {
-                    if (made) onPick([...value, made])
-                    setTyped('')
-                    setPicked(null)
-                  })
+                  make()
                 }
               }}
               placeholder={PLACES.findOrMakeOne}
@@ -290,7 +303,11 @@ export function LabelPick({
               the rows measure from a box that does not scroll — the rows
               move with the pane anyway and the glow, placed from that
               number, stays behind by exactly the scroll. */}
-            <div className="relative max-h-[240px] overflow-y-auto py-1" data-menu data-reads-down>
+            <div
+              className={`relative max-h-[240px] overflow-y-auto ${matching.length || !typed.trim() ? 'py-1' : ''}`}
+              data-menu
+              data-reads-down
+            >
               <Fluid />
               {matching.map((l) => (
                 <button
@@ -319,38 +336,24 @@ export function LabelPick({
                   {on.has(l.id) && <Icon name="tasks" size={14} className="text-ink-2" />}
                 </button>
               ))}
-              {/* Offered last, after everything that already exists — the whole
-                point of the search above. */}
-              {typed.trim() && !exact && (
-                <>
-                  <button
-                    data-row
-                    data-testid="label-make"
-                    onClick={() =>
-                      void onMake(typed.trim(), picked).then((made) => {
-                        if (made) onPick([...value, made])
-                        setTyped('')
-                        setPicked(null)
-                      })
-                    }
-                    className="flex w-full items-center gap-3 px-3 text-left text-base text-ink-2"
-                    style={{ height: 'var(--row-h)' }}
-                  >
-                    <span
-                      aria-hidden
-                      className="block shrink-0"
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 999,
-                        background: picked ? `var(--tint-${TINT_AT.get(picked) ?? 0})` : 'var(--ink-3)',
-                      }}
-                    />
-                    <span className="min-w-px flex-1 truncate">{W.makeNamed(typed.trim())}</span>
-                  </button>
-                  {/*
-                  The ten, under the words that make it.
-                  
+              {matching.length === 0 && !typed.trim() && <div className="px-3 py-2 text-base text-ink-3">{SAYS.noLabelsYet}</div>}
+            </div>
+            {/*
+              Offered last, after everything that already exists — the whole
+              point of the search above — and outside the pane that scrolls,
+              so a name that half-matches eight labels still has its button
+              in view.
+
+              The colours first and the button after them, the order the
+              choices are made in: a name, a colour if it wants one, then
+              the press. The button was a grey row with a dot, read as one
+              more label to pick rather than the thing that makes one.
+            */}
+            {typed.trim() && !exact && (
+              <div data-label-new className="flex flex-col gap-2 px-3 pt-2 pb-2">
+                {/*
+                  The ten, above the button that makes it.
+
                   Offered only while something is being made, because that is
                   the one moment the answer is wanted: a colour on a label
                   that already exists is a second control on every row of a
@@ -358,40 +361,46 @@ export function LabelPick({
                   answer and the ordinary one — the label then takes the
                   colour its id works out, which is what every label had
                   before this existed.
+
+                  One row: the menu is as wide as the ten need, so none of
+                  them wraps under the others on its own.
                 */}
-                  <div
-                    data-testid="label-colours"
-                    role="radiogroup"
-                    aria-label={PROJECT.itsColour}
-                    className="flex flex-wrap gap-2 px-3 pt-1 pb-2"
-                  >
-                    {LIST_TINTS.map(([name], i) => (
-                      <button
-                        key={name}
-                        role="radio"
-                        aria-checked={picked === name}
-                        aria-label={TINT_SAID[name] ?? name}
-                        data-label-colour={name}
-                        onClick={() => setPicked(picked === name ? null : name)}
-                        className="block shrink-0"
-                        style={{
-                          width: 16,
-                          height: 16,
-                          borderRadius: 999,
-                          background: `var(--tint-${i})`,
-                          /* The chosen one wears a ring rather than growing:
-                           ten swatches that change size are ten things that
-                           move when one is pressed. */
-                          outline: picked === name ? '2px solid var(--ink)' : 'none',
-                          outlineOffset: 2,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-              {matching.length === 0 && !typed.trim() && <div className="px-3 py-2 text-base text-ink-3">{SAYS.noLabelsYet}</div>}
-            </div>
+                <div data-testid="label-colours" role="radiogroup" aria-label={PROJECT.itsColour} className="flex gap-2">
+                  {LIST_TINTS.map(([name], i) => (
+                    <button
+                      key={name}
+                      role="radio"
+                      aria-checked={picked === name}
+                      aria-label={TINT_SAID[name] ?? name}
+                      data-label-colour={name}
+                      onClick={() => setPicked(picked === name ? null : name)}
+                      className="block shrink-0"
+                      style={{
+                        width: SWATCH,
+                        height: SWATCH,
+                        borderRadius: 999,
+                        background: `var(--tint-${i})`,
+                        /* The chosen one wears a ring rather than growing:
+                         ten swatches that change size are ten things that
+                         move when one is pressed. */
+                        outline: picked === name ? '2px solid var(--ink)' : 'none',
+                        outlineOffset: 2,
+                      }}
+                    />
+                  ))}
+                </div>
+                {/* The kit's primary, as wide as the menu: the one action in
+                    it while a new name is typed. */}
+                <Button
+                  tone="primary"
+                  data-testid="label-make"
+                  onClick={make}
+                  className="inline-flex w-full min-w-px items-center justify-center rounded-full px-4 text-sm font-medium transition-transform active:scale-[0.97]"
+                >
+                  <span className="truncate">{W.makeNamed(typed.trim())}</span>
+                </Button>
+              </div>
+            )}
           </Glass>
         </div>
       )}
