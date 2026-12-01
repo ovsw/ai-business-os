@@ -72,6 +72,15 @@ Not done: a document named in a task's own description (the editor there
 has no # yet), and previews of a link's page (title and image fetched from
 it) — the name comes from the address alone.
 
+## What a row says under its name
+
+A written document's row says **who wrote it and when it last changed** —
+"Ovi Savescu · Updated 2m ago". It used to open with "Document", which
+every row in Docs is: the word took the place of the one thing a reader
+scans the list for. An upload keeps what it is and its size, then who put
+it there ("PDF · 2 MB · Ovi"), since that is what tells one file from the
+next. A pinned card says the same under it: the author, then when.
+
 ## A link's address
 
 A link's name could be changed on its screen and its address could not,

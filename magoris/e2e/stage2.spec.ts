@@ -76,8 +76,9 @@ test('a post and a document are created in their own tool', async ({ page }) => 
   const doc = `Doc ${Date.now()}`
   await add(page, 'new-document', doc)
   await expect(page.getByText(doc)).toBeVisible({ timeout: 15_000 })
-  // A document is a file edited in place, so it is the same row with a body.
-  await expect(page.locator('[data-file]').filter({ hasText: doc })).toContainText('Document')
+  // A document is a file edited in place, so it is the same row with a body —
+  // and its row says who wrote it and when, not that it is a document.
+  await expect(page.locator('[data-file]').filter({ hasText: doc })).toContainText('Updated')
 })
 
 test('completing a task holds after a reload', async ({ page }) => {
