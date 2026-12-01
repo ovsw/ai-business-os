@@ -119,8 +119,15 @@ export function SizeMenu({
     if (!open) return
     const rows = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>('[data-size-pick]') ?? [])]
     ;(rows().find((b) => b.getAttribute('aria-checked') === 'true') ?? rows()[0])?.focus()
+    /* Keys are the menu's only while the focus is on it or on its word;
+       the focus gone elsewhere — Tab into the title — closes it. */
+    const ours = (el: EventTarget | null) => el instanceof Node && (menu.current?.contains(el) || face.current?.contains(el))
+    const left = (e: FocusEvent) => {
+      if (!ours(e.target)) setAt(null)
+    }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') return setAt(null)
+      if (!ours(document.activeElement)) return
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
         const all = rows()
@@ -136,8 +143,10 @@ export function SizeMenu({
       pick.current(SIZES[Number(e.key) - 1]!)
     }
     window.addEventListener('keydown', key)
+    document.addEventListener('focusin', left)
     return () => {
       window.removeEventListener('keydown', key)
+      document.removeEventListener('focusin', left)
       if (!document.activeElement || document.activeElement === document.body || menu.current?.contains(document.activeElement))
         face.current?.focus()
     }
