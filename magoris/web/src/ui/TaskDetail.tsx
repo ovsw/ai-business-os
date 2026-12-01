@@ -76,7 +76,7 @@ import {
   handLists,
   IssuesOnTask,
   ReviewTask,
-  SizePick,
+  SizeMenu,
   WorkPlanning,
   WorkTriage,
   type StageMove,
@@ -1530,8 +1530,14 @@ export function TaskDetail({
                 </Fact>
                 {/* How big it is, in a project working by stages. */}
                 {byStages(lists) && !(task.ancestors ?? []).length && (
-                  <Fact chip={chips} icon="target" label={WORK_MODEL.size} testId="task-size">
-                    <SizePick value={task.size ?? null} disabled={!canWrite} onPick={(to) => void patch({ size: to }, { size: to })} />
+                  <Fact chip={chips} lead icon="target" label={WORK_MODEL.size} testId="task-size">
+                    <SizeMenu
+                      value={task.size ?? null}
+                      said={task.title}
+                      {...(chips ? { empty: WORK_MODEL.size } : {})}
+                      disabled={!canWrite}
+                      onPick={(to) => void patch({ size: to }, { size: to })}
+                    />
                   </Fact>
                 )}
                 <Fact chip={chips} icon="flag" label={FACTS.priority}>

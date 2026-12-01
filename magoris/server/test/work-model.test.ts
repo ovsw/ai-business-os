@@ -163,7 +163,9 @@ test('accepting a request needs a size and moves it to Planning; rejecting needs
   // Out of Triage only to Planning or Rejected.
   assert.match(await refusal(await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planned })), /accepted into Planning or rejected/)
   assert.match(await refusal(await call('PATCH', `/tasks/${ask}`, me.token, { completed: true })), /accepted into Planning or rejected/)
-  // Not without a size.
+  // It arrives medium; with its size taken away, it is not accepted.
+  assert.equal((await taskOf(me.token, ask)).size, 'medium')
+  assert.equal((await call('PATCH', `/tasks/${ask}`, me.token, { size: null })).status, 200)
   assert.match(await refusal(await call('PATCH', `/tasks/${ask}`, me.token, { list_id: at.planning })), /size/)
   assert.equal((await taskOf(me.token, ask)).list_id, at.triage)
   // A size and the move, in one press.
@@ -264,7 +266,7 @@ test('a split closes the request in Canceled and makes every piece a new task in
   assert.equal(request.list_id, at.canceled)
   assert.equal(request.canceled_reason, `Split into ${handles.join(', ')}`)
   assert.ok(request.completed_at)
-  assert.equal(request.size, null)
+  assert.equal(request.size, 'medium')
   // Its subtask follows it.
   assert.equal((await taskOf(me.token, sub)).list_id, at.canceled)
   // Its history says where it went and why.

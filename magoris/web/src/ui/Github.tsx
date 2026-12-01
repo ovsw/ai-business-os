@@ -550,7 +550,7 @@ export function PullsOnTask({
   if (pulls.length === 0 && !issue) return null
   return (
     <section data-testid="task-pulls" className="flex flex-col gap-2">
-      <SectionHead>{W.onGithub}</SectionHead>
+      <SectionHead>{W.prs}</SectionHead>
       <Panel>
         {issue && (
           <a

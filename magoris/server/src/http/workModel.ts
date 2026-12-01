@@ -91,6 +91,11 @@ async function switchOn(tx: Tx, ctx: AuthContext, projectId: string): Promise<vo
   await tx`
     update task set assignee_ids = assignee_ids[1:1]
     where project_id = ${projectId} and cardinality(assignee_ids) > 1`
+  /* A task with no size is medium, as one made in a switched project is
+     (migration 334). Subtasks have no size. */
+  await tx`
+    update task set size = 'medium'
+    where project_id = ${projectId} and parent_id is null and size is null and deleted_at is null`
   /* A task already in Triage, Planning or Internal Review is the owner's
      too, as one entering it is — while the owner can be given work here,
      as the trigger asks (migration 318c). Subtasks go where their task goes. */
