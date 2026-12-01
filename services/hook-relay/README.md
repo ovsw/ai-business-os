@@ -173,7 +173,7 @@ A second kind of agent on the same route, `POST /tuff/<agent>`: one that has no 
 | What Magoris says | What the relay does |
 | --- | --- |
 | The agent was **mentioned** (a question, an opinion) | One Claude Code run in the background, on the server: it reads its mentions, answers each in a comment, marks each read, and ends. It has Magoris's tools and `WebSearch`, `WebFetch` only: it sees no files or code (they are on the coding machines) and changes nothing. Its words say so, and that assigning the task to Claude hands it to a worker that can read the code. |
-| The agent was **assigned** a task whose project has a coding project | A job through the fleet gateway (`work_start`, the project's alias, title the task's handle), told to read the task and do it. It runs as a T3 Code thread on a coding machine (forge, or the MacBook when forge does not answer), in a new worktree on branch `fleet/<job id>`. |
+| The agent was **assigned** a task whose project has a coding project | A job through the fleet gateway (`work_start`, the project's alias, title the task's handle), told to read the task and do it; a task in Planning it plans instead, with the `auto-plan` skill (OS-16). It runs as a T3 Code thread on a coding machine (forge, or the MacBook when forge does not answer), in a new worktree on branch `fleet/<job id>`. |
 | Anything on a task that already has a worker | A message to that job (`work_continue`), so it keeps its context. |
 | It was assigned a task whose project has no coding project | A background run that says so on the task. |
 
