@@ -615,6 +615,30 @@ test('a picture in an issue is a file here, and goes back as the address it came
   await githubOut()
   const patch = sent.find((x) => x.method === 'PATCH' && x.path === '/repos/acme/pics/issues/4')
   assert.deepEqual(patch?.body, { title: 'Broken header on Safari' })
+
+  /* Edited on GitHub, the picture kept under an alt of `$` patterns: the alt
+     is its words, not the text around the picture pulled in again. */
+  await hook('issues', {
+    action: 'edited',
+    installation: { id: installation },
+    repository: { id: repo },
+    sender: { type: 'User' },
+    issue: {
+      number: 4,
+      title: 'Broken header on Safari',
+      state: 'open',
+      assignees: [],
+      labels: [],
+      author_association: 'MEMBER',
+      body: "Looks like this:\n\n![$` and $'](https://github.com/user-attachments/assets/shot)\n\nAfter it.",
+    },
+  })
+  await githubWork(20, '0')
+  const [edited] = await withActor(ctx.actorId, workspaceId, (tx) => tx<{ body: unknown }[]>`select body from task where id = ${t!.id}`)
+  const words = JSON.stringify(edited!.body)
+  assert.equal(words.split('Looks like this:').length - 1, 1, words)
+  assert.equal(words.split('After it.').length - 1, 1, words)
+  assert.ok(words.includes('"type":"attachment"'), words)
 })
 
 test('an installation is claimed only by whoever installed it', async () => {
