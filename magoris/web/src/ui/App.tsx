@@ -489,7 +489,6 @@ export function App() {
                    * says what the press did.
                    */
                   const unreadNow = !n.read_at
-                  const before = unread
                   setNewHere((had) => {
                     if (!had.has(n.id)) return had
                     const next = new Set(had)
@@ -520,7 +519,10 @@ export function App() {
                         (had) =>
                           had && had.map((x) => (x.id === n.id ? { ...x, read_at: n.read_at, kept_unread: n.kept_unread ?? false } : x)),
                       )
-                      setUnread(before)
+                      /* Only this note's own step is taken back: the count as
+                         it stood before the press would also undo another
+                         note's press that went through meanwhile. */
+                      setUnread((u) => bumped(u, n.reason, unreadNow ? 1 : -1))
                     })
                 }}
                 onGo={(n) => {

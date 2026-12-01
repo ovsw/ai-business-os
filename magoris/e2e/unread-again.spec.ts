@@ -110,8 +110,11 @@ test('a note is put back to unread from its row and with U, and the bell follows
   await expect.poll(() => bell(page), { timeout: 5_000 }).toBe(0)
   await expect(toggle).toHaveAttribute('aria-label', 'Mark as unread')
 
-  // And U again puts it back, kept through a reload.
+  // And U again puts it back, kept through a reload. The write is waited
+  // for: a reload can cancel one still on its way.
+  const putBack = page.waitForResponse((r) => r.url().endsWith('/api/inbox/unread') && r.request().method() === 'POST')
   await page.keyboard.press('u')
+  await putBack
   await expect(face).toHaveAttribute('data-unread', 'true')
   await expect.poll(() => bell(page), { timeout: 5_000 }).toBe(1)
   await page.getByTestId('close-notes').click()
@@ -120,7 +123,11 @@ test('a note is put back to unread from its row and with U, and the bell follows
 
   // Mark all as read takes it too.
   await page.getByTestId('nav-notifications').click()
+  const allRead = page.waitForResponse(
+    (r) => r.url().endsWith('/api/inbox/read') && r.request().method() === 'POST' && r.request().postDataJSON()?.all === true,
+  )
   await page.getByRole('button', { name: 'Mark all as read' }).click()
+  await allRead
   await expect.poll(() => bell(page), { timeout: 5_000 }).toBe(0)
   await page.getByTestId('close-notes').click()
   await page.reload()
