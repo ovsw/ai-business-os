@@ -9,7 +9,10 @@
  * refused as `TooComplex`.
  */
 
+import { execFile, spawn as spawnChild } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { availableParallelism } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { type ResourceLimits, Worker } from 'node:worker_threads'
 import { plainParagraphs } from './markdown.js'
 
@@ -63,6 +66,121 @@ export type PoolOptions = {
   label?: string
   /** Each worker's memory; Markdown's 128 MB unless said. */
   resourceLimits?: ResourceLimits
+  /** Each worker a process of its own rather than a thread, its memory
+      capped by the operating system at what node holds once started plus
+      this many megabytes. For parsers whose buffers live outside the
+      JavaScript heap, where `resourceLimits` does not reach. */
+  processMemoryMb?: number
+}
+
+/* What the pool needs of a worker: a thread, or a process (`processWorker`). */
+type Runner = {
+  postMessage(message: unknown): void
+  terminate(): Promise<unknown>
+  ref(): void
+  unref(): void
+  on(event: 'message' | 'error' | 'exit', listener: (...args: any[]) => void): unknown
+}
+
+/* The flags a process worker is started with: the parent's loader and
+   conditions — tsx in one, `--conditions=compiled` in the other — and
+   none of its test, inspector or watch flags. */
+function workerFlags(): string[] {
+  const kept: string[] = []
+  const argv = process.execArgv
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!
+    if (/^(--import|--require|--loader|--experimental-loader|--conditions)=/.test(a)) kept.push(a)
+    else if (/^(--import|--require|-r|--loader|--experimental-loader|--conditions|-C)$/.test(a) && i + 1 < argv.length)
+      kept.push(a, argv[++i]!)
+  }
+  return kept
+}
+
+/* What a worker holds once its imports are in, in kilobytes — V8 reserves
+   half a gigabyte of code space up front on x64, for each isolate, and tsx
+   adds one — so the cap leaves each the same room whatever the node, the
+   machine or the loader. Measured once for each worker file, by running it
+   without a pool to talk to: it stops where it would say it is ready, and
+   says how much it holds as it exits. Null off Linux, where the data limit
+   is not kept, or when it cannot be measured: no cap then. */
+const PROBE = `data:text/javascript,${encodeURIComponent(
+  "import{readFileSync}from'node:fs';process.on('exit',()=>process.stdout.write('VmData '+(/VmData:\\s*(\\d+)/.exec(readFileSync('/proc/self/status','utf8'))?.[1]??'')+'\\n'))",
+)}`
+const measured = new Map<string, Promise<number | null>>()
+function workerKb(file: URL): Promise<number | null> {
+  let kb = measured.get(file.href)
+  if (kb) return kb
+  kb =
+    process.platform !== 'linux'
+      ? Promise.resolve(null)
+      : new Promise((done) => {
+          execFile(process.execPath, [...workerFlags(), '--import', PROBE, fileURLToPath(file)], { timeout: 15_000 }, (_e, out) => {
+            const n = Number.parseInt(/VmData (\d+)/.exec(String(out))?.[1] ?? '', 10)
+            if (!(n > 0)) console.error(`[pool] the memory of ${file.pathname} could not be measured; its workers are not capped`)
+            done(n > 0 ? n : null)
+          })
+        })
+  measured.set(file.href, kb)
+  return kb
+}
+
+/* A worker that is a process: started by the shell under `ulimit -d`, so
+   past its memory the kernel refuses it more, wherever it asks — the
+   JavaScript heap or the buffers outside it — and only it can fail. A
+   process that ends while it holds a file is said to have run out of
+   memory, as a thread's memory error is: the file is too complex. */
+function processWorker(file: URL, startKb: number | null, memoryMb: number, heapMb: number): Runner {
+  const flags = workerFlags()
+  /* No core file either: one that dies of the cap would write its memory,
+     somebody's file in it, to disk, and take seconds over it. */
+  const cap = `ulimit -c 0 && ${startKb === null ? '' : `ulimit -d ${startKb + memoryMb * 1024} && `}`
+  const child = spawnChild(
+    '/bin/sh',
+    ['-c', `${cap}exec "$@"`, 'sh', process.execPath, ...flags, `--max-old-space-size=${heapMb}`, fileURLToPath(file)],
+    { stdio: ['ignore', 'inherit', 'inherit', 'ipc'], serialization: 'advanced' },
+  )
+  const events = new EventEmitter()
+  let busy = false
+  let ended = false
+  child.on('message', (m) => {
+    if (m !== 'ready') busy = false
+    events.emit('message', m)
+  })
+  child.on('error', (e) => events.emit('error', e))
+  child.on('exit', (code, signal) => {
+    if (busy && !ended) {
+      events.emit('error', Object.assign(new Error(`It stopped (${signal ?? code}).`), { code: 'ERR_WORKER_OUT_OF_MEMORY' }))
+    }
+    events.emit('exit', code ?? 1)
+  })
+  return {
+    postMessage(message) {
+      busy = true
+      if (child.connected) child.send(message as object, () => {})
+    },
+    terminate() {
+      ended = true
+      if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+      return new Promise((done) => {
+        child.once('exit', done)
+        /* Held until it is gone, so closing the pool is awaited to the end. */
+        child.ref()
+        child.kill('SIGKILL')
+      })
+    },
+    ref() {
+      child.ref()
+      child.channel?.ref()
+    },
+    unref() {
+      child.unref()
+      child.channel?.unref()
+    },
+    on(event, listener) {
+      return events.on(event, listener)
+    },
+  }
 }
 
 type Job<I = string, O = Doc> = {
@@ -72,7 +190,7 @@ type Job<I = string, O = Doc> = {
   waited: NodeJS.Timeout | null
 }
 type Slot<I = string, O = Doc> = {
-  worker: Worker
+  worker: Runner
   ready: boolean
   /** Whether it has read anything yet: one that says it is ready and dies
       before it has is a worker that would not start, and waits to be
@@ -114,6 +232,8 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
   let failedStarts = 0
   let closed = false
   let waiting = 0
+  /* What a process worker holds when ready (`workerKb`); unknown at first. */
+  let startKb: number | null | undefined
 
   /* Refused only when no worker is alive and the last three would not
      start; one that reads something again clears it. */
@@ -152,6 +272,14 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
   /* `new Worker` can throw where it is called — from an exit handler, in
      `replace` — and that must not take the process with it. */
   const start = () => {
+    /* A process worker's cap waits on its file being measured, once. */
+    if (options.processMemoryMb && startKb === undefined) {
+      void workerKb(file).then((kb) => {
+        startKb = kb
+        if (!closed) start()
+      })
+      return
+    }
     try {
       spawn()
     } catch (e) {
@@ -186,9 +314,10 @@ export function createPool<I = string, O = Doc>(options: PoolOptions = {}): Pool
   }
 
   const spawn = () => {
-    const worker = new Worker(file, {
-      resourceLimits: options.resourceLimits ?? { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
-    })
+    const limits = options.resourceLimits ?? { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 }
+    const worker: Runner = options.processMemoryMb
+      ? processWorker(file, startKb ?? null, options.processMemoryMb, limits.maxOldGenerationSizeMb ?? 128)
+      : new Worker(file, { resourceLimits: limits })
     const slot: Slot<I, O> = { worker, ready: false, served: false, job: null, timer: null, starting: null }
     /* One that never says it is ready, and never ends, would hold every
        request waiting on it: past `startMs` it counts as one that would

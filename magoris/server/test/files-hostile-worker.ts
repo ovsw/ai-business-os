@@ -5,18 +5,18 @@
  * workbook built to swell would do, without having to build one.
  */
 
-import { parentPort } from 'node:worker_threads'
 import type { FileJob } from '../src/fileReading.js'
 import { textOf } from '../src/fileText.js'
 
-const port = parentPort!
-port.on('message', async (job: FileJob) => {
+const send = process.send!.bind(process)
+process.on('message', async (job: FileJob) => {
   const said = Buffer.from(job.bytes).toString('latin1')
   if (said.includes('spin')) for (;;);
   if (said.includes('hog')) {
     const kept: number[][] = []
     for (;;) kept.push(new Array(1_000_000).fill(kept.length))
   }
-  port.postMessage({ ok: true, doc: await textOf(job) })
+  send({ ok: true, doc: await textOf(job) })
 })
-port.postMessage('ready')
+process.on('disconnect', () => process.exit(0))
+send('ready')

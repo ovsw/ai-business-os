@@ -24,6 +24,8 @@ export async function textOf(job: FileJob): Promise<FileText> {
     return job.kind === 'pdf' ? await pdfText(job.bytes) : sheetText(job.bytes)
   } catch (e) {
     if ((e as { name?: string }).name === 'PasswordException') return { error: 'locked' }
+    /* Not the file being damaged: the worker's memory cap reached. */
+    if (e instanceof RangeError && /alloc/i.test(e.message)) throw e
     return { error: 'unreadable' }
   }
 }
@@ -39,7 +41,8 @@ const tidy = (t: string) =>
 
 /** The words of a PDF's first pages, each headed with its number. */
 async function pdfText(bytes: Uint8Array): Promise<FileText> {
-  const pdf = await getDocumentProxy(bytes, {
+  /* A plain Uint8Array: the pool's channel hands a Buffer, which PDF.js refuses. */
+  const pdf = await getDocumentProxy(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), {
     useSystemFonts: false,
     disableFontFace: true,
     enableXfa: false,
@@ -82,7 +85,9 @@ function sheetText(bytes: Uint8Array): FileText {
   const book = XLSX.read(bytes, {
     type: 'array',
     /* Rows past these are not parsed at all, so a sheet of a million rows
-       costs what five hundred do. One more to know there were more. */
+       costs what five hundred do. One more to know there were more.
+       Counted from the sheet's row 1, not from its first row used: so is
+       the cut below. */
     sheetRows: SHEET_ROWS + 1,
     dense: true,
     cellFormula: false,
@@ -108,18 +113,17 @@ function sheetText(bytes: Uint8Array): FileText {
     const all = XLSX.utils.decode_range(whole)
     const rows = all.e.r - all.s.r + 1
     const columns = all.e.c - all.s.c + 1
-    /* Cut to the top left before it is written out. */
-    sheet['!ref'] = XLSX.utils.encode_range({
-      s: all.s,
-      e: { r: Math.min(all.e.r, all.s.r + SHEET_ROWS - 1), c: Math.min(all.e.c, all.s.c + SHEET_COLUMNS - 1) },
-    })
+    /* Cut to the top left before it is written out: to the sheet's row
+       500, as parsed, however far down its first row is. */
+    const end = { r: Math.min(all.e.r, SHEET_ROWS - 1), c: Math.min(all.e.c, all.s.c + SHEET_COLUMNS - 1) }
+    const shownRows = Math.max(0, end.r - all.s.r + 1)
+    const shownColumns = end.c - all.s.c + 1
+    sheet['!ref'] = XLSX.utils.encode_range({ s: all.s, e: end })
     sheets.push({ name, rows, columns })
-    if (rows > SHEET_ROWS || columns > SHEET_COLUMNS) {
-      cuts.push(
-        `"${name}": the first ${Math.min(rows, SHEET_ROWS)} of ${rows} rows and ${Math.min(columns, SHEET_COLUMNS)} of ${columns} columns.`,
-      )
+    if (shownRows < rows || shownColumns < columns) {
+      cuts.push(`"${name}": the first ${shownRows} of ${rows} rows and ${shownColumns} of ${columns} columns.`)
     }
-    const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false, strip: true })
+    const csv = shownRows ? XLSX.utils.sheet_to_csv(sheet, { blankrows: false, strip: true }) : ''
     const part = `## ${name}\n\n${csv}`
     if (chars + part.length > TEXT_CHARS) {
       parts.push(part.slice(0, Math.max(0, TEXT_CHARS - chars)))

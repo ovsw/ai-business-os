@@ -4,7 +4,7 @@ import { app } from '../src/http/routes.js'
 import { PDF_PAGES, SHEET_COLUMNS, SHEET_ROWS, setFilePool } from '../src/fileReading.js'
 import { createPool } from '../src/mcp/markdownPool.js'
 import { addPerson, bearerFor, closeDb, makeOwner } from './helpers.js'
-import { pdfOf, xlsxOf } from './fixtures-office.js'
+import { pdfInflating, pdfOf, xlsxInflating, xlsxOf } from './fixtures-office.js'
 
 after(async () => {
   await setFilePool(null)
@@ -129,6 +129,63 @@ test('read_file hands over a workbook as CSV under each sheet name, cut to its r
   assert.match(big.text!, /\[Truncated: "Log": the first 500 of 600 rows and 50 of 55 columns\..*\]$/)
 })
 
+test('a sheet that starts below row 1 is cut where it is parsed, and says so', async () => {
+  const { read, upload } = await setUp()
+  // Rows 3 to 502: the sheet's rows past 500 are never parsed.
+  const low = await read(
+    await upload('low.xlsx', xlsxOf({ Log: Array.from({ length: SHEET_ROWS }, (_, r) => [`v${r + 3}`]) }, 'A3'), XLSX_TYPE),
+  )
+  assert.deepEqual(low.sheets, [{ name: 'Log', rows: SHEET_ROWS, columns: 1 }])
+  assert.equal(low.truncated, true)
+  assert.ok(low.text!.includes(`v${SHEET_ROWS}\n`) && !low.text!.includes(`v${SHEET_ROWS + 1}`), low.text!.slice(-200))
+  assert.match(low.text!, new RegExp(`\\[Truncated: "Log": the first ${SHEET_ROWS - 2} of ${SHEET_ROWS} rows and 1 of 1 columns\\.\\]$`))
+
+  // Rows 3 to 500: all of it, and not said to be cut.
+  const fits = await read(
+    await upload('fits.xlsx', xlsxOf({ Log: Array.from({ length: SHEET_ROWS - 2 }, (_, r) => [`v${r + 3}`]) }, 'A3'), XLSX_TYPE),
+  )
+  assert.equal(fits.truncated, false)
+  assert.ok(fits.text!.endsWith(`v${SHEET_ROWS}`), fits.text!.slice(-50))
+})
+
+test('a PDF or workbook that inflates to gigabytes is stopped by the memory cap, and the server holds its memory', async () => {
+  const { read, upload } = await setUp()
+  // The real reader, with a cap of 128 MB and a clock too long to be what stops it.
+  await setFilePool(
+    createPool({
+      file: new URL('../src/fileTextWorker.ts', import.meta.url),
+      label: 'files',
+      size: 1,
+      timeoutMs: 60_000,
+      resourceLimits: { maxOldGenerationSizeMb: 64 },
+      processMemoryMb: 128,
+    }),
+  )
+  try {
+    const bombs = [
+      { name: 'bomb.pdf', bytes: pdfInflating(4096), type: 'application/pdf', what: 'PDF' },
+      { name: 'bomb.xlsx', bytes: xlsxInflating(4096), type: XLSX_TYPE, what: 'spreadsheet' },
+    ]
+    for (const bomb of bombs) {
+      // A few megabytes stored, four gigabytes once inflated.
+      assert.ok(bomb.bytes.length < 5 * 1024 * 1024, `${bomb.bytes.length}`)
+      const id = await upload(bomb.name, bomb.bytes, bomb.type)
+      const before = process.memoryUsage().rss
+      const began = Date.now()
+      const got = await read(id)
+      const took = Date.now() - began
+      assert.equal(got.note, `This ${bomb.what} is too complex to read here. Open the link.`)
+      assert.ok(took < 15_000, `${bomb.name} took ${took} ms`)
+      // None of it in this process, the server's.
+      assert.ok(process.memoryUsage().rss - before < 64 * 1024 * 1024, 'the server grew')
+    }
+    const fine = await read(await upload('after.pdf', pdfOf(['Still standing']), 'application/pdf'))
+    assert.equal(fine.text, '[Page 1]\nStill standing')
+  } finally {
+    await setFilePool(null)
+  }
+})
+
 test('a CSV past the size read whole comes as its first lines, said to be cut', async () => {
   const { read, upload } = await setUp()
   const line = 'id,name,amount\n'
@@ -167,7 +224,8 @@ test('a file that would hold a worker or eat its memory is refused as too comple
       label: 'files',
       size: 1,
       timeoutMs: 1_000,
-      resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
+      resourceLimits: { maxOldGenerationSizeMb: 64 },
+      processMemoryMb: 128,
     }),
   )
   try {
