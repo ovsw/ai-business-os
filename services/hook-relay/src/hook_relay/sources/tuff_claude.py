@@ -13,6 +13,8 @@ A Botons agent is woken by starting its routine. Claude has no Boton: the relay 
 
 Nothing people wrote is passed on. Both a run and a worker get fixed words plus, for a worker,
 the task's handle (checked: letters, digits, one dash). They read the rest from Magoris themselves.
+The one exception is the worker's thread name, "SIT-4 Fix the tax rounding [job:…]", so Ovi can tell
+threads apart in T3: the task's title goes there, on one line and cut short, never into the brief.
 
 After a hand-over to a worker the relay, as the agent (its own Magoris token):
   - marks the agent's unread mentions of that task read. Magoris tells nobody again about a task
@@ -77,6 +79,7 @@ READ_TRIES = 3  # marking a task's mentions read: tries, RETRY_SECONDS apart
 REFUSED = object()  # call_fleet's answer when the gateway refused the call (not when its outcome is unknown)
 SEEN_MAX = 300
 PICKS_MAX = 50  # aliases chosen for deliveries whose work_start has no known outcome yet
+TITLE_CHARS = 60  # of the task's title in a thread name; with the handle it stays under the gateway's 80
 
 ANSWER = """You are the agent Claude in Magoris, the project manager Ovi's team uses. Someone mentioned you.
 
@@ -235,6 +238,14 @@ def job_of(answer: dict | None) -> str | None:
     return None
 
 
+def thread_title(handle: str, title: object) -> str:
+    """A worker thread's name: the handle, then the task's title on one line and cut short.
+    The gateway adds its [job:<id>] marker after it."""
+    words = " ".join("".join(c if c.isprintable() else " " for c in title).split()) if isinstance(title, str) else ""
+    words = words[:TITLE_CHARS].rstrip()
+    return f"{handle} {words}" if words else handle
+
+
 def request_id(*parts: str) -> str:
     """A gateway requestId: the same for Magoris's retries of one delivery, so a retry starts nothing twice."""
     return REQUEST_ID.sub("", ".".join(parts))[:128]
@@ -302,11 +313,11 @@ class Claude:
                 done = await self.tell_worker(task, task_id, delivery)
                 if done == "job gone" and project:  # the job ended or is unknown: a new worker takes the task over
                     log.warning("worker replaced source=tuff agent=%s task=%s", self.name, task)
-                    done = await self.start_worker(task, task_id, project, delivery)
+                    done = await self.start_worker(task, data.get("title"), task_id, project, delivery)
                 elif done == "job gone":
                     done = None
             elif event == "agent.assigned" and task and project:
-                done = await self.start_worker(task, task_id, project, delivery)
+                done = await self.start_worker(task, data.get("title"), task_id, project, delivery)
             elif event == "agent.assigned" and task:
                 log.warning("no project source=tuff agent=%s task=%s", self.name, task)
                 done = self.answer(NO_PROJECT.format(handle=task))
@@ -334,7 +345,7 @@ class Claude:
                     return alias
         return aliases[0]
 
-    async def start_worker(self, task: str, task_id: str | None, aliases: list[str], delivery: str) -> str | None:
+    async def start_worker(self, task: str, title: object, task_id: str | None, aliases: list[str], delivery: str) -> str | None:
         if not self.fleet_token:
             log.warning("worker not started source=tuff agent=%s task=%s reason=no fleet token", self.name, task)
             return None
@@ -348,7 +359,7 @@ class Claude:
                 self.picks = dict(list(self.picks.items())[-(PICKS_MAX - 1):]) | {request: project}
                 self.save()
         answer = await self.fleet(self.settings["fleet"], self.fleet_token, "work_start", {
-            "project": project, "title": task, "task": WORK.format(handle=task),
+            "project": project, "title": thread_title(task, title), "task": WORK.format(handle=task),
             "requestId": request})
         job = job_of(answer)
         if job is None:
