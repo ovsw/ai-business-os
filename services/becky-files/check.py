@@ -285,9 +285,10 @@ async def main() -> int:
            "save_stripe_invoices keeps only finalized invoices dated in the month")
         ok(res["done"] is True, "save_stripe_invoices says when it has saved them all")
         import becky_files.app as app_module
-        app_module.SAVE_BUDGET_S, before = -1, app_module.SAVE_BUDGET_S
+        before = app_module.SAVE_BUDGET_S, app_module.FIRST_SAVE_S
+        app_module.SAVE_BUDGET_S, app_module.FIRST_SAVE_S = -1, 0.0001
         res = await call(url, "save_stripe_invoices", month="2026-10", folder="Test Becky/Budget")
-        app_module.SAVE_BUDGET_S = before
+        app_module.SAVE_BUDGET_S, app_module.FIRST_SAVE_S = before
         ok(res["ok"] and res["done"] is False and res["not_yet"] == ["SS-0469", "SS-0470"] and "again" in res["next"],
            "a long save stops in time and says what is left and to call it again")
         (real / "Test Becky/Budget").mkdir(parents=True, exist_ok=True)
@@ -297,6 +298,11 @@ async def main() -> int:
         ok(res["done"] and "already there" in got.get("SS-0469", "") and got.get("SS-0470") == "saved"
            and (real / "Test Becky/Budget/Invoice SS-0469.pdf").read_bytes() == b"saved by the call before",
            "the next call goes on from what is saved, and never replaces it")
+        app_module.SAVE_BUDGET_S = -1
+        res = await call(url, "save_stripe_invoices", month="2026-10", folder="Test Becky/Progress")
+        app_module.SAVE_BUDGET_S = before[0]
+        ok(res["ok"] and res["done"] is False and [i["number"] for i in res["invoices"] if i["result"] == "saved"] == ["SS-0469"]
+           and res["not_yet"] == ["SS-0470"], "a call with no time left still saves one invoice, so calls always make progress")
         res = await call(url, "save_report", name="2026-10_2026-12-04.md", text="# Octombrie 2026\nAll there.")
         rep = real / "Rapoarte Becky" / "2026-10_2026-12-04.md"
         ok(res["ok"] and res["result"] == "saved" and rep.read_text() == "# Octombrie 2026\nAll there.", "save_report saves the report beside the month folders")

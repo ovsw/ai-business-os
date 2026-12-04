@@ -25,7 +25,9 @@ from .stripe import Stripe, StripeError
 log = logging.getLogger("becky-files")
 ERRORS = (DriveError, GmailError, StripeError)
 # A tool call must answer before Claude Code gives up on it (about a minute): long saves stop and say so.
-SAVE_BUDGET_S = 40
+SAVE_BUDGET_S = 40      # all of one call, listings included
+LIST_LIMIT_S = 15       # each listing (Stripe's invoices, the folder)
+FIRST_SAVE_S = 15       # the first missing invoice always gets this long, so every call makes progress
 REPORTS = "Rapoarte Becky"
 
 INSTRUCTIONS = (
@@ -113,12 +115,17 @@ def build(settings: Settings) -> FastMCP:
         when 'done' is false, call it again with the same month and folder to save the rest."""
         try:
             deadline = time.monotonic() + SAVE_BUDGET_S
-            invoices = await asyncio.wait_for(stripe.invoices(month), max(SAVE_BUDGET_S, 0) + 15)
+            try:
+                invoices = await asyncio.wait_for(stripe.invoices(month), LIST_LIMIT_S)
+            except TimeoutError:
+                return failed(StripeError(f"Stripe's invoice list took longer than {LIST_LIMIT_S} s; call again"))
             try:  # one listing for all: a saved invoice costs nothing on the next call
-                have = {i.name for i in await drive.items(folder, fresh=True)}
+                have = {i.name for i in await asyncio.wait_for(drive.items(folder, fresh=True), LIST_LIMIT_S)}
             except DriveError:
                 have = set()  # no folder yet
-            done = []
+            except TimeoutError:
+                return failed(DriveError(f"listing '{folder}' on Proton Drive took longer than {LIST_LIMIT_S} s; call again"))
+            done, saved_one = [], False
 
             async def save(inv: dict, name: str) -> str:
                 return await drive.put(folder, name, await stripe.pdf(inv["pdf"]), checked=True)
@@ -130,8 +137,10 @@ def build(settings: Settings) -> FastMCP:
                 elif name in have:
                     result = "already there, left as it is"
                 else:
+                    left_s = deadline - time.monotonic()
                     try:
-                        result = await asyncio.wait_for(save(inv, name), deadline - time.monotonic())
+                        result = await asyncio.wait_for(save(inv, name), left_s if saved_one else max(left_s, FIRST_SAVE_S))
+                        saved_one = True
                     except TimeoutError:
                         left = [x["number"] for x in invoices[i:]
                                 if x["pdf"] and f"Invoice {x['number']}.pdf" not in have]
