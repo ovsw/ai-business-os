@@ -1,0 +1,15 @@
+[project]
+name = "becky-files"
+version = "0.1.0"
+description = "Becky's file service on the Magoris server: moves the month-end documents from Gmail and Stripe into Proton Drive"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "mcp==1.30.0",
+    "starlette>=1.6",
+    "uvicorn>=0.52",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

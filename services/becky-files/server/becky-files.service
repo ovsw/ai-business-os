@@ -1,0 +1,40 @@
+# Becky's file service on the Magoris server (issue #258). Installed into /etc/systemd/system by
+# becky-files-deploy.sh. Listens on 127.0.0.1:8770 only; Botons reaches it as Becky's connector
+# "becky-files". Its user keeps the Proton Drive session (password-store, GPG key without a passphrase)
+# in /var/lib/becky-files.
+[Unit]
+Description=Becky's file service: Gmail and Stripe documents into Proton Drive (127.0.0.1:8770)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=exec
+User=becky-files
+Group=becky-files
+WorkingDirectory=/srv/becky-files/current
+# BECKY_FILES_TOKEN, BECKY_GMAIL_*, BECKY_STRIPE_KEY. Read by systemd as root; mode 600.
+EnvironmentFile=/etc/becky-files/secrets.env
+Environment=HOME=/var/lib/becky-files
+Environment=PATH=/usr/bin:/bin
+Environment=LANG=C.UTF-8
+Environment=PROTON_DRIVE_CREDENTIALS_STORE=pass
+Environment=BECKY_FILES_CONFIG=/etc/becky-files/becky-files.toml
+Environment=BECKY_FILES_PORT=8770
+ExecStart=/srv/becky-files/current/.venv/bin/python -I -m becky_files
+Restart=on-failure
+RestartSec=5
+UMask=0077
+SyslogIdentifier=becky-files
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

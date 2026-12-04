@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploys each of our four pieces on the Magoris server (Magoris, the hook relay, Botons, the fleet
-# gateway) when main on GitHub changes what that piece runs. server-auto-deploy.timer runs it on
+# Deploys each of our pieces on the Magoris server (Magoris, the hook relay, Botons, the fleet
+# gateway, Becky's file service) when main on GitHub changes what that piece runs. server-auto-deploy.timer runs it on
 # forge every two minutes; by hand:
 #
 #   services/auto-deploy/server-auto-deploy.sh [--dry-run]
@@ -53,6 +53,7 @@ PIECES=(
   "hook-relay|hook-relay|services/hook-relay|hook-relay-deploy.sh|UV_VERSION PYTHON_VERSION"
   "botons|botons|services/botons-server|botons-deploy.sh|BOTONS_VERSION CLAUDE_CODE_VERSION NODE_VERSION"
   "fleet-gateway|t3-fleet-gateway|services/t3-fleet-gateway|t3-fleet-gateway-deploy.sh|FLEET_GATEWAY_COMMIT NODE_VERSION"
+  "becky-files|becky-files|services/becky-files|becky-files-deploy.sh|UV_VERSION PYTHON_VERSION PROTON_DRIVE_VERSION"
 )
 script_of() {
   case $1 in
@@ -60,14 +61,15 @@ script_of() {
     hook-relay) echo services/hook-relay/hook-relay-deploy.sh ;;
     botons) echo services/botons-server/botons-deploy.sh ;;
     fleet-gateway) echo services/t3-fleet-gateway/t3-fleet-gateway-deploy.sh ;;
+    becky-files) echo services/becky-files/becky-files-deploy.sh ;;
   esac
 }
 
 # "<srv folder> <commit>" for each piece, in one ssh call.
 # shellcheck disable=SC2016 # expanded on the server
 live=$(ssh -o BatchMode=yes "$host" '
-  for d in magoris hook-relay botons t3-fleet-gateway; do
-    r=$(basename "$(readlink -f /srv/$d/current)"); echo "$d ${r##*-}"
+  for d in magoris hook-relay botons t3-fleet-gateway becky-files; do
+    if [ -e /srv/$d/current ]; then r=$(basename "$(readlink -f /srv/$d/current)"); echo "$d ${r##*-}"; else echo "$d new"; fi
   done') || { say "could not read the server; next run"; exit 1; }
 
 value() { git -C "$work" show "$1:versions.env" 2>/dev/null | sed -n "s/^$2=//p" | tail -n 1; }
@@ -98,6 +100,15 @@ status=0
 for p in "${PIECES[@]}"; do
   IFS='|' read -r name srv dir skip keys <<<"$p"
   short=$(awk -v d="$srv" '$1 == d { print $2 }' <<<"$live")
+  # A piece never deployed (no /srv/<piece>/current yet, a new piece): its first deploy is main.
+  if [[ $short == new ]]; then
+    [[ $(cat "$state/$name.failed" 2>/dev/null || true) == "$main" ]] && continue
+    if ((dry)); then say "$name: would make its first deploy, main ${main:0:7}"; continue; fi
+    say "$name: first deploy, main ${main:0:7}"
+    if "$work/$(script_of "$name")" "$main"; then rm -f "$state/$name.failed"; say "$name: main ${main:0:7} is live"
+    else echo "$main" >"$state/$name.failed"; tell "$name: its first deploy (main ${main:0:7}) failed. journalctl --user -u server-auto-deploy"; status=1; fi
+    continue
+  fi
   from=$(git -C "$work" rev-parse --verify --quiet "${short:-none}^{commit}" || true)
   if [[ -z $from ]] || ! git -C "$work" merge-base --is-ancestor "$from" "$main"; then
     tell "$name: what runs on the server (${short:-nothing}) is not a commit of main; deploy it by hand"
