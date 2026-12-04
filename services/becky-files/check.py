@@ -284,8 +284,8 @@ async def main() -> int:
         ok(res["ok"] and got == ["SS-0469", "SS-0470"] and files == ["Invoice SS-0469.pdf", "Invoice SS-0470.pdf"],
            "save_stripe_invoices keeps only finalized invoices dated in the month")
         listed = [f for (m_, p, f) in SEEN["stripe"] if p == "v1/invoices"]
-        ok(listed and int(listed[0]["created[lt]"]) >= OCT[1] + 60 * 86400,
-           "invoices made after the month but dated back into it are looked at too")
+        ok(listed and not any(k.startswith("created") for f in listed for k in f),
+           "invoices are not limited by when they were made, only by their invoice date")
 
         res = await call(url, "save_stripe_reports", month="2026-10", folder="Test Becky/Octombrie 2026/Stripe")
         files = sorted(p.name for p in (real / "Test Becky/Octombrie 2026/Stripe").iterdir())
