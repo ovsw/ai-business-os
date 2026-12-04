@@ -4,6 +4,7 @@ Every tool works inside the root folder on Proton Drive (settings.root). There i
 drafts, shares, deletes, moves or replaces anything.
 """
 
+import asyncio
 import hmac
 import logging
 import time
@@ -108,23 +109,34 @@ def build(settings: Settings) -> FastMCP:
     @mcp.tool()
     async def save_stripe_invoices(month: str, folder: str) -> dict:
         """Save the PDF of every finalized Stripe invoice whose invoice date is in month ('2026-10') into folder,
-        as 'Invoice <number>.pdf'. Lists each with its client, total and status. Stops after about 40 seconds:
+        as 'Invoice <number>.pdf'. Lists each with its client, total and status. Stops after about 40 seconds (what is saved stays saved):
         when 'done' is false, call it again with the same month and folder to save the rest."""
         try:
-            done, started = [], time.monotonic()
-            invoices = await stripe.invoices(month)
+            deadline = time.monotonic() + SAVE_BUDGET_S
+            invoices = await asyncio.wait_for(stripe.invoices(month), max(SAVE_BUDGET_S, 0) + 15)
+            try:  # one listing for all: a saved invoice costs nothing on the next call
+                have = {i.name for i in await drive.items(folder, fresh=True)}
+            except DriveError:
+                have = set()  # no folder yet
+            done = []
+
+            async def save(inv: dict, name: str) -> str:
+                return await drive.put(folder, name, await stripe.pdf(inv["pdf"]), checked=True)
+
             for i, inv in enumerate(invoices):
-                if time.monotonic() - started > SAVE_BUDGET_S:
-                    left = [x["number"] for x in invoices[i:]]
-                    return {"ok": True, "month": month, "done": False, "invoices": done, "not_yet": left,
-                            "next": "call save_stripe_invoices again with the same month and folder for the rest"}
                 name = check_name(f"Invoice {inv['number']}.pdf")
                 if not inv["pdf"]:
                     result = "no PDF at Stripe"
-                elif await drive.exists(folder, name, fresh=True):
+                elif name in have:
                     result = "already there, left as it is"
                 else:
-                    result = await drive.put(folder, name, await stripe.pdf(inv["pdf"]))
+                    try:
+                        result = await asyncio.wait_for(save(inv, name), deadline - time.monotonic())
+                    except TimeoutError:
+                        left = [x["number"] for x in invoices[i:]
+                                if x["pdf"] and f"Invoice {x['number']}.pdf" not in have]
+                        return {"ok": True, "month": month, "done": False, "invoices": done, "not_yet": left,
+                                "next": "call save_stripe_invoices again with the same month and folder for the rest"}
                 done.append({"number": inv["number"], "customer": inv["customer"], "total": inv["total"],
                              "currency": inv["currency"], "status": inv["status"], "file": name, "result": result})
             return {"ok": True, "month": month, "done": True, "invoices": done}

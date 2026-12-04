@@ -86,6 +86,11 @@ class Drive:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             try:
                 out, err = await asyncio.wait_for(proc.communicate(), self.s.cli_timeout_seconds)
+            except asyncio.CancelledError:
+                # The caller ran out of time: the CLI call must not go on behind its back.
+                proc.kill()
+                await proc.wait()
+                raise
             except TimeoutError:
                 proc.kill()
                 await proc.wait()
@@ -163,12 +168,13 @@ class Drive:
         # pdftotext can take seconds: off the event loop, so other calls go on meanwhile.
         return await asyncio.to_thread(text_of, name, data, self.s.max_read_chars)
 
-    async def put(self, rel_folder: str, name: str, data: bytes) -> str:
-        """Saves new bytes as folder/name; 'saved' or 'already there'. Never replaces."""
+    async def put(self, rel_folder: str, name: str, data: bytes, checked: bool = False) -> str:
+        """Saves new bytes as folder/name; 'saved' or 'already there'. Never replaces. checked: the caller has
+        just listed the folder without the cache and the name was not there (the upload still skips one)."""
         name = check_name(name)
         if len(data) > self.s.max_file_bytes:
             raise DriveError(f"'{name}' is larger than {self.s.max_file_bytes} bytes")
-        if await self.exists(rel_folder, name, fresh=True) is not None:
+        if not checked and await self.exists(rel_folder, name, fresh=True) is not None:
             return "already there, left as it is"
         await self.make_folder(rel_folder)
         with tempfile.TemporaryDirectory(prefix="becky-") as tmp:

@@ -290,6 +290,13 @@ async def main() -> int:
         app_module.SAVE_BUDGET_S = before
         ok(res["ok"] and res["done"] is False and res["not_yet"] == ["SS-0469", "SS-0470"] and "again" in res["next"],
            "a long save stops in time and says what is left and to call it again")
+        (real / "Test Becky/Budget").mkdir(parents=True, exist_ok=True)
+        (real / "Test Becky/Budget/Invoice SS-0469.pdf").write_bytes(b"saved by the call before")
+        res = await call(url, "save_stripe_invoices", month="2026-10", folder="Test Becky/Budget")
+        got = {i["number"]: i["result"] for i in res.get("invoices", [])}
+        ok(res["done"] and "already there" in got.get("SS-0469", "") and got.get("SS-0470") == "saved"
+           and (real / "Test Becky/Budget/Invoice SS-0469.pdf").read_bytes() == b"saved by the call before",
+           "the next call goes on from what is saved, and never replaces it")
         res = await call(url, "save_report", name="2026-10_2026-12-04.md", text="# Octombrie 2026\nAll there.")
         rep = real / "Rapoarte Becky" / "2026-10_2026-12-04.md"
         ok(res["ok"] and res["result"] == "saved" and rep.read_text() == "# Octombrie 2026\nAll there.", "save_report saves the report beside the month folders")
