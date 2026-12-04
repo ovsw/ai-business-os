@@ -233,7 +233,7 @@ async def main() -> int:
 
         names = await tools(url)
         ok(set(names) == {"drive_list", "drive_read", "drive_make_folder", "drive_copy", "gmail_search", "gmail_read",
-                          "save_gmail_attachment", "save_stripe_invoices", "save_stripe_reports"},
+                          "save_gmail_attachment", "save_stripe_invoices", "save_stripe_reports", "save_report"},
            "exactly the nine tools; none sends, shares, deletes or moves")
 
         res = await call(url, "drive_list", path="")
@@ -283,6 +283,20 @@ async def main() -> int:
         files = sorted(p.name for p in (real / "Test Becky/Octombrie 2026/Facturi Emise").iterdir())
         ok(res["ok"] and got == ["SS-0469", "SS-0470"] and files == ["Invoice SS-0469.pdf", "Invoice SS-0470.pdf"],
            "save_stripe_invoices keeps only finalized invoices dated in the month")
+        ok(res["done"] is True, "save_stripe_invoices says when it has saved them all")
+        import becky_files.app as app_module
+        app_module.SAVE_BUDGET_S, before = -1, app_module.SAVE_BUDGET_S
+        res = await call(url, "save_stripe_invoices", month="2026-10", folder="Test Becky/Budget")
+        app_module.SAVE_BUDGET_S = before
+        ok(res["ok"] and res["done"] is False and res["not_yet"] == ["SS-0469", "SS-0470"] and "again" in res["next"],
+           "a long save stops in time and says what is left and to call it again")
+        res = await call(url, "save_report", name="2026-10_2026-12-04.md", text="# Octombrie 2026\nAll there.")
+        rep = real / "Rapoarte Becky" / "2026-10_2026-12-04.md"
+        ok(res["ok"] and res["result"] == "saved" and rep.read_text() == "# Octombrie 2026\nAll there.", "save_report saves the report beside the month folders")
+        res = await call(url, "save_report", name="2026-10_2026-12-04.md", text="other")
+        ok(res["ok"] and "already there" in res["result"] and rep.read_text().startswith("# Octombrie"), "a report is never replaced")
+        res = await call(url, "save_report", name="../x.md", text="x")
+        ok(not res["ok"], "a report's name cannot hold a path")
         listed = [f for (m_, p, f) in SEEN["stripe"] if p == "v1/invoices"]
         ok(listed and not any(k.startswith("created") for f in listed for k in f),
            "invoices are not limited by when they were made, only by their invoice date")

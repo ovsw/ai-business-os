@@ -6,6 +6,7 @@ drafts, shares, deletes, moves or replaces anything.
 
 import hmac
 import logging
+import time
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
@@ -22,6 +23,9 @@ from .stripe import Stripe, StripeError
 
 log = logging.getLogger("becky-files")
 ERRORS = (DriveError, GmailError, StripeError)
+# A tool call must answer before Claude Code gives up on it (about a minute): long saves stop and say so.
+SAVE_BUDGET_S = 40
+REPORTS = "Rapoarte Becky"
 
 INSTRUCTIONS = (
     "Becky's file service. Paths are relative to the folder 'ROVST Export Contabilitate' on Proton Drive, "
@@ -104,10 +108,16 @@ def build(settings: Settings) -> FastMCP:
     @mcp.tool()
     async def save_stripe_invoices(month: str, folder: str) -> dict:
         """Save the PDF of every finalized Stripe invoice whose invoice date is in month ('2026-10') into folder,
-        as 'Invoice <number>.pdf'. Lists each with its client, total and status."""
+        as 'Invoice <number>.pdf'. Lists each with its client, total and status. Stops after about 40 seconds:
+        when 'done' is false, call it again with the same month and folder to save the rest."""
         try:
-            done = []
-            for inv in await stripe.invoices(month):
+            done, started = [], time.monotonic()
+            invoices = await stripe.invoices(month)
+            for i, inv in enumerate(invoices):
+                if time.monotonic() - started > SAVE_BUDGET_S:
+                    left = [x["number"] for x in invoices[i:]]
+                    return {"ok": True, "month": month, "done": False, "invoices": done, "not_yet": left,
+                            "next": "call save_stripe_invoices again with the same month and folder for the rest"}
                 name = check_name(f"Invoice {inv['number']}.pdf")
                 if not inv["pdf"]:
                     result = "no PDF at Stripe"
@@ -117,7 +127,19 @@ def build(settings: Settings) -> FastMCP:
                     result = await drive.put(folder, name, await stripe.pdf(inv["pdf"]))
                 done.append({"number": inv["number"], "customer": inv["customer"], "total": inv["total"],
                              "currency": inv["currency"], "status": inv["status"], "file": name, "result": result})
-            return {"ok": True, "month": month, "invoices": done}
+            return {"ok": True, "month": month, "done": True, "invoices": done}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def save_report(name: str, text: str) -> dict:
+        """Save your report as a new Markdown file in the folder 'Rapoarte Becky' (at the root, beside the month
+        folders, so it is never in what Maria is sent). name like '2026-10_2026-12-04.md'. Never replaces one."""
+        try:
+            if not name.endswith(".md"):
+                raise DriveError("a report's name ends with .md")
+            return {"ok": True, "file": f"{REPORTS}/{check_name(name)}",
+                    "result": await drive.put(REPORTS, name, text.encode())}
         except ERRORS as e:
             return failed(e)
 

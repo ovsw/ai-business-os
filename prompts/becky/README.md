@@ -6,7 +6,7 @@ spec is [issue #258](https://github.com/ovsw/ai-business-os/issues/258); she rep
 prepared October 2026's package.
 
 Each month she builds the month's folder on Proton Drive (`*Sorted/ROVST Export Contabilitate/<Luna> <an>`),
-fills it from Gmail and Stripe, checks every bank line against a document, and reports to Ovi in her chat.
+fills it from Gmail and Stripe, checks every bank line against a document, and reports to Ovi in her chat (each report is also kept in `Rapoarte Becky` on Proton Drive, beside the month folders).
 Ovi checks, makes the share link and sends Maria the email. She never sends, shares or deletes anything:
 her tools cannot.
 
@@ -47,8 +47,10 @@ Agent key (Read permissions only), the Proton Drive sign-in on the server. The k
 `~/.config/ovs/secrets.env` and `/etc/becky-files/secrets.env` (`services/SECRETS.md`).
 
 Each month, Ovi exports the Banca Transilvania statements (PDF) into `Extrase Cont` and the transactions
-CSV into `Lista Tranzactii` of the month's folder, and downloads Stripe's fee invoice into its `Stripe`
-folder after Stripe's email (Stripe has no API for it).
+CSV into `Lista Tranzactii` of the month's folder, and downloads Stripe's fee invoice into its
+`Facturi Primite/Stripe` folder after Stripe's email (Stripe has no API for it). Invoices that never come by
+email (Setapp, shadcnblocks, Raster, Relume) are listed in her report as missing, with their billing pages;
+what Ovi puts in a provider's folder himself she counts.
 
 ## Asking her
 
