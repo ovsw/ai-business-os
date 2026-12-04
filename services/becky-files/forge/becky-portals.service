@@ -1,0 +1,8 @@
+[Unit]
+Description=Becky's web invoices: fetch the invoices that never come by email into the month's folder on Proton Drive
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/work/dev/ovs/ai-business-os/services/becky-files/forge/becky-portals.sh
+TimeoutStartSec=40min

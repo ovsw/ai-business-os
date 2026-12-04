@@ -6,7 +6,7 @@ spec is [issue #258](https://github.com/ovsw/ai-business-os/issues/258); she rep
 prepared October 2026's package.
 
 Each month she builds the month's folder on Proton Drive (`*Sorted/ROVST Export Contabilitate/<Luna> <an>`),
-fills it from Gmail and Stripe, checks every bank line against a document, and reports to Ovi in her chat.
+fills it from Gmail and Stripe, checks every bank line against a document, and reports to Ovi in her chat (each report is also kept in `Rapoarte Becky` on Proton Drive, beside the month folders).
 Ovi checks, makes the share link and sends Maria the email. She never sends, shares or deletes anything:
 her tools cannot.
 
@@ -47,8 +47,13 @@ Agent key (Read permissions only), the Proton Drive sign-in on the server. The k
 `~/.config/ovs/secrets.env` and `/etc/becky-files/secrets.env` (`services/SECRETS.md`).
 
 Each month, Ovi exports the Banca Transilvania statements (PDF) into `Extrase Cont` and the transactions
-CSV into `Lista Tranzactii` of the month's folder, and downloads Stripe's fee invoice into its `Stripe`
-folder after Stripe's email (Stripe has no API for it).
+CSV into `Lista Tranzactii` of the month's folder, the Relume invoices into
+`Facturi Primite/Relume` (they reach no mailbox Becky reads). The invoices that never come by email from
+Setapp, shadcnblocks and Raster, and Stripe's fee invoice, are downloaded on forge by the month-end tool's hidden
+browser on the 2nd and the 8th at 08:30, before her routines (`services/becky-files/forge/`). When a billing
+login has lapsed, forge's desktop says so; Ovi signs in again with
+`/work/dev/ovs/end-of-month-paperwork/setup/login-wizard.sh`. Anything still not there is in her report as
+missing, with its billing page; what Ovi puts in a provider's folder himself she counts.
 
 ## Asking her
 
