@@ -5,7 +5,10 @@
 # ~/.config/ovs/billing-browser) and put into the month's folder on Proton Drive, in
 # "Facturi Primite/<provider>", where Becky counts them. Nothing opens on the screen.
 #
-#   services/becky-files/forge/becky-portals.sh [--dry-run] [YYYY-MM]     (default: last month)
+#   services/becky-files/forge/becky-portals.sh [--dry-run] [--into "<folder>"] [YYYY-MM]   (default: last month)
+#
+# --into: another folder under the root to put them in, for a test ("Test Becky/Octombrie 2026"); the bank files
+# are still read from the month's own folder.
 #
 # Run by becky-portals.timer on the 2nd and the 8th at 08:30, before Becky's routines at 09:00.
 # Only adds files: an upload of a name already in the folder is skipped. A login that has lapsed shows on the
@@ -23,16 +26,21 @@ PORTALS=("setapp|MACPAW|SETAPP" "shadcnblocks|SHADCNBLOCKS" "raster|RASTER")
 
 dry=0
 month=""
-for a in "$@"; do
-  case $a in
+into=""
+while (($#)); do
+  case $1 in
     --dry-run) dry=1 ;;
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]) month=$a ;;
-    *) echo "usage: $0 [--dry-run] [YYYY-MM]" >&2; exit 2 ;;
+    --into) into=${2:?--into needs a folder}; shift ;;
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]) month=$1 ;;
+    *) echo "usage: $0 [--dry-run] [--into \"<folder>\"] [YYYY-MM]" >&2; exit 2 ;;
   esac
+  shift
 done
 [[ -n $month ]] || month=$(date -d "$(date +%Y-%m-01) -1 day" +%Y-%m)
 y=${month%-*}; m=$((10#${month#*-}))
 folder="${LUNI[m - 1]} $y"
+dest=${into:-$folder}
+[[ $dest != /* && $dest != *..* ]] || { echo "--into is a folder under the root" >&2; exit 2; }
 
 say() { echo "becky-portals: $*"; }
 tell() {  # a desktop notice (not a window), and the journal
@@ -71,7 +79,7 @@ if ((${#want[@]} == 0)); then
   exit 0
 fi
 if ((dry)); then
-  say "$folder: would fetch ${want[*]} and put them in $folder/Facturi Primite on Proton Drive"
+  say "$folder: would fetch ${want[*]} and put them in $dest/Facturi Primite on Proton Drive"
   exit 0
 fi
 
@@ -101,15 +109,16 @@ files=("$tmp/$folder/Facturi Primite"/*/*.pdf)
 if ((${#files[@]})); then
   tar -C "$tmp/$folder/Facturi Primite" -cf - . | ssh -o BatchMode=yes "$SERVER" "
     set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar -C \"\$d\" -xf -; chown -R becky-files \"\$d\"
-    base=$(printf %q "$ROOT/$folder")
-    $remote_pd filesystem create-folder $(printf %q "$ROOT") $(printf %q "$folder") >/dev/null 2>&1 || true
-    $remote_pd filesystem create-folder \"\$base\" 'Facturi Primite' >/dev/null 2>&1 || true
+    base=$(printf %q "$ROOT"); path=$(printf %q "$dest/Facturi Primite"); IFS=/
+    for part in \$path; do  # split on / only
+      $remote_pd filesystem create-folder \"\$base\" \"\$part\" >/dev/null 2>&1 || true; base=\"\$base/\$part\"
+    done; unset IFS; base=\"\${base%/Facturi Primite}\"
     for dir in \"\$d\"/*/; do
       prov=\$(basename \"\$dir\")
       $remote_pd filesystem create-folder \"\$base/Facturi Primite\" \"\$prov\" >/dev/null 2>&1 || true
       for f in \"\$dir\"*.pdf; do
         $remote_pd filesystem upload \"\$f\" \"\$base/Facturi Primite/\$prov\" -f skip -t >/dev/null
-        echo \"becky-portals: \$prov/\$(basename \"\$f\") is in $folder/Facturi Primite\"
+        echo \"becky-portals: \$prov/\$(basename \"\$f\") is in $dest/Facturi Primite\"
       done
     done"
 fi
