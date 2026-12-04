@@ -1,0 +1,82 @@
+# Becky's file service
+
+The one way Becky's documents reach Proton Drive ([issue #258](https://github.com/ovsw/ai-business-os/issues/258)).
+Botons keeps a Boton in a sandbox with no internet of its own and lets no connector see her files, so this
+service moves the bytes itself: from Gmail and Stripe into the folder `*Sorted/ROVST Export Contabilitate` on
+Proton Drive. Becky's Boton connects to it as the connector `becky-files`.
+
+It runs on the Magoris server: systemd unit `becky-files`, user `becky-files`, `127.0.0.1:8770` only, every
+request but `GET /health` with `Authorization: Bearer <BECKY_FILES_TOKEN>`.
+
+## Its tools
+
+Paths are relative to the root folder (`server/becky-files.toml`); anything with `..`, an absolute path or a
+`/` in a file name is refused.
+
+| Tool | What it does |
+|---|---|
+| `drive_list(path)` | a folder's subfolders and files |
+| `drive_read(path)` | a file's text: CSV and text as they are, PDF through `pdftotext -layout` |
+| `drive_make_folder(path)` | each missing folder of the path |
+| `drive_copy(source, folder)` | one file into another folder, same name |
+| `gmail_search(query, max_results)` | Gmail messages: who, subject, date, attachment names |
+| `gmail_read(message_id)` | one message's text and attachment names |
+| `save_gmail_attachment(message_id, filename, folder, save_as)` | one attachment into a folder |
+| `save_stripe_invoices(month, folder)` | the PDFs of the month's finalized Stripe invoices (by invoice date), `Invoice <number>.pdf` |
+| `save_stripe_reports(month, folder)` | the five Balance reports, Europe/Bucharest; the itemized activity one with invoice number and client |
+
+Every save skips a name that is already in the folder: nothing is ever replaced. There is no tool that sends,
+drafts, shares, deletes, moves or renames, and the keys behind it could not: Gmail `gmail.readonly`, a Stripe
+restricted key with Read permissions only. The Proton CLI is only ever called with `filesystem list`,
+`create-folder`, `upload -f skip`, `download` and `copy`, under the root.
+
+## How it reaches each service
+
+- **Gmail**: Gmail's REST API with a refresh token of our own Google client (project `claude-ai-os`, Internal,
+  Desktop app). Google's own Gmail MCP server gives attachment names, never contents, and Botons 0.1.1 cannot
+  sign in to it (it only registers itself as a public client, and Google allows neither).
+- **Stripe**: the REST API with the same Agent key as Becky's `stripe-becky` connector. Stripe's MCP server
+  cannot make report runs or reach files; a report run is a read in Stripe's terms.
+- **Proton Drive**: Proton's own CLI, `proton-drive` (version and SHA-512 in `versions.env`), one call at a
+  time, folder listings kept a minute. Its session is in the service user's password store
+  (`PROTON_DRIVE_CREDENTIALS_STORE=pass`, `/var/lib/becky-files/.password-store`), under a GPG key of that
+  user without a passphrase: the server has no desktop keyring. rclone's `protondrive` backend is unofficial.
+
+## Check
+
+```sh
+cd services/becky-files && uv sync && .venv/bin/python -I check.py
+```
+
+Every check runs in-process with no network and no keys: a stand-in for the Proton CLI
+(`fake-proton-drive.py`, the same commands and JSON over a temporary folder) and fake Gmail, Google token and
+Stripe servers. It needs `pdftotext`.
+
+## On the server
+
+| Path | What |
+|---|---|
+| `/srv/becky-files/current` | → `/srv/becky-files/releases/<time>-<commit>`: this folder at that commit, with its venv |
+| `/srv/becky-files/proton-drive/current/proton-drive` | Proton's CLI, the pinned version |
+| `/etc/becky-files/secrets.env` (0600 root) | `BECKY_FILES_TOKEN`, `BECKY_GMAIL_CLIENT_ID`, `BECKY_GMAIL_CLIENT_SECRET`, `BECKY_GMAIL_REFRESH_TOKEN`, `BECKY_STRIPE_KEY`; made by `scripts/becky-wizard.sh` |
+| `/etc/becky-files/becky-files.toml` | a link to `server/becky-files.toml` in the running release |
+| `/var/lib/becky-files` (0700) | the service user's home: GPG key, password store with the Proton session, the CLI's cache |
+
+Deploy, from a checkout on forge (and by `services/auto-deploy` after a merge):
+
+```sh
+services/becky-files/becky-files-deploy.sh --dry-run
+services/becky-files/becky-files-deploy.sh
+```
+
+It also installs `pass` and `poppler-utils`, and the first time makes the service user's GPG key and password
+store. Until `/etc/becky-files/secrets.env` exists it installs without starting the service; the wizard then
+writes the keys, starts it and signs Proton Drive in.
+
+Look at it: `ssh root@159.195.35.169 'curl -s http://127.0.0.1:8770/health; journalctl -u becky-files -n 30'`.
+`/health` says only whether Gmail and Stripe are set up.
+
+Sign Proton Drive in again (a lapsed session shows in Becky's report as "not signed in"): the wizard's stage
+"Proton Drive", or on the server
+`runuser -u becky-files -- env -i HOME=/var/lib/becky-files PATH=/usr/bin:/bin PROTON_DRIVE_CREDENTIALS_STORE=pass /srv/becky-files/proton-drive/current/proton-drive auth login`
+and open the address it prints in your own browser.

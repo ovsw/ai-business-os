@@ -1,0 +1,165 @@
+"""The MCP server Becky's Boton connects to: a few fixed tools, behind one bearer token.
+
+Every tool works inside the root folder on Proton Drive (settings.root). There is no tool that sends,
+drafts, shares, deletes, moves or replaces anything.
+"""
+
+import hmac
+import logging
+
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .drive import Drive, DriveError, check_name, parts
+from .gmail import Gmail, GmailError
+from .settings import Settings
+from .stripe import Stripe, StripeError
+
+log = logging.getLogger("becky-files")
+ERRORS = (DriveError, GmailError, StripeError)
+
+INSTRUCTIONS = (
+    "Becky's file service. Paths are relative to the folder 'ROVST Export Contabilitate' on Proton Drive, "
+    "like 'Octombrie 2026/Facturi Primite/Vercel'. Saves never replace a file that is there; nothing can be deleted."
+)
+
+
+def failed(e: Exception) -> dict:
+    return {"ok": False, "error": str(e)}
+
+
+def build(settings: Settings) -> FastMCP:
+    drive, gmail, stripe = Drive(settings), Gmail(settings), Stripe(settings)
+    mcp = FastMCP("becky-files", instructions=INSTRUCTIONS, stateless_http=True, json_response=True,
+                  transport_security=TransportSecuritySettings(
+                      enable_dns_rebinding_protection=True,
+                      allowed_hosts=["127.0.0.1:*", "localhost:*"], allowed_origins=[]))
+
+    @mcp.tool()
+    async def drive_list(path: str = "") -> dict:
+        """List a folder: its subfolders and files with their sizes. path '' is the root folder."""
+        try:
+            return {"ok": True, "path": path, "items": [i.as_dict() for i in await drive.items(path, fresh=True)]}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def drive_read(path: str) -> dict:
+        """The text of one file: a CSV or text file as it is, a PDF as its text (layout kept)."""
+        try:
+            return {"ok": True, "path": path, "text": await drive.read_text(path)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def drive_make_folder(path: str) -> dict:
+        """Make a folder, and each missing folder on the way to it. Folders already there are kept."""
+        try:
+            return {"ok": True, "made": await drive.make_folder(path)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def drive_copy(source: str, folder: str) -> dict:
+        """Copy one file into another folder under the same name. Never replaces a file of that name."""
+        try:
+            return {"ok": True, "result": await drive.copy(source, folder)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def gmail_search(query: str, max_results: int = 10) -> dict:
+        """Search Gmail (Gmail's search syntax, e.g. 'from:billing@basecamp.com after:2026/09/20 before:2026/10/05').
+        Each message: id, from, to, subject, date and its attachments' names and sizes. At most 25."""
+        try:
+            return {"ok": True, "messages": await gmail.search(query, max_results)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def gmail_read(message_id: str) -> dict:
+        """One message: who, when, subject, its text and its attachments' names."""
+        try:
+            return {"ok": True, "message": await gmail.read(message_id, settings.max_read_chars)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def save_gmail_attachment(message_id: str, filename: str, folder: str, save_as: str = "") -> dict:
+        """Save one attachment of a Gmail message (by its file name, as gmail_read lists it) into a folder.
+        save_as gives it another name. Never replaces a file of that name."""
+        try:
+            name, data = await gmail.attachment(message_id, filename)
+            target = check_name(save_as or name)
+            parts(folder)
+            return {"ok": True, "file": f"{folder.strip('/')}/{target}", "result": await drive.put(folder, target, data)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def save_stripe_invoices(month: str, folder: str) -> dict:
+        """Save the PDF of every finalized Stripe invoice whose invoice date is in month ('2026-10') into folder,
+        as 'Invoice <number>.pdf'. Lists each with its client, total and status."""
+        try:
+            done = []
+            for inv in await stripe.invoices(month):
+                name = check_name(f"Invoice {inv['number']}.pdf")
+                if not inv["pdf"]:
+                    result = "no PDF at Stripe"
+                elif await drive.exists(folder, name, fresh=True):
+                    result = "already there, left as it is"
+                else:
+                    result = await drive.put(folder, name, await stripe.pdf(inv["pdf"]))
+                done.append({"number": inv["number"], "customer": inv["customer"], "total": inv["total"],
+                             "currency": inv["currency"], "status": inv["status"], "file": name, "result": result})
+            return {"ok": True, "month": month, "invoices": done}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def save_stripe_reports(month: str, folder: str) -> dict:
+        """Make the five Stripe Balance reports of month ('2026-10', time zone Europe/Bucharest) and save the CSVs
+        into folder. The itemized activity report carries each payment's invoice number and client.
+        Takes a minute or two. Files already there are left as they are."""
+        try:
+            saved = []
+            for name, data in await stripe.reports(month):
+                saved.append({"file": name, "result": await drive.put(folder, name, data)})
+            return {"ok": True, "month": month, "reports": saved}
+        except ERRORS as e:
+            return failed(e)
+
+    return mcp
+
+
+class BearerOnly:
+    """Every request but GET /health needs 'Authorization: Bearer <BECKY_FILES_TOKEN>'."""
+
+    def __init__(self, app: ASGIApp, token: str):
+        self.app, self.token = app, token.encode()
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path") != "/health":
+            got = dict(scope.get("headers") or []).get(b"authorization", b"")
+            if not hmac.compare_digest(got, b"Bearer " + self.token):
+                await JSONResponse({"error": "unauthorized"}, status_code=401)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def create_app(settings: Settings) -> Starlette:
+    mcp = build(settings)
+    inner = mcp.streamable_http_app()
+
+    async def health(_request):
+        return JSONResponse({"ok": True, "gmail": settings.gmail_ready, "stripe": settings.stripe_ready})
+
+    app = Starlette(routes=[Route("/health", health), Mount("/", app=inner)],
+                    middleware=[Middleware(BearerOnly, token=settings.token)],
+                    lifespan=lambda _app: mcp.session_manager.run())
+    return app

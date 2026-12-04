@@ -17,6 +17,7 @@ The same value under more than one name or in more than one file. Change one, ch
 | The STB-R PM's fleet gateway token | forge `secrets.env`: `T3_FLEET_GATEWAY_TOKEN_STB_R_PM`. Also in Botons' database on the server, as the PM's `fleet` connector. |
 | The CPC-R PM's Magoris token and fleet gateway token | forge `secrets.env`: `MAGORIS_TOKEN_CPC_R_PM` and `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM`. Also in Botons' database on the server, as the manager's `tuff-cpc-r` and `fleet-cpc-r` connectors. |
 | Lois's Magoris token | forge `secrets.env`: `MAGORIS_TOKEN_LOIS`. Also in Botons' database on the server, as Lois's `tuff-lois` connector. |
+| Becky's file service key and her Gmail and Stripe keys | forge `secrets.env` and server `/etc/becky-files/secrets.env`: `BECKY_FILES_TOKEN`, `BECKY_GMAIL_CLIENT_ID`, `BECKY_GMAIL_CLIENT_SECRET`, `BECKY_GMAIL_REFRESH_TOKEN`, `BECKY_STRIPE_KEY`, all written by `scripts/becky-wizard.sh`. `BECKY_FILES_TOKEN` and `BECKY_STRIPE_KEY` are also in Botons' database on the server, as Becky's `becky-files` and `stripe-becky` connectors (`services/botons-server/becky-botons.py` puts them there). |
 | Magoris's webhook secret for the relay | forge `secrets.env` and server `/etc/hook-relay/secrets.env`: `HOOK_RELAY_TUFF_SECRET`. Also set in Magoris, on the webhook itself. |
 | The key of the PM's wake-up routine | forge `secrets.env` and server `/etc/hook-relay/secrets.env`: `HOOK_RELAY_TUFF_ROUTINE_KEY`. Botons made it (the routine "Tuff wake-up"). It is a paired device's token: it opens all of Botons' API, not only the wake-up. |
 
@@ -40,6 +41,7 @@ The copies in forge's `secrets.env` of tokens that only the server uses are the 
 | `MAGORIS_TOKEN_OVI` | Ovi's own Magoris API token (made by him in Magoris, 2026-11-27): `basecamp-copy` (`magoris/server/scripts/basecampCopy.ts`) copies Basecamp projects in as him. |
 | `MAGORIS_TOKEN_CPC_R_PM`, `T3_FLEET_GATEWAY_TOKEN_CPC_R_PM` | The CPC-R PM (`prompts/cpc-r-pm`), made by `services/magoris/pm-add.py`: spares of its Botons connectors. |
 | `MAGORIS_TOKEN_LOIS` | Lois, the Chief of Staff bot in Botons (not the Grok Bot of the same name, which is being phased out): the spare of her Botons connector `tuff-lois`. Her seat in Magoris is the agent "Lois", made 2026-11-27 with `magoris/server/src/agentSeat.ts`. |
+| `BECKY_FILES_TOKEN`, `BECKY_GMAIL_CLIENT_ID`, `BECKY_GMAIL_CLIENT_SECRET`, `BECKY_GMAIL_REFRESH_TOKEN`, `BECKY_STRIPE_KEY` | Becky, the month-end paperwork Worker (`prompts/becky`, issue #258): the key of her file service (`services/becky-files`); its Google sign-in client (project `claude-ai-os`, Desktop app) and Ovi's Gmail consent, read-only (`gmail.readonly`); a Stripe Agent restricted key with Read permissions only. Spares of the server's copies; `services/botons-server/becky-botons.py` reads the two connector keys from here. |
 | `TELEGRAM_GATEWAY_TOKEN` | The Telegram gateway on forge (`services/telegram-mcp-gateway`) and the relay's Telegram source. |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram tools on forge, outside this repo. |
 | `TUFF_BACKUP_TOKEN` | `services/tuff-backup` and the move script. Goes with Tuff (#81). |
@@ -71,6 +73,8 @@ The copies in forge's `secrets.env` of tokens that only the server uses are the 
 | `/etc/hook-relay/claude-oauth-token` | The server's Claude token, the whole file | The relay's Claude, through `hook-relay-claude` |
 | `/etc/hook-relay/tuff-claude-mcp.json` | Claude's Magoris connector: address and `Authorization` header | The relay's Claude |
 | `/etc/hook-relay/hook-relay.toml` | No secrets: a link into the running release | The hook relay |
+| `/etc/becky-files/secrets.env` (0600 root) | `BECKY_FILES_TOKEN`, `BECKY_GMAIL_CLIENT_ID`, `BECKY_GMAIL_CLIENT_SECRET`, `BECKY_GMAIL_REFRESH_TOKEN`, `BECKY_STRIPE_KEY` | Becky's file service (`becky-files`). Written over ssh by `scripts/becky-wizard.sh`. |
+| `/etc/becky-files/becky-files.toml` | No secrets: a link into the running release | Becky's file service |
 | `/etc/t3-fleet-gateway/config.json` | No secrets: a link into the running release | The fleet gateway |
 
 Secrets on the server that are not in `/etc`:
@@ -79,7 +83,8 @@ Secrets on the server that are not in `/etc`:
 |---|---|
 | `/var/lib/t3-fleet-gateway/data` (`gateway.db`, `gateway.key`) | The fleet gateway's callers' tokens (hashed), forge's T3 credential (in plain text) and the key that signs its approval codes. In the nightly backup since #101. |
 | `/var/lib/t3-fleet-gateway/.ssh` | The key the gateway uses to reach forge for pairing |
-| `/var/lib/botons/.botons/botons.db` | Botons' connector tokens (the PM's Magoris and fleet tokens) and its own sign-ins. In the nightly backup. |
+| `/var/lib/botons/.botons/botons.db` | Botons' connector tokens (the PM's Magoris and fleet tokens, Becky's file service and Stripe keys) and its own sign-ins. In the nightly backup. |
+| `/var/lib/becky-files` (`.gnupg`, `.password-store`) | The Proton Drive session of Becky's file service (Ovi's Proton account), in `pass` under a GPG key of the `becky-files` user with no passphrase. Not in the nightly backup: a new server signs in again with the wizard. |
 | Magoris's database | Agents' tokens (hashed) and the GitHub connection, encrypted with `ENCRYPTION_KEY` |
 
 ## Old copies
