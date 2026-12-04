@@ -216,31 +216,37 @@ TOTAL_STAGES=7
 banner "Becky: Gmail, Stripe and Proton Drive for the month-end paperwork"
 
 # ── 1 ─────────────────────────────────────────────────────────────────────
-stage "Google: the Gmail API and the sign-in screen"
-say "Becky reads Gmail read-only through a Google sign-in client of our own, in the"
-say "Google Cloud project $GCP_PROJECT (the one Lois's wizard used)."
-if gcloud services enable gmail.googleapis.com gmailmcp.googleapis.com --project "$GCP_PROJECT" >/dev/null 2>&1; then
-  printf '  %s✓%s Gmail API and Gmail MCP API are on in %s\n' "$GREEN" "$RESET" "$GCP_PROJECT"
-else
-  warn "could not turn them on from here; turn them on in the browser:"
-  link "https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=$GCP_PROJECT"
-  step "Enable. Then the same for the Gmail MCP API:"
-  link "https://console.cloud.google.com/apis/library/gmailmcp.googleapis.com?project=$GCP_PROJECT"
+stage "Google: gcloud signed in, the Gmail API on"
+say "The wizard turns the Gmail API on itself, in the Google Cloud project $GCP_PROJECT,"
+say "with gcloud on forge. That needs gcloud's sign-in to be current."
+if ! gcloud auth print-access-token >/dev/null 2>&1; then
+  say ""
+  say "gcloud's sign-in has lapsed (Google asks again from time to time). It prints a link:"
+  step "open it, sign in as ovi@ovswebsites.com, Allow, and paste the code it gives back here."
+  gcloud auth login ovi@ovswebsites.com --no-launch-browser || warn "gcloud is still not signed in."
 fi
-say ""
-say "The sign-in screen must be for your organisation only (Internal), so the sign-in never lapses:"
-link "https://console.cloud.google.com/auth/audience?project=$GCP_PROJECT"
-step "Google Auth Platform → Audience: User type must say Internal."
-step "If it says External: Make internal. (If Google asks for Branding first, give the app"
-step "a name like 'OVS agents' and your address, then come back to Audience.)"
-pause "Press Enter when the Gmail API is on and the user type is Internal."
+if gcloud services enable gmail.googleapis.com --project "$GCP_PROJECT" >/dev/null 2>&1; then
+  printf '  %s✓%s the Gmail API is on in %s\n' "$GREEN" "$RESET" "$GCP_PROJECT"
+else
+  warn "gcloud could not turn it on; turn it on in the browser (Enable):"
+  link "https://console.cloud.google.com/apis/library/gmail.googleapis.com?project=$GCP_PROJECT"
+  pause "Press Enter when the Gmail API is on."
+fi
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "Google: Becky's sign-in client"
+stage "Google: Becky's sign-in client (by hand: Google has no command or API for it)"
+say "Becky reads Gmail read-only through a sign-in client of our own. Google lets you make one"
+say "and set who may use it only on these two pages."
+say ""
+say "1. Who may sign in: your organisation only (Internal), so the sign-in never lapses."
+link "https://console.cloud.google.com/auth/audience?project=$GCP_PROJECT"
+step "User type must say Internal. If it says External: Make internal."
+say ""
+say "2. The client:"
 link "https://console.cloud.google.com/auth/clients/create?project=$GCP_PROJECT"
 step "Application type: Desktop app.   Name: Becky (month-end paperwork)."
-step "If the page shows 'Use this client for an AI-powered agent', tick it."
-step "Create. Copy the Client ID, then the Client secret."
+step "If the page shows 'Use this client for an AI-powered agent', tick it. Create."
+step "Copy the Client ID, then the Client secret."
 ask BECKY_GMAIL_CLIENT_ID "Paste the Client ID (ends .apps.googleusercontent.com):"
 ask_secret BECKY_GMAIL_CLIENT_SECRET "Paste the Client secret (hidden):"
 write_env BECKY_GMAIL_CLIENT_ID "$BECKY_GMAIL_CLIENT_ID"
@@ -305,7 +311,7 @@ PY
 fi
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
-stage "Stripe: Becky's read-only key"
+stage "Stripe: Becky's read-only key (by hand: Stripe makes keys only in its dashboard)"
 link "https://dashboard.stripe.com/apikeys"
 step "Create restricted key → choose 'Authorizing agent access to your account'."
 step "Key name: Becky (month-end paperwork). Start from no permissions."
