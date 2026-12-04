@@ -50,8 +50,18 @@ tell() {  # a desktop notice (not a window), and the journal
 # The Proton CLI on the server, as Becky's file service's user (its session).
 remote_pd='runuser -u becky-files -- env -i HOME=/var/lib/becky-files PATH=/usr/bin:/bin PROTON_DRIVE_CREDENTIALS_STORE=pass '"$PD"
 
+failed=() lapsed=()
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# The notices go out however the run ends (a failed upload included), and the run keeps its exit status.
+finish() {
+  local status=$?
+  rm -rf "$tmp"
+  ((${#lapsed[@]})) && tell "The billing login has lapsed for: ${lapsed[*]}. Sign in again: $EOM/setup/login-wizard.sh"
+  ((${#failed[@]})) && tell "Could not fetch: ${failed[*]} (journalctl --user -u becky-portals). Becky lists them as missing."
+  ((status)) && tell "Stopped with an error (journalctl --user -u becky-portals); Becky lists what is missing."
+  exit "$status"
+}
+trap finish EXIT
 mkdir -p "$tmp/$folder/Facturi Primite"
 
 # The bank files of the month, for the payment dates the tool looks for (it reads them from its month folder).
@@ -91,7 +101,6 @@ if lock=$(readlink "$PROFILE/SingletonLock" 2>/dev/null); then
   fi
 fi
 
-failed=() lapsed=()
 for name in "${want[@]}"; do
   if out=$(cd "$EOM" && EOM_ROOT="$tmp" timeout 300 uv run --quiet eom portal "$name" --month "$month" 2>&1); then
     say "$name: $(tail -n1 <<<"$out")"
@@ -118,11 +127,7 @@ if ((${#files[@]})); then
       $remote_pd filesystem create-folder \"\$base/Facturi Primite\" \"\$prov\" >/dev/null 2>&1 || true
       for f in \"\$dir\"*.pdf; do
         $remote_pd filesystem upload \"\$f\" \"\$base/Facturi Primite/\$prov\" -f skip -t >/dev/null
-        echo \"becky-portals: \$prov/\$(basename \"\$f\") is in $dest/Facturi Primite\"
+        echo \"becky-portals: \$prov/\$(basename \"\$f\") is in \$path\"
       done
     done"
 fi
-
-((${#lapsed[@]})) && tell "The billing login has lapsed for: ${lapsed[*]}. Sign in again: $EOM/setup/login-wizard.sh"
-((${#failed[@]})) && tell "Could not fetch: ${failed[*]} (journalctl --user -u becky-portals). Becky lists them as missing."
-exit 0
