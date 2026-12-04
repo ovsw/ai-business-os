@@ -221,9 +221,11 @@ say "The wizard turns the Gmail API on itself, in the Google Cloud project $GCP_
 say "with gcloud on forge. That needs gcloud's sign-in to be current."
 if ! gcloud auth print-access-token >/dev/null 2>&1; then
   say ""
-  say "gcloud's sign-in has lapsed (Google asks again from time to time). It prints a link:"
-  step "open it, sign in as ovi@ovswebsites.com, Allow, and paste the code it gives back here."
-  gcloud auth login ovi@ovswebsites.com --no-launch-browser || warn "gcloud is still not signed in."
+  say "gcloud's sign-in has lapsed (Google asks again from time to time)."
+  step "Open the link printed just below, sign in as ovi@ovswebsites.com and Allow."
+  step "Google then shows a code: paste it here. (Never type your password here.)"
+  # --force: without it gcloud asks for the Google password in the terminal instead of printing a link.
+  gcloud auth login ovi@ovswebsites.com --force --no-launch-browser || warn "gcloud is still not signed in."
 fi
 if gcloud services enable gmail.googleapis.com --project "$GCP_PROJECT" >/dev/null 2>&1; then
   printf '  %s✓%s the Gmail API is on in %s\n' "$GREEN" "$RESET" "$GCP_PROJECT"
