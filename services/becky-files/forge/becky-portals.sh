@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Becky's web invoices (issue #258). On forge: the invoices that never come by email (Setapp, shadcnblocks,
+# Raster and, from the 6th, Stripe's fee invoice) are downloaded by the month-end tool's hidden browser
+# (/work/dev/ovs/end-of-month-paperwork, `uv run eom portal`, with the billing logins kept in
+# ~/.config/ovs/billing-browser) and put into the month's folder on Proton Drive, in
+# "Facturi Primite/<provider>", where Becky counts them. Nothing opens on the screen.
+#
+#   services/becky-files/forge/becky-portals.sh [--dry-run] [YYYY-MM]     (default: last month)
+#
+# Run by becky-portals.timer on the 2nd and the 8th at 08:30, before Becky's routines at 09:00.
+# Only adds files: an upload of a name already in the folder is skipped. A login that has lapsed shows on the
+# desktop with the command that fixes it.
+set -euo pipefail
+
+EOM=/work/dev/ovs/end-of-month-paperwork
+SERVER=root@159.195.35.169
+PD=/srv/becky-files/proton-drive/current/proton-drive
+ROOT="/my-files/*Sorted/ROVST Export Contabilitate"
+PROFILE="$HOME/.config/ovs/billing-browser"
+LUNI=(Ianuarie Februarie Martie Aprilie Mai Iunie Iulie August Septembrie Octombrie Noiembrie Decembrie)
+# portal | words in the bank line (as in prompts/becky/instructions.md)
+PORTALS=("setapp|MACPAW|SETAPP" "shadcnblocks|SHADCNBLOCKS" "raster|RASTER")
+
+dry=0
+month=""
+for a in "$@"; do
+  case $a in
+    --dry-run) dry=1 ;;
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]) month=$a ;;
+    *) echo "usage: $0 [--dry-run] [YYYY-MM]" >&2; exit 2 ;;
+  esac
+done
+[[ -n $month ]] || month=$(date -d "$(date +%Y-%m-01) -1 day" +%Y-%m)
+y=${month%-*}; m=$((10#${month#*-}))
+folder="${LUNI[m - 1]} $y"
+
+say() { echo "becky-portals: $*"; }
+tell() {  # a desktop notice (not a window), and the journal
+  say "$*"
+  command -v notify-send >/dev/null && notify-send -a "Becky" "Becky's web invoices" "$*" 2>/dev/null || true
+}
+# The Proton CLI on the server, as Becky's file service's user (its session).
+remote_pd='runuser -u becky-files -- env -i HOME=/var/lib/becky-files PATH=/usr/bin:/bin PROTON_DRIVE_CREDENTIALS_STORE=pass '"$PD"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/$folder/Facturi Primite"
+
+# The bank files of the month, for the payment dates the tool looks for (it reads them from its month folder).
+for sub in "Lista Tranzactii" "Extrase Cont"; do
+  ssh -o BatchMode=yes "$SERVER" "d=\$(mktemp -d) && chown becky-files \"\$d\" && $remote_pd filesystem download $(printf %q "$ROOT/$folder/$sub") \"\$d\" >/dev/null 2>&1; tar -C \"\$d\" -cf - . ; rm -rf \"\$d\"" \
+    | tar -C "$tmp/$folder" -xf - 2>/dev/null || true
+done
+csv=$(find "$tmp/$folder/Lista Tranzactii" -iname '*.csv' 2>/dev/null | head -n1 || true)
+if [[ -z $csv ]] || [[ -z $(find "$tmp/$folder/Extrase Cont" -iname '*.pdf' 2>/dev/null | head -n1) ]]; then
+  say "$folder: the bank files are not in its folder on Proton Drive yet; nothing to fetch"
+  exit 0
+fi
+
+want=()
+for p in "${PORTALS[@]}"; do
+  IFS='|' read -r name words <<<"$p"
+  grep -qiE "$words" "$csv" && want+=("$name")
+done
+# Stripe's fee invoice for M comes out around the 6th of the next month.
+if [[ $(date +%Y%m%d) -ge $(date -d "$y-$(printf %02d "$m")-01 +1 month +5 days" +%Y%m%d) ]]; then
+  want+=("stripe-tax")
+fi
+if ((${#want[@]} == 0)); then
+  say "$folder: no payment to a billing website this month"
+  exit 0
+fi
+if ((dry)); then
+  say "$folder: would fetch ${want[*]} and put them in $folder/Facturi Primite on Proton Drive"
+  exit 0
+fi
+
+# A lock left by a browser that is gone (a crash, a closed laptop) is not a browser that is open.
+if lock=$(readlink "$PROFILE/SingletonLock" 2>/dev/null); then
+  pid=${lock##*-}
+  if [[ ${lock%-*} == "$(hostname)" ]] && ! kill -0 "$pid" 2>/dev/null; then
+    rm -f "$PROFILE/SingletonLock" "$PROFILE/SingletonCookie" "$PROFILE/SingletonSocket"
+  fi
+fi
+
+failed=() lapsed=()
+for name in "${want[@]}"; do
+  if out=$(cd "$EOM" && EOM_ROOT="$tmp" timeout 300 uv run --quiet eom portal "$name" --month "$month" 2>&1); then
+    say "$name: $(tail -n1 <<<"$out")"
+  elif grep -q "not logged in" <<<"$out"; then
+    lapsed+=("$name")
+  else
+    failed+=("$name")
+    say "$name failed: $(grep -v '^ ' <<<"$out" | tail -n2 | tr '\n' ' ' | cut -c1-300)"
+  fi
+done
+
+# Into the month's folder on Proton Drive: each provider's folder made when missing, uploads never replace.
+shopt -s nullglob
+files=("$tmp/$folder/Facturi Primite"/*/*.pdf)
+if ((${#files[@]})); then
+  tar -C "$tmp/$folder/Facturi Primite" -cf - . | ssh -o BatchMode=yes "$SERVER" "
+    set -e; d=\$(mktemp -d); trap 'rm -rf \"\$d\"' EXIT; tar -C \"\$d\" -xf -; chown -R becky-files \"\$d\"
+    base=$(printf %q "$ROOT/$folder")
+    $remote_pd filesystem create-folder $(printf %q "$ROOT") $(printf %q "$folder") >/dev/null 2>&1 || true
+    $remote_pd filesystem create-folder \"\$base\" 'Facturi Primite' >/dev/null 2>&1 || true
+    for dir in \"\$d\"/*/; do
+      prov=\$(basename \"\$dir\")
+      $remote_pd filesystem create-folder \"\$base/Facturi Primite\" \"\$prov\" >/dev/null 2>&1 || true
+      for f in \"\$dir\"*.pdf; do
+        $remote_pd filesystem upload \"\$f\" \"\$base/Facturi Primite/\$prov\" -f skip -t >/dev/null
+        echo \"becky-portals: \$prov/\$(basename \"\$f\") is in $folder/Facturi Primite\"
+      done
+    done"
+fi
+
+((${#lapsed[@]})) && tell "The billing login has lapsed for: ${lapsed[*]}. Sign in again: $EOM/setup/login-wizard.sh"
+((${#failed[@]})) && tell "Could not fetch: ${failed[*]} (journalctl --user -u becky-portals). Becky lists them as missing."
+exit 0

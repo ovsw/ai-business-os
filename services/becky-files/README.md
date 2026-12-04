@@ -81,3 +81,29 @@ Sign Proton Drive in again (a lapsed session shows in Becky's report as "not sig
 "Proton Drive", or on the server
 `runuser -u becky-files -- env -i HOME=/var/lib/becky-files PATH=/usr/bin:/bin PROTON_DRIVE_CREDENTIALS_STORE=pass /srv/becky-files/proton-drive/current/proton-drive auth login`
 and open the address it prints in your own browser.
+
+## The web invoices, on forge
+
+Setapp, shadcnblocks and Raster never email their invoices, and Stripe's fee invoice has no API. Forge downloads
+them with the month-end tool's hidden browser (`/work/dev/ovs/end-of-month-paperwork`, `uv run eom portal`, the
+billing logins in `~/.config/ovs/billing-browser`) and uploads them over ssh, as this service's user, into the
+month's `Facturi Primite/<provider>` on Proton Drive. Only the portals with a payment in the month's bank CSV run;
+Stripe's fee invoice from the 6th of the next month. Uploads never replace a file.
+
+```sh
+services/becky-files/forge/becky-portals.sh --dry-run [YYYY-MM]   # what it would fetch (default: last month)
+services/becky-files/forge/becky-portals.sh [YYYY-MM]
+journalctl --user -u becky-portals -n 30
+```
+
+On the 2nd and the 8th at 08:30 (`becky-portals.timer`, `Persistent=true`, so a forge that was off runs it when
+it is on again). Install, like the auto-deploy, as links into the main checkout:
+
+```sh
+ln -s /work/dev/ovs/ai-business-os/services/becky-files/forge/becky-portals.service ~/.config/systemd/user/
+ln -s /work/dev/ovs/ai-business-os/services/becky-files/forge/becky-portals.timer ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now becky-portals.timer
+```
+
+A lapsed login shows on forge's desktop with the command that fixes it: `/work/dev/ovs/end-of-month-paperwork/setup/login-wizard.sh`
+(Ovi starts it; it opens the billing browser).

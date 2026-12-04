@@ -1,0 +1,10 @@
+[Unit]
+Description=Becky's web invoices on the 2nd and the 8th, before her routines at 09:00
+
+[Timer]
+OnCalendar=*-*-02,08 08:30:00
+# Forge may be off then: run as soon as it is on again.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

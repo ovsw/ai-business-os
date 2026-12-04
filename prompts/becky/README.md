@@ -47,10 +47,13 @@ Agent key (Read permissions only), the Proton Drive sign-in on the server. The k
 `~/.config/ovs/secrets.env` and `/etc/becky-files/secrets.env` (`services/SECRETS.md`).
 
 Each month, Ovi exports the Banca Transilvania statements (PDF) into `Extrase Cont` and the transactions
-CSV into `Lista Tranzactii` of the month's folder, and downloads Stripe's fee invoice into its
-`Facturi Primite/Stripe` folder after Stripe's email (Stripe has no API for it). Invoices that never come by
-email (Setapp, shadcnblocks, Raster, Relume) are listed in her report as missing, with their billing pages;
-what Ovi puts in a provider's folder himself she counts.
+CSV into `Lista Tranzactii` of the month's folder, the Relume invoices into
+`Facturi Primite/Relume` (they reach no mailbox Becky reads). The invoices that never come by email from
+Setapp, shadcnblocks and Raster, and Stripe's fee invoice, are downloaded on forge by the month-end tool's hidden
+browser on the 2nd and the 8th at 08:30, before her routines (`services/becky-files/forge/`). When a billing
+login has lapsed, forge's desktop says so; Ovi signs in again with
+`/work/dev/ovs/end-of-month-paperwork/setup/login-wizard.sh`. Anything still not there is in her report as
+missing, with its billing page; what Ovi puts in a provider's folder himself she counts.
 
 ## Asking her
 
