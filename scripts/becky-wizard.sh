@@ -315,7 +315,7 @@ fi
 # ── 4 ─────────────────────────────────────────────────────────────────────
 stage "Stripe: Becky's read-only key (by hand: Stripe makes keys only in its dashboard)"
 link "https://dashboard.stripe.com/apikeys"
-step "Create restricted key → choose 'Authorizing agent access to your account'."
+step "Create restricted key → 'Giving an AI agent access to operate your account' (Stripe's AI connector takes only these from 2027-01-11)."
 step "Key name: Becky (month-end paperwork). Start from no permissions."
 step "Set to Read, and nothing else: Invoices, Customers, Charges, Payouts,"
 step "Balance transactions (Balance), Report runs and report types, Files."
