@@ -33,9 +33,10 @@ def attachments(msg: dict) -> list[dict]:
     out = []
     for p in _walk(msg.get("payload", {}) or {}):
         body = p.get("body", {}) or {}
-        if p.get("filename") and body.get("attachmentId"):
+        # Gmail gives an attachment's bytes by id, or (small ones) in the part itself.
+        if p.get("filename") and (body.get("attachmentId") or body.get("data")):
             out.append({"filename": p["filename"], "mimeType": p.get("mimeType", ""), "size": body.get("size", 0),
-                        "attachmentId": body["attachmentId"]})
+                        "attachmentId": body.get("attachmentId", ""), "data": body.get("data", "")})
     return out
 
 
@@ -131,8 +132,10 @@ class Gmail:
         a = match[0]
         if int(a.get("size") or 0) > self.s.max_file_bytes:
             raise GmailError(f"'{filename}' is larger than {self.s.max_file_bytes} bytes")
-        data = await self._get(f"/messages/{_id(message_id)}/attachments/{a['attachmentId']}")
-        raw = data.get("data", "")
+        if a["attachmentId"]:
+            raw = (await self._get(f"/messages/{_id(message_id)}/attachments/{a['attachmentId']}")).get("data", "")
+        else:
+            raw = a["data"]
         return a["filename"], base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
 
 

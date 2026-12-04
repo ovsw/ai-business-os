@@ -133,7 +133,8 @@ if [ ! -f /var/lib/becky-files/.password-store/.gpg-id ]; then
 fi
 
 install -m 0644 "$new/server/becky-files.service" /etc/systemd/system/becky-files.service
-old=$(readlink -f "$base/current" 2>/dev/null || true)
+# -e: empty on a first deploy (with -f, a missing current resolves to itself and a go-back would loop it).
+old=$(readlink -e "$base/current" 2>/dev/null || true)
 config=/etc/becky-files/becky-files.toml
 if [ ! -L "$config" ]; then
   ln -sfn "$base/current/server/becky-files.toml" "$config.new" && mv -T "$config.new" "$config"

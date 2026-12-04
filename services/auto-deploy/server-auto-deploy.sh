@@ -101,7 +101,8 @@ for p in "${PIECES[@]}"; do
   IFS='|' read -r name srv dir skip keys <<<"$p"
   short=$(awk -v d="$srv" '$1 == d { print $2 }' <<<"$live")
   # A piece never deployed (no /srv/<piece>/current yet, a new piece): its first deploy is main.
-  if [[ $short == new ]]; then
+  # Not Magoris: it needs its CI gate, and a Magoris with no release is a fault to look at by hand.
+  if [[ $short == new && $name != magoris ]]; then
     [[ $(cat "$state/$name.failed" 2>/dev/null || true) == "$main" ]] && continue
     if ((dry)); then say "$name: would make its first deploy, main ${main:0:7}"; continue; fi
     say "$name: first deploy, main ${main:0:7}"

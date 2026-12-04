@@ -28,6 +28,8 @@ COLUMNS = {
 }
 # Invoices are listed from this long before the month, then kept by their invoice date.
 LOOKBACK = 120 * 86400
+# An invoice made after the month with its date set back into it (effective_at) still belongs to the month.
+LOOKAHEAD = 62 * 86400
 
 
 class StripeError(Exception):
@@ -73,7 +75,7 @@ class Stripe:
         out, after = [], None
         async with httpx.AsyncClient(timeout=60) as client:
             while True:
-                params = {"created[gte]": start - LOOKBACK, "created[lt]": end, "limit": 100}
+                params = {"created[gte]": start - LOOKBACK, "created[lt]": end + LOOKAHEAD, "limit": 100}
                 if after:
                     params["starting_after"] = after
                 page = await self._call(client, "GET", "/v1/invoices", params=params)

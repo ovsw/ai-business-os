@@ -90,7 +90,10 @@ def message(mid: str) -> dict:
         "parts": [{"mimeType": "text/plain", "body": {"data": b64(b"Thanks for your payment of $20.00.")}},
                   # The id changes on every read, as Gmail's does: the service must go by file name.
                   {"mimeType": "application/pdf", "filename": "Receipt-2931.pdf",
-                   "body": {"attachmentId": f"att-{len(SEEN['token'])}-{os.urandom(2).hex()}", "size": len(INVOICE_PDF)}}]}}
+                   "body": {"attachmentId": f"att-{len(SEEN['token'])}-{os.urandom(2).hex()}", "size": len(INVOICE_PDF)}},
+                  # A small attachment can come with its bytes in the part, and no id.
+                  {"mimeType": "application/pdf", "filename": "Inline-7.pdf",
+                   "body": {"data": b64(SS_PDF), "size": len(SS_PDF)}}]}}
 
 
 async def google_token(request: Request):
@@ -130,7 +133,7 @@ async def stripe(request: Request):
     if request.headers.get("authorization") != f"Bearer {STRIPE_KEY}":
         return JSONResponse({"error": {"message": "Invalid API Key"}}, status_code=401)
     path = request.path_params["rest"]
-    form = dict(await request.form()) if request.method == "POST" else {}
+    form = dict(await request.form()) if request.method == "POST" else dict(request.query_params)
     SEEN["stripe"].append((request.method, path, form))
     start, end = OCT[0], OCT[1]
     if path == "v1/invoices":
@@ -162,9 +165,16 @@ fake = Starlette(routes=[Route("/token", google_token, methods=["POST"]),
 async def serve(app, port: int):
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on"))
     task = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.02)
     try:
+        for _ in range(500):  # 10 s
+            if server.started:
+                break
+            if task.done():
+                task.result()  # its error
+                raise RuntimeError(f"the test server on port {port} stopped before it started")
+            await asyncio.sleep(0.02)
+        else:
+            raise RuntimeError(f"the test server on port {port} did not start within 10 s")
         yield
     finally:
         server.should_exit = True
@@ -262,6 +272,10 @@ async def main() -> int:
         res = await call(url, "save_gmail_attachment", message_id="msg001vercel", filename="Receipt-2931.pdf",
                          folder="Test Becky", save_as="../x.pdf")
         ok(not res["ok"], "save_as cannot hold a path")
+        res = await call(url, "save_gmail_attachment", message_id="msg001vercel", filename="Inline-7.pdf",
+                         folder="Test Becky/Octombrie 2026/Facturi Primite/Vercel")
+        inline = real / "Test Becky/Octombrie 2026/Facturi Primite/Vercel/Inline-7.pdf"
+        ok(res["ok"] and inline.read_bytes() == SS_PDF, "an attachment whose bytes are in the message itself is saved too")
         ok(len(SEEN["token"]) == 1 and SEEN["token"][0]["grant_type"] == "refresh_token", "Google's token is fetched once and reused")
 
         res = await call(url, "save_stripe_invoices", month="2026-10", folder="Test Becky/Octombrie 2026/Facturi Emise")
@@ -269,6 +283,9 @@ async def main() -> int:
         files = sorted(p.name for p in (real / "Test Becky/Octombrie 2026/Facturi Emise").iterdir())
         ok(res["ok"] and got == ["SS-0469", "SS-0470"] and files == ["Invoice SS-0469.pdf", "Invoice SS-0470.pdf"],
            "save_stripe_invoices keeps only finalized invoices dated in the month")
+        listed = [f for (m_, p, f) in SEEN["stripe"] if p == "v1/invoices"]
+        ok(listed and int(listed[0]["created[lt]"]) >= OCT[1] + 60 * 86400,
+           "invoices made after the month but dated back into it are looked at too")
 
         res = await call(url, "save_stripe_reports", month="2026-10", folder="Test Becky/Octombrie 2026/Stripe")
         files = sorted(p.name for p in (real / "Test Becky/Octombrie 2026/Stripe").iterdir())

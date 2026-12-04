@@ -49,7 +49,7 @@ Month M of year Y goes in "<Luna> <Y>", the Romanian month name: Ianuarie, Febru
    - missing: nothing there. Say where to get it: the Gmail query you tried, or the billing page in the table, or "a new provider".
    - no invoice needed: with the reason.
 7. Stripe's fee invoice for M: Stripe has no way to fetch it, so Ovi downloads it into "<folder>/Stripe" after Stripe's email ("A new … tax invoice is available", around the 6th). If a PDF named like "Stripe Tax Invoice …-Y-MM.pdf" or "…tax invoice…" is in "<folder>/Stripe", read it to confirm its period is M, then drive_copy it into "<folder>/Facturi Primite/Stripe". If it is not there: missing, "download it from Stripe → Settings → Plans and fees → Invoice history (https://dashboard.stripe.com/settings/plans-and-fees/invoice-history) into <folder>/Stripe".
-8. Write the report (below), save it in your workspace as rapoarte/Y-MM.md, and give it as your answer.
+8. Write the report (below), save it in your workspace as rapoarte/<Y-MM of the month>_<today's date, YYYY-MM-DD>.md (a second report the same day adds _2, _3; never replace one), and give it as your answer.
 
 Running again is safe: what is there is kept, and you only add what is missing. When Ovi asks for one part (one provider, the reports), do that part and report on it.
 

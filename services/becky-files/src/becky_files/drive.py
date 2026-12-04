@@ -130,10 +130,16 @@ class Drive:
         for name in parts(rel):
             here = await self.exists("/".join(so_far), name)
             if here is None:
-                await self._cli("filesystem", "create-folder", self.remote("/".join(so_far)), name)
+                try:
+                    await self._cli("filesystem", "create-folder", self.remote("/".join(so_far)), name)
+                    made.append("/".join([*so_far, name]))
+                except DriveError:
+                    # Made since the parent's listing was kept: look again, uncached, before failing.
+                    here = await self.exists("/".join(so_far), name, fresh=True)
+                    if here is None:
+                        raise
                 self._forget("/".join(so_far))
-                made.append("/".join([*so_far, name]))
-            elif here.type != "folder":
+            if here is not None and here.type != "folder":
                 raise DriveError(f"'{'/'.join([*so_far, name])}' is a file, not a folder")
             so_far.append(name)
         return made
@@ -154,7 +160,8 @@ class Drive:
 
     async def read_text(self, rel: str) -> str:
         name, data = await self.read_bytes(rel)
-        return text_of(name, data, self.s.max_read_chars)
+        # pdftotext can take seconds: off the event loop, so other calls go on meanwhile.
+        return await asyncio.to_thread(text_of, name, data, self.s.max_read_chars)
 
     async def put(self, rel_folder: str, name: str, data: bytes) -> str:
         """Saves new bytes as folder/name; 'saved' or 'already there'. Never replaces."""
@@ -199,6 +206,8 @@ def text_of(name: str, data: bytes, limit: int) -> str:
             f.write(data)
             f.flush()
             r = subprocess.run(["pdftotext", "-layout", f.name, "-"], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            raise DriveError(f"pdftotext could not read '{name}': {r.stderr.strip()[:200] or 'exit ' + str(r.returncode)}")
         text = r.stdout
         if not text.strip():
             text = "(this PDF has no text layer: it is a scan or an image)"

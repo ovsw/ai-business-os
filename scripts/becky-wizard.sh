@@ -249,6 +249,7 @@ link "https://console.cloud.google.com/auth/clients/create?project=$GCP_PROJECT"
 step "Application type: Desktop app.   Name: Becky (month-end paperwork)."
 step "If the page shows 'Use this client for an AI-powered agent', tick it. Create."
 step "Copy the Client ID, then the Client secret."
+OLD_GMAIL_CLIENT_ID=$(_existing BECKY_GMAIL_CLIENT_ID || true)
 ask BECKY_GMAIL_CLIENT_ID "Paste the Client ID (ends .apps.googleusercontent.com):"
 ask_secret BECKY_GMAIL_CLIENT_SECRET "Paste the Client secret (hidden):"
 write_env BECKY_GMAIL_CLIENT_ID "$BECKY_GMAIL_CLIENT_ID"
@@ -256,7 +257,9 @@ write_env BECKY_GMAIL_CLIENT_SECRET "$BECKY_GMAIL_CLIENT_SECRET"
 
 # ── 3 ─────────────────────────────────────────────────────────────────────
 stage "Gmail: let Becky read (read-only)"
-if [[ -n "$(_existing BECKY_GMAIL_REFRESH_TOKEN || true)" ]] && ! confirm "Gmail is already signed in for Becky. Sign in again?"; then
+# A Gmail sign-in belongs to the client it was made with: a new client needs a new sign-in.
+if [[ -n "$(_existing BECKY_GMAIL_REFRESH_TOKEN || true)" && "$OLD_GMAIL_CLIENT_ID" == "$BECKY_GMAIL_CLIENT_ID" ]] \
+   && ! confirm "Gmail is already signed in for Becky. Sign in again?"; then
   say "Kept the sign-in you made before."
 else
   say "Open the address below in your browser, sign in as ovi@ovswebsites.com and Allow."
@@ -285,9 +288,13 @@ url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
     "scope": "https://www.googleapis.com/auth/gmail.readonly", "login_hint": "ovi@ovswebsites.com",
     "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
 print(f"\n  ↗ open {url}\n", flush=True)
-srv.timeout = 600
-while not got:
+import time
+deadline = time.monotonic() + 900
+while not got and time.monotonic() < deadline:
+    srv.timeout = max(1, deadline - time.monotonic())
     srv.handle_request()
+if not got:
+    sys.exit("  no answer from Google within 15 minutes; run the wizard again for this stage")
 if "code" not in got:
     sys.exit(f"  Google said: {got.get('error', 'no code')}")
 data = urllib.parse.urlencode({"code": got["code"], "client_id": cid, "client_secret": csec, "redirect_uri": redirect,
@@ -325,11 +332,12 @@ code_inv=$(curl -s -o /dev/null -w '%{http_code}' -u "$BECKY_STRIPE_KEY:" 'https
 code_rep=$(curl -s -o /dev/null -w '%{http_code}' -u "$BECKY_STRIPE_KEY:" 'https://api.stripe.com/v1/reporting/report_types/balance.summary.1')
 if [[ $code_inv == 200 && $code_rep == 200 ]]; then
   printf '  %s✓%s the key reads invoices and reports\n' "$GREEN" "$RESET"
+  write_env BECKY_STRIPE_KEY "$BECKY_STRIPE_KEY"
 else
-  warn "Stripe answered invoices $code_inv, reports $code_rep: a permission is missing. The key is kept; fix it in Stripe, then run this stage again."
+  # Not saved: a key that fails must not replace one that works, here or on the server.
+  warn "Stripe answered invoices $code_inv, reports $code_rep: a permission is missing. Not saved; add it to the key in Stripe, then run the wizard again and paste the same key."
   SKIPPED+=("Stripe key permissions (invoices $code_inv, reports $code_rep)")
 fi
-write_env BECKY_STRIPE_KEY "$BECKY_STRIPE_KEY"
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
 stage "Becky's file service: its key, onto the server"
@@ -344,8 +352,12 @@ if ssh -o BatchMode=yes -o ConnectTimeout=10 "$SERVER" "test -x $PD" 2>/dev/null
   for k in BECKY_FILES_TOKEN BECKY_GMAIL_CLIENT_ID BECKY_GMAIL_CLIENT_SECRET BECKY_GMAIL_REFRESH_TOKEN BECKY_STRIPE_KEY; do
     printf '%s=%s\n' "$k" "$(_existing "$k" || true)"
   done | ssh -o BatchMode=yes "$SERVER" 'umask 077; install -d -m 0750 -o root -g becky-files /etc/becky-files; cat > /etc/becky-files/secrets.env.new && mv /etc/becky-files/secrets.env.new /etc/becky-files/secrets.env && systemctl restart becky-files'
-  sleep 3
-  health=$(ssh -o BatchMode=yes "$SERVER" 'curl -fsS -m 5 http://127.0.0.1:8770/health' 2>/dev/null || true)
+  health=""
+  for _ in $(seq 1 15); do  # up to 30 s, as the deploy allows it to start
+    sleep 2
+    health=$(ssh -o BatchMode=yes "$SERVER" 'curl -fsS -m 5 http://127.0.0.1:8770/health' 2>/dev/null || true)
+    [[ $health == *'"gmail":true'*'"stripe":true'* ]] && break
+  done
   if [[ $health == *'"gmail":true'*'"stripe":true'* ]]; then
     printf '  %s✓%s the service runs on the server with Gmail and Stripe\n' "$GREEN" "$RESET"
     SERVER_OK=yes
