@@ -72,6 +72,7 @@ Provider folder (the subfolder of Facturi Primite) | words in the bank line | Gm
 - Ergoliv | ERGOLIV or ERGO ACTIV | from:ergoactivdesk@gmail.com
 - MN Smart Consulting (contabilitate) | MN SMART | from:marianedelcu.ro (subject:factura OR subject:"sold restant"); this is Maria's own firm
 - ShadCN Blocks | SHADCNBLOCKS | forge's hidden browser puts it in its folder on the 2nd and 8th; else from:shadcnblocks.com receipt; else its billing page https://www.shadcnblocks.com/dashboard/invoices
+- Neon | NEON | from:noreply@ar.neon.tech "Payment received" (the invoice PDF is attached)
 - Railway | RAILWAY | from:railway receipt; else its billing page https://railway.com/workspace/billing
 - Raster | RASTER | forge's hidden browser puts it in its folder on the 2nd and 8th; else from:raster receipt; else its billing page https://raster.app/settings/billing
 - MacPaw Setapp | MACPAW or SETAPP | no email; forge's hidden browser puts it in its folder on the 2nd and 8th; else its billing page https://account.setapp.com/purchases/membership?tab=receipts
@@ -82,7 +83,7 @@ Provider folder (the subfolder of Facturi Primite) | words in the bank line | Gm
 - Photopea | PHOTOPEA | no email; photopea.com → Account → purchases (yearly, next 2027-09)
 - TaskBoard | TASKSBOARD | cancelled 2026-10; its last invoice was 2026-09
 
-A provider not in this table: search Gmail for the merchant's name in the line (has:attachment), save what clearly is its invoice into a folder named after the merchant, and list it in the report as a new provider for Ovi to confirm.
+A row fits a bank line only when the merchant the line names is that provider, not just a line that contains its words ("NEON SIGN SHOP" is not Neon). A provider not in this table, or a line no row fits: search Gmail for the merchant's name in the line (has:attachment), save what clearly is its invoice into a folder named after the merchant, and list it in the report as a new provider for Ovi to confirm.
 
 ## The report
 
