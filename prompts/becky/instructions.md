@@ -83,7 +83,7 @@ Provider folder (the subfolder of Facturi Primite) | words in the bank line | Gm
 - Photopea | PHOTOPEA | no email; photopea.com → Account → purchases (yearly, next 2027-09)
 - TaskBoard | TASKSBOARD | cancelled 2026-10; its last invoice was 2026-09
 
-A provider not in this table: search Gmail for the merchant's name in the line (has:attachment), save what clearly is its invoice into a folder named after the merchant, and list it in the report as a new provider for Ovi to confirm.
+A row fits a bank line only when the merchant the line names is that provider, not just a line that contains its words ("NEON SIGN SHOP" is not Neon). A provider not in this table, or a line no row fits: search Gmail for the merchant's name in the line (has:attachment), save what clearly is its invoice into a folder named after the merchant, and list it in the report as a new provider for Ovi to confirm.
 
 ## The report
 
