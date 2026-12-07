@@ -56,6 +56,56 @@ it builds on and uses no number Tuff has or will.
 newest one here and exits 1 when there is one. Add a release here once it has
 been looked at.
 
+### 1.4.0 (looked at 2026-12-07)
+
+Tuff's [release notes](https://github.com/usetuff/tuff/releases/tag/v1.4.0).
+Tuff's public history squashes much of this release into commits named "Merge a
+working branch", so one commit is linked for several items. At this release our
+code at the places of the token item was still Tuff's 1.3.0: `labels.ts` is the
+same file, `overview.ts`, `push.ts` and the settings check in `projects.ts`
+differ only elsewhere, and `NEVER_VIA_MCP` (`shared-schema/src/permissions.ts`)
+has `project.member.remove` without `project.member.add`. Our `ws` is 8.21.3 and
+our `cross-spawn` 7.0.6, the versions Tuff moved from. The small fixes fit our
+files as they are or miss only by other changes around them. As before, the task
+screen, the task routes, the New window and the agent tools carry the work
+model, so an item that touches them needs more of our own writing. Events, the
+calendar, the timeline, folders, the room's shared panel, the runner and the Mac
+app are new files and 27 new migrations (343 to 369); none of it is in our code.
+
+| Item | Tuff's change | State |
+|---|---|---|
+| Security: through an API token, and so for an agent, nobody is added to a project, nobody is taken out of a channel, and a label, a sprint, a line of logged time or spend and a push device are not deleted; a project's name, description and mark need the right to change its settings, as its tools did | [6c5858e](https://github.com/usetuff/tuff/commit/6c5858e) | proposed |
+| Security: `ws` goes to 8.23.0, which closes its advisory for a flood of pings filling the server's memory (ours is 8.21.3) | [09c8792](https://github.com/usetuff/tuff/commit/09c8792) | proposed |
+| Security: `cross-spawn` goes to 7.1.2 through an override, which closes its advisory for batch files on Windows (ours is 7.0.6) | [ede6b20](https://github.com/usetuff/tuff/commit/ede6b20) | proposed |
+| A project has at most 50 lists and 200 labels, and a token copies at most 5 projects an hour, so a loop through a tool can't fill a project | [6c5858e](https://github.com/usetuff/tuff/commit/6c5858e), [1f21127](https://github.com/usetuff/tuff/commit/1f21127) | proposed |
+| Security of events: dates within 25 years of today, a repeat longer than the event, the time zone's canonical name, a changed link written to Activity, no Join link in a push through Apple or Google, several changes told as one (only matters with events, below) | [01483d3](https://github.com/usetuff/tuff/commit/01483d3), [b3cda2e](https://github.com/usetuff/tuff/commit/b3cda2e), [3c4025e](https://github.com/usetuff/tuff/commit/3c4025e) | proposed |
+| Dragging a card no longer selects the text it crosses | [f3f9be4](https://github.com/usetuff/tuff/commit/f3f9be4), [d81de61](https://github.com/usetuff/tuff/commit/d81de61) | proposed |
+| With a project's tools folded under its row in the sidebar, only the open tool is lit | [0f45d37](https://github.com/usetuff/tuff/commit/0f45d37) | proposed |
+| A task's due date and its repeat rule stay inside their field | [faf9ff3](https://github.com/usetuff/tuff/commit/faf9ff3) | proposed |
+| A picture that does not load shows its name in its place | [da1cd3c](https://github.com/usetuff/tuff/commit/da1cd3c) | proposed |
+| A task's ⋯ menu copies its link | [9cbc086](https://github.com/usetuff/tuff/commit/9cbc086) | proposed |
+| The person picker on a task offers only people who have joined the workspace | [d412104](https://github.com/usetuff/tuff/commit/d412104) | proposed |
+| A direct conversation with one other person or agent has no @ button | [ef1b839](https://github.com/usetuff/tuff/commit/ef1b839) | proposed |
+| Account, the workspace's settings, Server settings and the audit log have their scroll bar at the window's edge | [9d4b041](https://github.com/usetuff/tuff/commit/9d4b041) | proposed |
+| Agents change a few words in place, with `edit_doc` and `edits` on `update_task` and `update_post`, without losing what people typed meanwhile, and read bodies in the Markdown the tools write | [f0d3ea8](https://github.com/usetuff/tuff/commit/f0d3ea8) | proposed |
+| More agent tools: setting up a project (lists, labels, sprints, tools, mark), copying one, channels and conversations, links, logged time, reactions, watching | [6c5858e](https://github.com/usetuff/tuff/commit/6c5858e), [bed0192](https://github.com/usetuff/tuff/commit/bed0192) | proposed |
+| A task, a document and an announcement at one reading width of 660; pictures in them with a thin border | [d0557d2](https://github.com/usetuff/tuff/commit/d0557d2) | proposed |
+| A task's Copy as prompt becomes View as prompt, a window with the prompt and Copy | [721cf9e](https://github.com/usetuff/tuff/commit/721cf9e) | proposed |
+| One person on a task unless the project's settings say several | [e910270](https://github.com/usetuff/tuff/commit/e910270) | proposed |
+| Start dates on a task, beside Due | [f2914e1](https://github.com/usetuff/tuff/commit/f2914e1) | proposed |
+| Timeline, beside List and Board | [1f21127](https://github.com/usetuff/tuff/commit/1f21127), [68018ba](https://github.com/usetuff/tuff/commit/68018ba), [9952219](https://github.com/usetuff/tuff/commit/9952219) | proposed |
+| Events, with reminders before they start; agents read and write them | [56fdf9f](https://github.com/usetuff/tuff/commit/56fdf9f), [5feeb7d](https://github.com/usetuff/tuff/commit/5feeb7d), [b32cd8a](https://github.com/usetuff/tuff/commit/b32cd8a), [252348a](https://github.com/usetuff/tuff/commit/252348a) | proposed |
+| A Calendar for every project, and one in My Tasks; a task opened from a link opens over the board or calendar last looked at | [acb4839](https://github.com/usetuff/tuff/commit/acb4839), [cbe488c](https://github.com/usetuff/tuff/commit/cbe488c), [271dbc5](https://github.com/usetuff/tuff/commit/271dbc5), [22b8114](https://github.com/usetuff/tuff/commit/22b8114) | proposed |
+| A project's week: the day it starts on and its weekend | [24787c3](https://github.com/usetuff/tuff/commit/24787c3) | proposed |
+| The order of a project's tools is the project's, dragged by whoever can change them | [bf01d12](https://github.com/usetuff/tuff/commit/bf01d12) | proposed |
+| Folders in Files, four levels deep; Files as one list with a Type filter | [0aaed69](https://github.com/usetuff/tuff/commit/0aaed69), [8f0a44d](https://github.com/usetuff/tuff/commit/8f0a44d), [ac2265c](https://github.com/usetuff/tuff/commit/ac2265c), [2306037](https://github.com/usetuff/tuff/commit/2306037) | proposed |
+| A written document downloads as Markdown, PDF or HTML | [6588760](https://github.com/usetuff/tuff/commit/6588760), [03e8e46](https://github.com/usetuff/tuff/commit/03e8e46) | proposed |
+| What was shared in a room: its Media, Files and Links in a panel; closing a panel beside a room no longer makes its pictures jump | [f3283dd](https://github.com/usetuff/tuff/commit/f3283dd), [a80d076](https://github.com/usetuff/tuff/commit/a80d076), [ce04786](https://github.com/usetuff/tuff/commit/ce04786) | proposed |
+| Agents that run on your own computer through Tuff's runner (Claude Code, Codex, Grok Build, Cursor, Antigravity), their runs shown on the task, several agents on one task | [2c1c016](https://github.com/usetuff/tuff/commit/2c1c016), [7683a0d](https://github.com/usetuff/tuff/commit/7683a0d), [487686a](https://github.com/usetuff/tuff/commit/487686a), [4ff7bdb](https://github.com/usetuff/tuff/commit/4ff7bdb), [1cc6c0a](https://github.com/usetuff/tuff/commit/1cc6c0a), [a6de93e](https://github.com/usetuff/tuff/commit/a6de93e), [3d710ae](https://github.com/usetuff/tuff/commit/3d710ae) | proposed |
+| An agent's page in three tabs, with its CLI, model and whom it takes work from: Only me, Chosen people or Everyone | [480b30c](https://github.com/usetuff/tuff/commit/480b30c), [a97473e](https://github.com/usetuff/tuff/commit/a97473e) | proposed |
+| Fixes to features we skipped in 1.3.0: a Mermaid diagram on the dark theme, a room muted until Monday on a Monday morning | [896e000](https://github.com/usetuff/tuff/commit/896e000), [c344dd1](https://github.com/usetuff/tuff/commit/c344dd1) | proposed |
+| Tuff's Mac app and its sign-in, and a download page on Tuff's public site | [09eea60](https://github.com/usetuff/tuff/commit/09eea60), [ff74c70](https://github.com/usetuff/tuff/commit/ff74c70), [49e43bd](https://github.com/usetuff/tuff/commit/49e43bd), [83ac37e](https://github.com/usetuff/tuff/commit/83ac37e) | proposed |
+
 ### 1.3.0 (looked at 2026-11-30)
 
 Tuff's [release notes](https://github.com/usetuff/tuff/releases/tag/v1.3.0).
