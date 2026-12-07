@@ -65,7 +65,7 @@ Provider folder (the subfolder of Facturi Primite) | words in the bank line | Gm
 - Vercel | VERCEL | from:vercel receipt
 - Miro | MIRO.COM | (from:RealtimeBoard OR from:miro) receipt
 - RunCloud | RUNCLOUD | from:no-reply@runcloud.io
-- Anthropic | ANTHROPIC | from:"Anthropic, PBC" receipt
+- Anthropic | ANTHROPIC | anthropic (receipt OR invoice) (since November 2026 from "Anthropic Ireland, Limited" through Stripe, before that "Anthropic, PBC")
 - DigitalOcean | DIGITALOCEAN | from:digitalocean.com (invoice OR payment); its invoice comes on the 1st for the month before
 - CodeRabbit | CODERABBIT | from:coderabbit.ai
 - Power Former Open Design | POWERFORMER | from:"Open Design" receipt (cancelled 2026-10-16)
@@ -75,6 +75,12 @@ Provider folder (the subfolder of Facturi Primite) | words in the bank line | Gm
 - MN Smart Consulting (contabilitate) | MN SMART | from:marianedelcu.ro (subject:factura OR subject:"sold restant"); this is Maria's own firm
 - ShadCN Blocks | SHADCNBLOCKS | forge puts month M's in its folder on the 2nd and 8th of the next month; else from:shadcnblocks.com receipt; else its billing page https://www.shadcnblocks.com/dashboard/invoices
 - Neon | NEON | from:noreply@ar.neon.tech "Payment received" (the invoice PDF is attached)
+- Grok XAI | GROK XAI | from:noreply@x.ai ("X Subscription", the invoice PDF is attached; one email per plan change, so a month can have two)
+- TypeSafe AI | TYPESAFE AI | typesafe has:attachment ("Your receipt from TypeSafe AI" through Stripe; save the Invoice PDF, not the Receipt)
+- netcup | NETCUP | from:donotreply@netcup.de "Your invoice" (the PDF is attached)
+- Paper.design | PAPER.DESIGN | no receipt email; Paper's billing in Ovi's Paper account (Ovi sends the PDFs in the chat)
+- Cloudflare | CLOUDFLARE | its email ("Your invoice is available", from:noreply@notify.cloudflare.com) has no PDF; Cloudflare dashboard → Billing → Billing history (Ovi sends the PDF in the chat)
+- AppSumo | APPSUMO.COM | no PDF by email; appsumo.com → Account → Purchase history (Ovi sends the PDF in the chat)
 - Railway | RAILWAY | from:railway receipt; else its billing page https://railway.com/workspace/billing
 - Raster | RASTER | forge puts month M's in its folder on the 2nd and 8th of the next month; else from:raster receipt; else its billing page https://raster.app/settings/billing
 - MacPaw Setapp | MACPAW or SETAPP | no email; forge puts month M's in its folder on the 2nd and 8th of the next month; else its billing page https://account.setapp.com/purchases/membership?tab=receipts
