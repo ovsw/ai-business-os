@@ -69,8 +69,9 @@ for sub in "Lista Tranzactii" "Extrase Cont"; do
   ssh -o BatchMode=yes "$SERVER" "d=\$(mktemp -d) && chown becky-files \"\$d\" && $remote_pd filesystem download $(printf %q "$ROOT/$folder/$sub") \"\$d\" >/dev/null 2>&1; tar -C \"\$d\" -cf - . ; rm -rf \"\$d\"" \
     | tar -C "$tmp/$folder" -xf - 2>/dev/null || true
 done
-csv=$(find "$tmp/$folder/Lista Tranzactii" -iname '*.csv' 2>/dev/null | head -n1 || true)
-if [[ -z $csv ]] || [[ -z $(find "$tmp/$folder/Extrase Cont" -iname '*.pdf' 2>/dev/null | head -n1) ]]; then
+# One CSV per account (RON and EUR): a payment can be in either.
+mapfile -t csvs < <(find "$tmp/$folder/Lista Tranzactii" -iname '*.csv' 2>/dev/null || true)
+if ((${#csvs[@]} == 0)) || [[ -z $(find "$tmp/$folder/Extrase Cont" -iname '*.pdf' 2>/dev/null | head -n1) ]]; then
   say "$folder: the bank files are not in its folder on Proton Drive yet; nothing to fetch"
   exit 0
 fi
@@ -78,7 +79,7 @@ fi
 want=()
 for p in "${PORTALS[@]}"; do
   IFS='|' read -r name words <<<"$p"
-  grep -qiE "$words" "$csv" && want+=("$name")
+  grep -qiE "$words" "${csvs[@]}" && want+=("$name")
 done
 # Stripe's fee invoice for M comes out around the 6th of the next month.
 if [[ $(date +%Y%m%d) -ge $(date -d "$y-$(printf %02d "$m")-01 +1 month +5 days" +%Y%m%d) ]]; then

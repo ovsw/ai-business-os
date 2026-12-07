@@ -207,6 +207,19 @@ async def main() -> int:
     (real / "Octombrie 2026" / "Lista Tranzactii" / "BT oct.csv").write_text("Transaction date,Value date,Description\n2026-10-12,2026-10-12,VERCEL valoare tranzactie: 20.00 USD\n")
     (real / "Octombrie 2026" / "Stripe").mkdir()
     (real / "Octombrie 2026" / "Stripe" / "Stripe Tax Invoice GUP6VM0E-2026-10.pdf").write_bytes(make_pdf("Tax invoice Stripe fees"))
+    inbox = tmp / "chat-inbox"
+    inbox.mkdir()
+    import io, zipfile
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, "w") as z:
+        z.writestr("RO29BTRL_2026-11.pdf", make_pdf("Extras de cont RON noiembrie"))
+        z.writestr("RO29BTRL_2026-11.csv", "Lista de tranzactii\nVERCEL valoare tranzactie: 20.00 USD\n")
+        z.writestr("__MACOSX/._RO29BTRL_2026-11.pdf", b"junk")
+        z.writestr("RON/statement.csv ", "ron")
+        z.writestr("EUR/statement.csv ", "eur")
+    (inbox / "2026-12-07-Statements_PDF.ZIP").write_bytes(zbuf.getvalue())
+    (inbox / "2026-12-07-Relume invoice.pdf").write_bytes(INVOICE_PDF)
+    (inbox / ".2026-12-07-upload.part").write_bytes(b"half")
     (drive_dir / "Other").mkdir()
     (drive_dir / "Other" / "secret.txt").write_text("outside the root")
     log = tmp / "cli.log"
@@ -216,7 +229,7 @@ async def main() -> int:
            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "BECKY_GMAIL_CLIENT_ID": "cid", "BECKY_GMAIL_CLIENT_SECRET": "csec",
            "BECKY_GMAIL_REFRESH_TOKEN": REFRESH, "BECKY_STRIPE_KEY": STRIPE_KEY,
            "BECKY_GMAIL_API": f"http://127.0.0.1:{fport}/gmail", "BECKY_GOOGLE_TOKEN_URL": f"http://127.0.0.1:{fport}/token",
-           "BECKY_STRIPE_API": STRIPE_BASE, "BECKY_STRIPE_FILES": STRIPE_BASE}
+           "BECKY_STRIPE_API": STRIPE_BASE, "BECKY_STRIPE_FILES": STRIPE_BASE, "BECKY_CHAT_INBOX": str(inbox)}
     os.environ.update({"FAKE_DRIVE": str(drive_dir), "FAKE_DRIVE_LOG": str(log)})
     settings = from_environ(env)
     # The fake CLI reads FAKE_DRIVE from its environment; the service passes only the keys it keeps.
@@ -233,8 +246,9 @@ async def main() -> int:
 
         names = await tools(url)
         ok(set(names) == {"drive_list", "drive_read", "drive_make_folder", "drive_copy", "gmail_search", "gmail_read",
-                          "save_gmail_attachment", "save_stripe_invoices", "save_stripe_reports", "save_report"},
-           "exactly the nine tools; none sends, shares, deletes or moves")
+                          "save_gmail_attachment", "save_stripe_invoices", "save_stripe_reports", "save_report",
+                          "chat_files", "save_chat_file"},
+           "exactly the twelve tools; none sends, shares, deletes or moves")
 
         res = await call(url, "drive_list", path="")
         ok(res["ok"] and [i["name"] for i in res["items"]] == ["Octombrie 2026"], "drive_list of the root shows only the root's own folders")
@@ -325,6 +339,46 @@ async def main() -> int:
            "the reports cover October in Bucharest time; the itemized one adds invoice number and client")
         ok(all(m_ in ("GET", "POST") and (m_ == "GET" or p == "v1/reporting/report_runs") for (m_, p, _f) in SEEN["stripe"]),
            "the only thing ever sent to Stripe is a report run")
+
+        res = await call(url, "chat_files")
+        names_ = [f["name"] for f in res.get("files", [])]
+        zipped = next((f for f in res.get("files", []) if f["name"].endswith(".ZIP")), {})
+        ok(res["ok"] and sorted(names_) == ["2026-12-07-Relume invoice.pdf", "2026-12-07-Statements_PDF.ZIP"],
+           "chat_files lists the chat files, not the hidden one still being written")
+        ok([c["name"] for c in zipped.get("contains", [])] == ["2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.pdf",
+                                                               "2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.csv",
+                                                               "2026-12-07-Statements_PDF.ZIP/RON/statement.csv ",
+                                                               "2026-12-07-Statements_PDF.ZIP/EUR/statement.csv "],
+           "a ZIP lists the files inside it by their path in it, exactly, without the Mac's leftovers")
+        for acct in ("RON", "EUR"):
+            res = await call(url, "save_chat_file", name=f"2026-12-07-Statements_PDF.ZIP/{acct}/statement.csv ",
+                             folder=f"Test Becky/Same names/{acct}")
+            ok(res["ok"] and (real / f"Test Becky/Same names/{acct}/statement.csv").read_text() == acct.lower(),
+               f"two files of one name in a ZIP are told apart by their path ({acct})")
+        res = await call(url, "save_chat_file", name="inbox/2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.pdf",
+                         folder="Test Becky/Noiembrie 2026/Extrase Cont")
+        stmt = real / "Test Becky/Noiembrie 2026/Extrase Cont/RO29BTRL_2026-11.pdf"
+        ok(res["ok"] and res["result"] == "saved" and stmt.is_file(), "save_chat_file saves one file from inside a ZIP into a folder it makes")
+        res = await call(url, "drive_read", path="Test Becky/Noiembrie 2026/Extrase Cont/RO29BTRL_2026-11.pdf")
+        ok(res["ok"] and "Extras de cont RON" in res["text"], "the saved statement reads back as the same PDF")
+        res = await call(url, "save_chat_file", name="2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.csv",
+                         folder="Test Becky/Noiembrie 2026/Lista Tranzactii")
+        ok(res["ok"] and (real / "Test Becky/Noiembrie 2026/Lista Tranzactii/RO29BTRL_2026-11.csv").read_text().startswith("Lista de tranzactii"),
+           "the transactions CSV from the same ZIP goes into its own folder")
+        res = await call(url, "save_chat_file", name="2026-12-07-Relume invoice.pdf",
+                         folder="Test Becky/Noiembrie 2026/Facturi Primite/Relume", save_as="Relume 2026-11.pdf")
+        ok(res["ok"] and (real / "Test Becky/Noiembrie 2026/Facturi Primite/Relume/Relume 2026-11.pdf").read_bytes() == INVOICE_PDF,
+           "a plain chat file is saved, under another name when asked")
+        stmt.write_bytes(b"Ovi's own copy")
+        res = await call(url, "save_chat_file", name="2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.pdf",
+                         folder="Test Becky/Noiembrie 2026/Extrase Cont")
+        ok(res["ok"] and "already there" in res["result"] and stmt.read_bytes() == b"Ovi's own copy", "save_chat_file never replaces")
+        for bad in ["../secret.txt", "/etc/passwd", ".2026-12-07-upload.part", "nope.pdf",
+                    "2026-12-07-Relume invoice.pdf/x", "2026-12-07-Statements_PDF.ZIP/../../x"]:
+            res = await call(url, "save_chat_file", name=bad, folder="Test Becky")
+            ok(not res["ok"], f"a chat file name that is not one is refused: {bad!r}")
+        res = await call(url, "save_chat_file", name="nope.pdf", folder="Test Becky")
+        ok("2026-12-07-Relume invoice.pdf" in res.get("error", ""), "a wrong chat file name is answered with the names there are")
 
         res = await call(url, "drive_copy", source="Octombrie 2026/Stripe/Stripe Tax Invoice GUP6VM0E-2026-10.pdf",
                          folder="Test Becky/Octombrie 2026/Facturi Primite/Stripe")

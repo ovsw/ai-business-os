@@ -23,6 +23,8 @@ class Settings:
     proton_drive: str = "/usr/local/bin/proton-drive"
     # Environment for the Proton CLI (where it keeps its session).
     proton_env: Mapping[str, str] | None = None
+    # A copy of Becky's Botons chat inbox, readable by this service (server/becky-chat-inbox.sh); "" = none.
+    chat_inbox: str = ""
     max_read_chars: int = 60_000
     max_file_bytes: int = 25_000_000
     cli_timeout_seconds: float = 300.0
@@ -61,6 +63,7 @@ def from_environ(env: Mapping[str, str] | None = None) -> Settings:
         root=files.get("root", Settings.root).rstrip("/"),
         proton_drive=env.get("BECKY_PROTON_DRIVE") or files.get("proton_drive", Settings.proton_drive),
         proton_env={k: env[k] for k in keep if k in env},
+        chat_inbox=env.get("BECKY_CHAT_INBOX") or files.get("chat_inbox", Settings.chat_inbox),
         max_read_chars=int(files.get("max_read_chars", Settings.max_read_chars)),
         max_file_bytes=int(files.get("max_file_bytes", Settings.max_file_bytes)),
         cli_timeout_seconds=float(files.get("cli_timeout_seconds", Settings.cli_timeout_seconds)),

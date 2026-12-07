@@ -6,6 +6,9 @@
 root = "/my-files/*Sorted/ROVST Export Contabilitate"
 # Proton's CLI, the version in versions.env (PROTON_DRIVE_VERSION); becky-files-deploy.sh installs it.
 proton_drive = "/srv/becky-files/proton-drive/current/proton-drive"
+# Files Ovi gives Becky in her chat: a copy of her Botons inbox that this service's user can read, made by
+# becky-chat-inbox.path/.service (root) from /var/lib/botons/.botons/workspaces/becky-yr97b4gh/inbox.
+chat_inbox = "/var/lib/becky-files/chat-inbox"
 max_read_chars = 60000
 max_file_bytes = 25000000
 cli_timeout_seconds = 300

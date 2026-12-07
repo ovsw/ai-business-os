@@ -10,7 +10,8 @@
 # /srv/becky-files/releases/<time>-<commit> with its own venv (uv and CPython from versions.env at
 # <commit>), installs Proton's CLI (PROTON_DRIVE_VERSION, checked against PROTON_DRIVE_SHA512) and the
 # packages it needs (pass, poppler-utils), gives the service's user a GPG key without a passphrase and a
-# password store for the Proton session the first time, installs the unit, switches
+# password store for the Proton session the first time, installs the units (the service, and the copier
+# of Becky's chat files: becky-chat-inbox.path/.service), switches
 # /srv/becky-files/current, restarts and checks /health. When the check fails it switches back to the
 # release that ran before and restarts that one.
 #
@@ -133,6 +134,8 @@ if [ ! -f /var/lib/becky-files/.password-store/.gpg-id ]; then
 fi
 
 install -m 0644 "$new/server/becky-files.service" /etc/systemd/system/becky-files.service
+# The files Ovi attaches in Becky's chat, copied for the service to read (becky-chat-inbox.sh).
+install -m 0644 "$new/server/becky-chat-inbox.service" "$new/server/becky-chat-inbox.path" /etc/systemd/system/
 # -e: empty on a first deploy (with -f, a missing current resolves to itself and a go-back would loop it).
 old=$(readlink -e "$base/current" 2>/dev/null || true)
 config=/etc/becky-files/becky-files.toml
@@ -142,6 +145,8 @@ fi
 ln -sfn "$new" "$base/current.new" && mv -T "$base/current.new" "$base/current"
 systemctl daemon-reload
 systemctl enable --quiet becky-files
+systemctl enable --quiet --now becky-chat-inbox.path
+systemctl start becky-chat-inbox.service || echo "becky-files: copying the chat files failed; look: journalctl -u becky-chat-inbox"
 
 prune() {  # keep the five newest releases
   ls -1dt "$base"/releases/*/ | tail -n +6 | while read -r d; do

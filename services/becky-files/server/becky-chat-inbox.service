@@ -1,0 +1,9 @@
+# Copies the files Ovi attaches in Becky's Botons chat to /var/lib/becky-files/chat-inbox, for Becky's
+# file service (becky-chat-inbox.sh). Started by becky-chat-inbox.path; installed by becky-files-deploy.sh.
+[Unit]
+Description=Becky's chat files: copy new ones for her file service
+
+[Service]
+Type=oneshot
+ExecStart=/srv/becky-files/current/server/becky-chat-inbox.sh
+SyslogIdentifier=becky-chat-inbox
