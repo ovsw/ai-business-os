@@ -1,5 +1,11 @@
 # Becky's prompts (Botons)
 
+> **Stopped 2026-12-07.** The month-end paperwork moved to T3 Code on forge: the `month-end-paperwork` skill in
+> `/work/dev/ovs/end-of-month-paperwork`, started on the 2nd and 8th at 09:00 by `month-end-paperwork.timer`
+> (forge, user unit) through a T3 Code scheduled task. Botons is stopped and disabled on the server, and so are
+> `becky-files` and `becky-chat-inbox.path`; their data is kept. The Proton CLI and its session under the
+> `becky-files` user stay: the month-end tool uploads through them (`eom/drive.py`).
+
 The texts that make Becky, the Worker that prepares the month-end paperwork for Maria, the accountant, in
 Botons on the Magoris server (`services/botons-server`). This folder is the source of truth for them. Her
 spec is [issue #258](https://github.com/ovsw/ai-business-os/issues/258); she replaces the Grok Bot that

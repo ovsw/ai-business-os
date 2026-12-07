@@ -1,5 +1,11 @@
 # Becky's file service
 
+> **Stopped 2026-12-07.** The month-end paperwork moved to T3 Code on forge: the `month-end-paperwork` skill in
+> `/work/dev/ovs/end-of-month-paperwork`, started on the 2nd and 8th at 09:00 by `month-end-paperwork.timer`
+> (forge, user unit) through a T3 Code scheduled task. Botons is stopped and disabled on the server, and so are
+> `becky-files` and `becky-chat-inbox.path`; their data is kept. The Proton CLI and its session under the
+> `becky-files` user stay: the month-end tool uploads through them (`eom/drive.py`).
+
 The one way Becky's documents reach Proton Drive ([issue #258](https://github.com/ovsw/ai-business-os/issues/258)).
 Botons keeps a Boton in a sandbox with no internet of its own and lets no connector see her files, so this
 service moves the bytes itself: from Gmail, Stripe and her chat into the folder `*Sorted/ROVST Export Contabilitate` on
