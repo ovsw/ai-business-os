@@ -3,7 +3,7 @@
 Botons saves what Ovi attaches in Becky's workspace, `inbox/<date>-<name>`, readable only by Botons' own
 user; a root unit on the server (server/becky-chat-inbox.*) copies each new file into chat_inbox, owned by
 this service's user. Nothing here writes, moves or deletes there. A ZIP is read in place: its files are
-listed inside it ("<zip>/<file>") and each is saved on its own, so the bank's ZIPs need no unpacking step.
+listed inside it ("<zip>/<path in the ZIP>") and each is saved on its own, so the bank's ZIPs need no unpacking step.
 """
 
 import zipfile
@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
-from .drive import DriveError, check_name
+from .drive import DriveError
 from .settings import Settings
 
 ZIP_MAX_FILES = 200
@@ -34,16 +34,15 @@ class Chat:
         return d
 
     def _file(self, name: str) -> Path:
-        name = check_name(name.removeprefix("inbox/"))
-        if name.startswith("."):
-            raise DriveError(f"'{name}' is not a file from the chat")
-        p = self._dir() / name
-        if not p.is_file() or p.is_symlink():
-            have = ", ".join(f["name"] for f in self.files()[:20]) or "none"
-            raise DriveError(f"no chat file '{name}'. The chat files are: {have}")
-        if p.stat().st_size > self.s.max_file_bytes:
-            raise DriveError(f"'{name}' is larger than {self.s.max_file_bytes} bytes")
-        return p
+        """A chat file by its exact name, as chat_files lists it: looked up among the files there, never built
+        into a path."""
+        for p in self._dir().iterdir():
+            if p.name == name and not p.name.startswith(".") and p.is_file() and not p.is_symlink():
+                if p.stat().st_size > self.s.max_file_bytes:
+                    raise DriveError(f"'{name}' is larger than {self.s.max_file_bytes} bytes")
+                return p
+        have = ", ".join(f["name"] for f in self.files()[:20]) or "none"
+        raise DriveError(f"no chat file '{name}'. The chat files are: {have}")
 
     def _members(self, data: bytes, zip_name: str) -> list[zipfile.ZipInfo]:
         try:
@@ -67,34 +66,31 @@ class Chat:
                     "received": datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
             if _is_zip(p.name) and st.st_size <= self.s.max_file_bytes:
                 try:
-                    item["contains"] = [{"name": f"{p.name}/{Path(i.filename).name}", "size": i.file_size}
-                                        for i in self._members(p.read_bytes(), p.name)]
+                    item["contains"] = [{"name": f"{p.name}/{i.filename}", "saved_as": Path(i.filename).name,
+                                         "size": i.file_size} for i in self._members(p.read_bytes(), p.name)]
                 except DriveError as e:
                     item["contains_error"] = str(e)
             out.append((st.st_mtime, item))
         return [i for _, i in sorted(out, key=lambda x: x[0], reverse=True)]
 
     def read(self, name: str) -> tuple[str, bytes]:
-        """One chat file's name and bytes; '<zip>/<file>' is one file inside a ZIP."""
-        name = name.strip().removeprefix("inbox/")
+        """One chat file's name and bytes; '<zip>/<path in the ZIP>' is one file inside a ZIP, its name then the
+        last part of that path. Names are matched exactly as chat_files lists them."""
+        name = name.removeprefix("inbox/")
         if "/" in name:
-            zip_name, member = name.split("/", 1)
+            zip_name, member = name.split("/", 1)  # a chat file's own name never holds a '/'
             if not _is_zip(zip_name):
                 raise DriveError(f"'{name}': only a ZIP has files inside it")
-            member = check_name(member)
             data = self._file(zip_name).read_bytes()
-            infos = [i for i in self._members(data, zip_name) if Path(i.filename).name == member]
-            if not infos:
-                raise DriveError(f"'{zip_name}' has no file '{member}'")
-            if len(infos) > 1:
-                raise DriveError(f"'{zip_name}' has {len(infos)} files named '{member}'")
-            info = infos[0]
+            info = next((i for i in self._members(data, zip_name) if i.filename == member), None)
+            if info is None:
+                raise DriveError(f"'{zip_name}' has no file '{member}'; chat_files lists the files in it")
             if info.file_size > self.s.max_file_bytes:
                 raise DriveError(f"'{member}' is larger than {self.s.max_file_bytes} bytes")
             with zipfile.ZipFile(BytesIO(data)).open(info) as f:
                 out = f.read(self.s.max_file_bytes + 1)
             if len(out) > self.s.max_file_bytes:
                 raise DriveError(f"'{member}' is larger than {self.s.max_file_bytes} bytes")
-            return member, out
+            return Path(member).name, out
         p = self._file(name)
         return p.name, p.read_bytes()

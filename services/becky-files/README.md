@@ -23,7 +23,7 @@ Paths are relative to the root folder (`server/becky-files.toml`); anything with
 | `gmail_read(message_id)` | one message's text and attachment names |
 | `save_gmail_attachment(message_id, filename, folder, save_as)` | one attachment into a folder |
 | `save_stripe_invoices(month, folder)` | the PDFs of the month's finalized Stripe invoices (by invoice date), `Invoice <number>.pdf`; stops after about 40 s with `done: false`, to be called again |
-| `chat_files()` | the files Ovi gave her in the chat, newest first; a ZIP with the files in it, `<zip>/<file>` |
+| `chat_files()` | the files Ovi gave her in the chat, newest first; a ZIP with the files in it, `<zip>/<path in the ZIP>` |
 | `save_chat_file(name, folder, save_as)` | one chat file, or one file inside a chat ZIP, into a folder |
 | `save_report(name, text)` | Becky's report as a Markdown file in `Rapoarte Becky`, at the root beside the month folders |
 | `save_stripe_reports(month, folder)` | the five Balance reports, Europe/Bucharest; the itemized activity one with invoice number and client |

@@ -215,6 +215,8 @@ async def main() -> int:
         z.writestr("RO29BTRL_2026-11.pdf", make_pdf("Extras de cont RON noiembrie"))
         z.writestr("RO29BTRL_2026-11.csv", "Lista de tranzactii\nVERCEL valoare tranzactie: 20.00 USD\n")
         z.writestr("__MACOSX/._RO29BTRL_2026-11.pdf", b"junk")
+        z.writestr("RON/statement.csv ", "ron")
+        z.writestr("EUR/statement.csv ", "eur")
     (inbox / "2026-12-07-Statements_PDF.ZIP").write_bytes(zbuf.getvalue())
     (inbox / "2026-12-07-Relume invoice.pdf").write_bytes(INVOICE_PDF)
     (inbox / ".2026-12-07-upload.part").write_bytes(b"half")
@@ -344,8 +346,15 @@ async def main() -> int:
         ok(res["ok"] and sorted(names_) == ["2026-12-07-Relume invoice.pdf", "2026-12-07-Statements_PDF.ZIP"],
            "chat_files lists the chat files, not the hidden one still being written")
         ok([c["name"] for c in zipped.get("contains", [])] == ["2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.pdf",
-                                                               "2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.csv"],
-           "a ZIP lists the files inside it, without the Mac's leftovers")
+                                                               "2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.csv",
+                                                               "2026-12-07-Statements_PDF.ZIP/RON/statement.csv ",
+                                                               "2026-12-07-Statements_PDF.ZIP/EUR/statement.csv "],
+           "a ZIP lists the files inside it by their path in it, exactly, without the Mac's leftovers")
+        for acct in ("RON", "EUR"):
+            res = await call(url, "save_chat_file", name=f"2026-12-07-Statements_PDF.ZIP/{acct}/statement.csv ",
+                             folder=f"Test Becky/Same names/{acct}")
+            ok(res["ok"] and (real / f"Test Becky/Same names/{acct}/statement.csv").read_text() == acct.lower(),
+               f"two files of one name in a ZIP are told apart by their path ({acct})")
         res = await call(url, "save_chat_file", name="inbox/2026-12-07-Statements_PDF.ZIP/RO29BTRL_2026-11.pdf",
                          folder="Test Becky/Noiembrie 2026/Extrase Cont")
         stmt = real / "Test Becky/Noiembrie 2026/Extrase Cont/RO29BTRL_2026-11.pdf"

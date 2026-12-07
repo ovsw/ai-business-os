@@ -112,7 +112,8 @@ def build(settings: Settings) -> FastMCP:
     @mcp.tool()
     async def chat_files() -> dict:
         """The files Ovi gave you in the chat (the message lists them as 'inbox/<name>'), newest first. A ZIP lists
-        the files in it as '<zip name>/<file name>': save those one by one with save_chat_file, no unpacking needed."""
+        the files in it as '<zip name>/<path in the ZIP>' (saved under the last part, 'saved_as'): save those one by
+        one with save_chat_file, no unpacking needed."""
         try:
             return {"ok": True, "files": chat.files()}
         except ERRORS as e:
@@ -121,7 +122,7 @@ def build(settings: Settings) -> FastMCP:
     @mcp.tool()
     async def save_chat_file(name: str, folder: str, save_as: str = "") -> dict:
         """Save a file Ovi gave you in the chat into a folder on Proton Drive. name: as the message or chat_files
-        gives it ('inbox/' in front is fine), or '<zip name>/<file name>' for one file inside a ZIP.
+        gives it ('inbox/' in front is fine), or '<zip name>/<path in the ZIP>' for one file inside a ZIP, exactly as chat_files lists them.
         save_as gives it another name. Never replaces a file of that name."""
         try:
             got, data = chat.read(name)
