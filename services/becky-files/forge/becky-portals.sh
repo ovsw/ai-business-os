@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Becky's web invoices (issue #258). On forge: the invoices that never come by email (Setapp, shadcnblocks,
-# Raster and, from the 6th, Stripe's fee invoice) are downloaded by the month-end tool's hidden browser
+# Raster, Paper, Cloudflare, AppSumo and, from the 6th, Stripe's fee invoice) are downloaded by the month-end tool's hidden browser
 # (/work/dev/ovs/end-of-month-paperwork, `uv run eom portal`, with the billing logins kept in
 # ~/.config/ovs/billing-browser) and put into the month's folder on Proton Drive, in
 # "Facturi Primite/<provider>", where Becky counts them. Nothing opens on the screen.
@@ -23,9 +23,14 @@ ROOT="/my-files/*Sorted/ROVST Export Contabilitate"
 PROFILE="$HOME/.config/ovs/billing-browser"
 LUNI=(Ianuarie Februarie Martie Aprilie Mai Iunie Iulie August Septembrie Octombrie Noiembrie Decembrie)
 # portal | words in the bank line (as in prompts/becky/instructions.md)
-PORTALS=("setapp|MACPAW|SETAPP" "shadcnblocks|SHADCNBLOCKS" "raster|RASTER")
+PORTALS=("setapp|MACPAW|SETAPP" "shadcnblocks|SHADCNBLOCKS" "raster|RASTER" "paper|PAPER\\.DESIGN" "cloudflare|CLOUDFLARE"
+         "appsumo|APPSUMO")
 # portal → its provider folder in Facturi Primite (as the month-end tool names them)
-declare -A FOLDER=([setapp]="MacPaw Setapp" [shadcnblocks]="ShadCN Blocks" [raster]="Raster" [stripe-tax]="Stripe")
+declare -A FOLDER=([setapp]="MacPaw Setapp" [shadcnblocks]="ShadCN Blocks" [raster]="Raster" [paper]="Paper.design"
+                   [cloudflare]="Cloudflare" [appsumo]="AppSumo" [stripe-tax]="Stripe")
+# portal → its name in the month-end tool's login wizard
+declare -A LOGIN=([setapp]="Setapp" [shadcnblocks]="shadcnblocks" [raster]="Raster" [paper]="Paper"
+                  [cloudflare]="Cloudflare" [appsumo]="AppSumo" [stripe-tax]="Stripe")
 
 dry=0
 month=""
@@ -59,7 +64,7 @@ tmp=$(mktemp -d)
 finish() {
   local status=$?
   rm -rf "$tmp"
-  ((${#lapsed[@]})) && tell "The billing login has lapsed for: ${lapsed[*]}. Sign in again: $EOM/setup/login-wizard.sh"
+  ((${#lapsed[@]})) && tell "The billing login has lapsed for: ${lapsed[*]}. Sign in again: $EOM/setup/login-wizard.sh ${lapsed[*]}"
   ((${#failed[@]})) && tell "Could not fetch: ${failed[*]} (journalctl --user -u becky-portals). Becky lists them as missing."
   ((status)) && tell "Stopped with an error (journalctl --user -u becky-portals); Becky lists what is missing."
   exit "$status"
@@ -127,7 +132,7 @@ for name in "${want[@]}"; do
   if out=$(cd "$EOM" && EOM_ROOT="$tmp" timeout 300 uv run --quiet eom portal "$name" --month "$month" 2>&1); then
     say "$name: $(tail -n1 <<<"$out")"
   elif grep -q "not logged in" <<<"$out"; then
-    lapsed+=("$name")
+    lapsed+=("${LOGIN[$name]}")
   else
     failed+=("$name")
     say "$name failed: $(grep -v '^ ' <<<"$out" | tail -n2 | tr '\n' ' ' | cut -c1-300)"

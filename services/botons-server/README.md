@@ -1,5 +1,11 @@
 # Botons on the Magoris server
 
+> **Stopped 2026-12-07.** `botons.service` and `botons-backup.timer` are stopped and disabled on the server, so
+> the STB-R PM, the CPC-R PM and Lois no longer answer Magoris wake-ups (the relay still runs, for Claude's own
+> answers and workers). Their data is kept, with a last backup in
+> `/var/lib/botons/.botons/backups/2026-12-07T08-41-15-114Z`. Start it again: `systemctl enable --now botons
+> botons-backup.timer`. Becky's month-end paperwork moved to T3 Code on forge (`/work/dev/ovs/end-of-month-paperwork`).
+
 Botons (npm package [`getbotons`](https://www.npmjs.com/package/getbotons), MIT, from
 [boundsj/botons](https://github.com/boundsj/botons)) is where the PM agents live: the STB-R PM, and Lois's
 Boton. It moved from forge to the Magoris server on 2026-11-24 (#83). The relay that wakes it moved there too
