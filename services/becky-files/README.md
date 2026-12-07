@@ -69,7 +69,7 @@ Stripe servers. It needs `pdftotext`.
 Becky's chat files: Botons saves them in her workspace (`/var/lib/botons/.botons/workspaces/becky-yr97b4gh/inbox`),
 readable only by its own user. `becky-chat-inbox.path` (root) starts `becky-chat-inbox.service` on every change
 there, which runs `server/becky-chat-inbox.sh`: each new file is copied into `chat-inbox`, owned by this service's
-user. It copies only, never replaces a copy, and leaves the Botons inbox as it is. Look at it:
+user. It passes again until nothing new comes, so several files sent at once all arrive. It copies only, never replaces a copy, and leaves the Botons inbox as it is. Look at it:
 `journalctl -u becky-chat-inbox -n 20`.
 
 Deploy, from a checkout on forge (and by `services/auto-deploy` after a merge):
@@ -96,7 +96,7 @@ and open the address it prints in your own browser.
 Setapp, shadcnblocks and Raster never email their invoices, and Stripe's fee invoice has no API. Forge downloads
 them with the month-end tool's hidden browser (`/work/dev/ovs/end-of-month-paperwork`, `uv run eom portal`, the
 billing logins in `~/.config/ovs/billing-browser`) and uploads them over ssh, as this service's user, into the
-month's `Facturi Primite/<provider>` on Proton Drive. Only the portals with a payment in the month's bank CSV run;
+month's `Facturi Primite/<provider>` on Proton Drive. The month is the one before (on 8 December, November). Only the portals with a payment in the month's bank CSVs run, and not one whose provider folder already holds a PDF;
 Stripe's fee invoice from the 6th of the next month. Uploads never replace a file.
 
 ```sh

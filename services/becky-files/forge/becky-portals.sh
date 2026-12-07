@@ -11,7 +11,8 @@
 # are still read from the month's own folder.
 #
 # Run by becky-portals.timer on the 2nd and the 8th at 08:30, before Becky's routines at 09:00.
-# Only adds files: an upload of a name already in the folder is skipped. A login that has lapsed shows on the
+# Only adds files: an upload of a name already in the folder is skipped, and a portal whose provider folder
+# already holds a PDF (Ovi or Becky put it there) is not fetched at all, so the folder never has it twice. A login that has lapsed shows on the
 # desktop with the command that fixes it.
 set -euo pipefail
 
@@ -23,6 +24,8 @@ PROFILE="$HOME/.config/ovs/billing-browser"
 LUNI=(Ianuarie Februarie Martie Aprilie Mai Iunie Iulie August Septembrie Octombrie Noiembrie Decembrie)
 # portal | words in the bank line (as in prompts/becky/instructions.md)
 PORTALS=("setapp|MACPAW|SETAPP" "shadcnblocks|SHADCNBLOCKS" "raster|RASTER")
+# portal → its provider folder in Facturi Primite (as the month-end tool names them)
+declare -A FOLDER=([setapp]="MacPaw Setapp" [shadcnblocks]="ShadCN Blocks" [raster]="Raster" [stripe-tax]="Stripe")
 
 dry=0
 month=""
@@ -87,6 +90,24 @@ if [[ $(date +%Y%m%d) -ge $(date -d "$y-$(printf %02d "$m")-01 +1 month +5 days"
 fi
 if ((${#want[@]} == 0)); then
   say "$folder: no payment to a billing website this month"
+  exit 0
+fi
+# Already there (Ovi gave it to Becky, or an earlier run fetched it): not fetched again.
+has_pdf() {
+  ssh -o BatchMode=yes "$SERVER" "$remote_pd filesystem list $(printf %q "$ROOT/$dest/Facturi Primite/$1") --json 2>/dev/null" \
+    | grep -qi '\.pdf"'
+}
+left=()
+for name in "${want[@]}"; do
+  if has_pdf "${FOLDER[$name]}"; then
+    say "$name: $dest/Facturi Primite/${FOLDER[$name]} already has its PDF; not fetched"
+  else
+    left+=("$name")
+  fi
+done
+want=("${left[@]}")
+if ((${#want[@]} == 0)); then
+  say "$folder: every web invoice is already in its folder"
   exit 0
 fi
 if ((dry)); then
