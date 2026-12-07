@@ -50,8 +50,9 @@ The same command with `--list` lists devices and `--revoke <id>` removes one.
 
 Botons hands its agents only a few variables (`HOME`, `PATH`, `CLAUDE_CONFIG_DIR`, ...), so the server's token
 cannot come through the service's environment. `botons-claude` reads it from `/etc/botons/claude-oauth-token`
-and runs the pinned CLI with `CLAUDE_CODE_OAUTH_TOKEN` set (and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, so the
-commands Claude runs do not inherit it). `/etc/botons` is in `BOTONS_PRIVATE_PATHS`, hidden from the agents'
+and hands it to the pinned CLI through a pipe on fd 3 (`CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3`), never
+through the environment, so the commands Claude runs never see it. Not `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`: it
+also strips every `*_TOKEN` variable, `BOTON_TOKEN` included, and no `botons` command works in a turn then. `/etc/botons` is in `BOTONS_PRIVATE_PATHS`, hidden from the agents'
 sandbox. The token is valid for a year from 2026-11-24. To renew: `claude setup-token` on a machine with a
 browser, then put the value in the file the same way (`umask 077; cat > file`, owner `botons`, mode 0400) and
 `systemctl restart botons`.
