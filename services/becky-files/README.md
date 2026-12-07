@@ -93,7 +93,7 @@ and open the address it prints in your own browser.
 
 ## The web invoices, on forge
 
-Setapp, shadcnblocks and Raster never email their invoices, and Stripe's fee invoice has no API. Forge downloads
+Setapp, shadcnblocks, Raster, Paper, Cloudflare and AppSumo never email their invoices (as PDFs), and Stripe's fee invoice has no API. Forge downloads
 them with the month-end tool's hidden browser (`/work/dev/ovs/end-of-month-paperwork`, `uv run eom portal`, the
 billing logins in `~/.config/ovs/billing-browser`) and uploads them over ssh, as this service's user, into the
 month's `Facturi Primite/<provider>` on Proton Drive. The month is the one before (on 8 December, November). Only the portals with a payment in the month's bank CSVs run, and not one whose provider folder already holds a PDF;
