@@ -3,9 +3,13 @@
 # variables (HOME, PATH, CLAUDE_CONFIG_DIR, ...), never CLAUDE_CODE_OAUTH_TOKEN, so this wrapper adds
 # the server's own Claude token from a file only the botons user can read, then runs the pinned CLI.
 # Installed at /usr/local/lib/botons/botons-claude by botons-deploy.sh.
+#
+# The token goes in through a pipe on fd 3 (CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR), never through the
+# environment, so the commands a Boton runs never see it. Not CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: that also
+# strips every variable named like *_TOKEN, BOTON_TOKEN included, and then no `botons` command (memory,
+# notify, approvals...) works in a turn.
 set -eu
-CLAUDE_CODE_OAUTH_TOKEN=$(cat /etc/botons/claude-oauth-token)
-export CLAUDE_CODE_OAUTH_TOKEN
-# Keep the token out of the environment of the commands Claude Code itself runs.
-export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1
-exec /srv/botons/claude/bin/claude "$@"
+export CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR=3
+exec /srv/botons/claude/bin/claude "$@" 3<<TOKEN
+$(cat /etc/botons/claude-oauth-token)
+TOKEN
