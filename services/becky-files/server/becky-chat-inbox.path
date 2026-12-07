@@ -1,0 +1,10 @@
+# Starts becky-chat-inbox.service whenever a file lands in Becky's Botons chat inbox.
+[Unit]
+Description=Becky's chat files: watch her Botons inbox
+
+[Path]
+PathChanged=/var/lib/botons/.botons/workspaces/becky-yr97b4gh/inbox
+Unit=becky-chat-inbox.service
+
+[Install]
+WantedBy=paths.target

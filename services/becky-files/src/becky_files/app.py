@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .chat import Chat
 from .drive import Drive, DriveError, check_name, parts
 from .gmail import Gmail, GmailError
 from .settings import Settings
@@ -41,7 +42,7 @@ def failed(e: Exception) -> dict:
 
 
 def build(settings: Settings) -> FastMCP:
-    drive, gmail, stripe = Drive(settings), Gmail(settings), Stripe(settings)
+    drive, gmail, stripe, chat = Drive(settings), Gmail(settings), Stripe(settings), Chat(settings)
     mcp = FastMCP("becky-files", instructions=INSTRUCTIONS, stateless_http=True, json_response=True,
                   transport_security=TransportSecuritySettings(
                       enable_dns_rebinding_protection=True,
@@ -103,6 +104,28 @@ def build(settings: Settings) -> FastMCP:
         try:
             name, data = await gmail.attachment(message_id, filename)
             target = check_name(save_as or name)
+            parts(folder)
+            return {"ok": True, "file": f"{folder.strip('/')}/{target}", "result": await drive.put(folder, target, data)}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def chat_files() -> dict:
+        """The files Ovi gave you in the chat (the message lists them as 'inbox/<name>'), newest first. A ZIP lists
+        the files in it as '<zip name>/<file name>': save those one by one with save_chat_file, no unpacking needed."""
+        try:
+            return {"ok": True, "files": chat.files()}
+        except ERRORS as e:
+            return failed(e)
+
+    @mcp.tool()
+    async def save_chat_file(name: str, folder: str, save_as: str = "") -> dict:
+        """Save a file Ovi gave you in the chat into a folder on Proton Drive. name: as the message or chat_files
+        gives it ('inbox/' in front is fine), or '<zip name>/<file name>' for one file inside a ZIP.
+        save_as gives it another name. Never replaces a file of that name."""
+        try:
+            got, data = chat.read(name)
+            target = check_name(save_as or got)
             parts(folder)
             return {"ok": True, "file": f"{folder.strip('/')}/{target}", "result": await drive.put(folder, target, data)}
         except ERRORS as e:

@@ -2,7 +2,7 @@
 
 The one way Becky's documents reach Proton Drive ([issue #258](https://github.com/ovsw/ai-business-os/issues/258)).
 Botons keeps a Boton in a sandbox with no internet of its own and lets no connector see her files, so this
-service moves the bytes itself: from Gmail and Stripe into the folder `*Sorted/ROVST Export Contabilitate` on
+service moves the bytes itself: from Gmail, Stripe and her chat into the folder `*Sorted/ROVST Export Contabilitate` on
 Proton Drive. Becky's Boton connects to it as the connector `becky-files`.
 
 It runs on the Magoris server: systemd unit `becky-files`, user `becky-files`, `127.0.0.1:8770` only, every
@@ -23,6 +23,8 @@ Paths are relative to the root folder (`server/becky-files.toml`); anything with
 | `gmail_read(message_id)` | one message's text and attachment names |
 | `save_gmail_attachment(message_id, filename, folder, save_as)` | one attachment into a folder |
 | `save_stripe_invoices(month, folder)` | the PDFs of the month's finalized Stripe invoices (by invoice date), `Invoice <number>.pdf`; stops after about 40 s with `done: false`, to be called again |
+| `chat_files()` | the files Ovi gave her in the chat, newest first; a ZIP with the files in it, `<zip>/<file>` |
+| `save_chat_file(name, folder, save_as)` | one chat file, or one file inside a chat ZIP, into a folder |
 | `save_report(name, text)` | Becky's report as a Markdown file in `Rapoarte Becky`, at the root beside the month folders |
 | `save_stripe_reports(month, folder)` | the five Balance reports, Europe/Bucharest; the itemized activity one with invoice number and client |
 
@@ -62,6 +64,13 @@ Stripe servers. It needs `pdftotext`.
 | `/etc/becky-files/secrets.env` (0600 root) | `BECKY_FILES_TOKEN`, `BECKY_GMAIL_CLIENT_ID`, `BECKY_GMAIL_CLIENT_SECRET`, `BECKY_GMAIL_REFRESH_TOKEN`, `BECKY_STRIPE_KEY`; made by `scripts/becky-wizard.sh` |
 | `/etc/becky-files/becky-files.toml` | a link to `server/becky-files.toml` in the running release |
 | `/var/lib/becky-files` (0700) | the service user's home: GPG key, password store with the Proton session, the CLI's cache |
+| `/var/lib/becky-files/chat-inbox` (0700) | copies of the files Ovi attaches in Becky's chat, for `chat_files` and `save_chat_file` |
+
+Becky's chat files: Botons saves them in her workspace (`/var/lib/botons/.botons/workspaces/becky-yr97b4gh/inbox`),
+readable only by its own user. `becky-chat-inbox.path` (root) starts `becky-chat-inbox.service` on every change
+there, which runs `server/becky-chat-inbox.sh`: each new file is copied into `chat-inbox`, owned by this service's
+user. It copies only, never replaces a copy, and leaves the Botons inbox as it is. Look at it:
+`journalctl -u becky-chat-inbox -n 20`.
 
 Deploy, from a checkout on forge (and by `services/auto-deploy` after a merge):
 
