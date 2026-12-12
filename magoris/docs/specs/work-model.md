@@ -122,8 +122,11 @@ To Spec → To Build → Building → Built
   own pull request is what Ovi and the client look at.
 - **Magoris works out the task's stage from its issues.** The task is in
   Work Started when its first issue starts building, and in Internal Review
-  when all its issues are built. For a task with issues, a person moves it
-  by hand only for the outcome of a review.
+  when all its issues are built. This holds from Triage and Planning too:
+  an issue built on GitHub before its task was accepted or planned still
+  moves the task, so a task with everything built is never left in Triage.
+  For a task with issues, a person moves it by hand only for the outcome of
+  a review.
 - **A tiny task has no issues, so whoever does it moves it**: to Work
   Started when they begin, and to Internal Review when they finish.
 - **What is reviewed on a tiny task** is the result itself, linked in the

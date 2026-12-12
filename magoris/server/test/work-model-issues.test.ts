@@ -223,6 +223,44 @@ test('the PM agent is woken when an issue in To Build is given to it, and not be
   assert.match(await refusal(r), /somebody on the project/)
 })
 
+test('a task still in Triage or Planning follows its issues too: Work Started when one starts building, Internal Review when all are Built', async () => {
+  const me = await makeOwner()
+  const { p, at } = await switched(me.token, 'Built before it was accepted')
+  const github = await issueAccessToken({ sub: me.ctx.actorId, workspace_id: me.workspaceId, via: 'github' })
+  const byGithub = async (issue: string, stage: 'building' | 'built') =>
+    assert.equal((await call('PATCH', `/issues/${issue}`, github, { stage })).status, 200)
+  const where = async (id: string) => (await read(me.token, id)).task.list_id
+
+  // A request nobody has said yes to, whose issue GitHub builds all the same (OS-29).
+  const request = await make(me.token, p, { title: 'Small looks' })
+  const only = await issueOn(me.token, request, { title: 'Small looks' })
+  assert.equal(await where(request), at.triage)
+  await byGithub(only.id, 'building')
+  assert.equal(await where(request), at.work_started)
+  await byGithub(only.id, 'built')
+  assert.equal(await where(request), at.internal_review)
+
+  // Closed on GitHub without a branch ever naming it: straight to Internal Review.
+  const closed = await make(me.token, p, { title: 'Closed as done' })
+  const done = await issueOn(me.token, closed, { title: 'Closed as done' })
+  await byGithub(done.id, 'built')
+  assert.equal(await where(closed), at.internal_review)
+
+  // In Planning with one issue Built and one not: work has started, the review has not.
+  const task = await planning(me.token, p, at, 'Two parts', 'small')
+  const first = await issueOn(me.token, task, { title: 'First part' })
+  const second = await issueOn(me.token, task, { title: 'Second part' })
+  await byGithub(first.id, 'built')
+  assert.equal(await where(task), at.work_started)
+  await byGithub(second.id, 'built')
+  assert.equal(await where(task), at.internal_review)
+
+  // An issue nobody has started moves nothing.
+  const waiting = await make(me.token, p, { title: 'Not started' })
+  await issueOn(me.token, waiting, { title: 'Not started' })
+  assert.equal(await where(waiting), at.triage)
+})
+
 test('a task with issues is moved into Work Started and Internal Review by Magoris, from its issues, never by hand; a task with none by whoever does it', async () => {
   const me = await makeOwner()
   const { p, at } = await switched(me.token, 'Derived stages')
